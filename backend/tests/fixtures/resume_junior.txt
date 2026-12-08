@@ -1,0 +1,6 @@
+Мария Смирнова
+Возраст: 22 года
+Email: maria@example.com
+
+Junior Python-разработчик, 1 год опыта.
+Учебные проекты на Flask, SQLite.

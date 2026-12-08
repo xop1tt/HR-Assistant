@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+backend/data/
+backend/.env
+backend/config/ai_providers.json
+node_modules/
+frontend/dist/
+.env

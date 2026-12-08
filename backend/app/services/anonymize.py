@@ -1,0 +1,84 @@
+"""Обезличивание резюме перед отправкой во внешнюю модель.
+
+Убирает прямые идентификаторы (ФИО, контакты, ссылки на профили) и признаки,
+которые нельзя использовать при оценке: дату рождения, возраст, пол, семейное
+положение, детей, гражданство, национальность. Это эвристика на регулярных
+выражениях; на этапе 1 её дополнит NER-модель.
+"""
+import re
+from dataclasses import dataclass, field
+
+EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+URL = re.compile(r"(?:https?://|www\.)\S+|\b(?:t\.me|vk\.com|github\.com|linkedin\.com|hh\.ru)/\S+", re.I)
+TELEGRAM = re.compile(r"(?<![\w.])@[A-Za-z][\w]{3,}")
+PHONE = re.compile(r"(?:\+7|\b8)[\s\-()]*\d{3}[\s\-()]*\d{3}[\s\-]*\d{2}[\s\-]*\d{2}\b|\+\d{1,3}[\s\-()]*\d[\d\s\-()]{7,}\d")
+BIRTH = re.compile(
+    r"(?:дата\s+рождения|родил(?:ся|ась)|д\.?\s?р\.?|date\s+of\s+birth|born)\s*:?\s*[\w\s.,/-]{0,40}?\d{4}(?:\s*г(?:ода|\.)?)?",
+    re.I,
+)
+AGE = re.compile(r"\b(?:возраст|age)\s*:?\s*\d{1,3}(?:\s*(?:год|года|лет|years?))?", re.I)
+SENSITIVE_LINE = re.compile(
+    r"^.*\b(?:пол|gender|sex|семейное\s+положение|marital\s+status|дети|children|гражданство|citizenship|"
+    r"национальность|nationality|вероисповедание|religion|женат|замужем|холост|не\s+замужем|разведен[а]?)\b.*$",
+    re.I | re.M,
+)
+# Строка вида «Мужчина, 34 года, родился …» (формат hh.ru) скрывается целиком.
+GENDER_LINE = re.compile(r"^.*\b(?:мужчина|женщина|male|female)\b.*$", re.I | re.M)
+NAME_LINE = re.compile(r"^\s*([А-ЯЁA-Z][а-яёa-z\-]+(?:\s+[А-ЯЁA-Z][а-яёa-z\-]+){1,2})\s*$")
+NAME_LABEL = re.compile(r"^\s*(?:ФИО|Имя|Name)\s*:\s*(.+)$", re.I | re.M)
+
+# Слова, с которых часто начинаются заголовки — это не имя.
+NOT_NAMES = {
+    "резюме", "опыт", "образование", "навыки", "контакты", "о себе", "цель", "проекты",
+    "ключевые", "профессиональные", "curriculum", "resume", "experience", "education", "skills",
+    "summary", "senior", "middle", "junior", "lead", "python", "java", "frontend", "backend",
+}
+
+
+@dataclass
+class AnonymizedText:
+    text: str
+    name: str = ""
+    removed: dict[str, int] = field(default_factory=dict)
+
+
+def guess_name(text: str) -> str:
+    m = NAME_LABEL.search(text)
+    if m:
+        return m.group(1).strip()
+    for line in text.splitlines()[:6]:
+        if not line.strip():
+            continue
+        m = NAME_LINE.match(line)
+        if m and m.group(1).split()[0].lower() not in NOT_NAMES:
+            return m.group(1).strip()
+    return ""
+
+
+def anonymize(text: str) -> AnonymizedText:
+    removed: dict[str, int] = {}
+
+    def sub(pattern: re.Pattern, repl: str, src: str, key: str) -> str:
+        out, n = pattern.subn(repl, src)
+        if n:
+            removed[key] = removed.get(key, 0) + n
+        return out
+
+    name = guess_name(text)
+    out = text
+    out = sub(NAME_LABEL, "[ФИО]", out, "name")
+    if name:
+        parts = [p for p in re.split(r"\s+", name) if len(p) > 1]
+        full = re.compile(r"\s+".join(map(re.escape, parts)), re.I)
+        out = sub(full, "[ФИО]", out, "name")
+        for part in parts:
+            out = sub(re.compile(rf"\b{re.escape(part)}\b"), "[ФИО]", out, "name")
+    out = sub(EMAIL, "[EMAIL]", out, "email")
+    out = sub(URL, "[ССЫЛКА]", out, "url")
+    out = sub(TELEGRAM, "[КОНТАКТ]", out, "contact")
+    out = sub(PHONE, "[ТЕЛЕФОН]", out, "phone")
+    out = sub(BIRTH, "[ДАТА РОЖДЕНИЯ]", out, "birth_date")
+    out = sub(SENSITIVE_LINE, "[ЛИЧНЫЕ ДАННЫЕ СКРЫТЫ]", out, "personal")
+    out = sub(GENDER_LINE, "[ЛИЧНЫЕ ДАННЫЕ СКРЫТЫ]", out, "personal")
+    out = sub(AGE, "[ВОЗРАСТ]", out, "age")
+    return AnonymizedText(text=out, name=name, removed=removed)

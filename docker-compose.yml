@@ -1,0 +1,31 @@
+# Локальный стенд: PostgreSQL + API + фронтенд. Только для разработки.
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: hra
+      POSTGRES_USER: hra
+      POSTGRES_PASSWORD: hra-dev-only
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+
+  api:
+    build: ./backend
+    environment:
+      HRA_DATABASE_URL: postgresql+psycopg://hra:hra-dev-only@db:5432/hra
+      HRA_STORAGE_DIR: /data/files
+      # HRA_AI_CONFIG_PATH: /app/config/ai_providers.json  # без него работает мок-модель
+    volumes: [files:/data/files]
+    ports: ["8000:8000"]
+    depends_on: [db]
+
+  web:
+    build: ./frontend
+    environment:
+      VITE_API_PROXY: http://api:8000
+    ports: ["5173:5173"]
+    depends_on: [api]
+
+volumes:
+  pgdata:
+  files:
