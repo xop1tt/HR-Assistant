@@ -72,6 +72,30 @@ jobs:
       - name: Аудит зависимостей npm
         run: npm audit --audit-level=high
 
+  desktop:
+    # Настольный клиент (Tauri): тесты Rust, сборка окна настроек и отладочная сборка под Linux.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    defaults: { run: { working-directory: desktop } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: "22", cache: npm, cache-dependency-path: desktop/package-lock.json }
+      - name: Системные библиотеки для Tauri
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev
+      - run: npm ci --ignore-scripts
+      - run: npm run ui:build
+      - name: Тесты и сборка
+        working-directory: desktop/src-tauri
+        run: |
+          cargo test --locked
+          cargo build --locked
+      - name: Аудит зависимостей npm
+        run: npm audit --audit-level=high
+
   stack:
     # Прод-стенд целиком, как на VPS: образы из Dockerfile, PostgreSQL с ролью приложения
     # без владения таблицами, S3 (SeaweedFS вместо облачного), воркер очереди, Caddy.

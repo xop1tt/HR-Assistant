@@ -1,0 +1,66 @@
+name: Update manifests
+# Публикует манифесты каналов обновлений настольной программы на GitHub Pages:
+#   https://<owner>.github.io/<repo>/updates/desktop/stable.json
+#   https://<owner>.github.io/<repo>/updates/desktop/beta.json
+# stable — последний стабильный релиз; beta — самый новый релиз из обоих каналов
+# (бета-пользователи получают и стабильные версии, если они новее).
+# Каждый файл — latest.json релиза без изменений. В нём подписи установщиков, которые
+# программа проверяет встроенным ключом, поэтому здесь ключ не нужен.
+# Запускается после Release и вручную.
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Скачать манифесты последних релизов
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p site/updates/desktop
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > releases.json
+          python3 scripts/release/channels.py releases.json > channels.txt
+          cat channels.txt
+          while read -r channel tag; do
+            gh release download "$tag" -R "$GITHUB_REPOSITORY" -p latest.json -D "dl/$tag" --clobber
+            cp "dl/$tag/latest.json" "site/updates/desktop/$channel.json"
+          done < channels.txt
+          for channel in stable beta; do
+            f="site/updates/desktop/$channel.json"
+            [ -f "$f" ] || python3 scripts/release/channels.py --placeholder "$GITHUB_REPOSITORY" > "$f"
+          done
+          cat > site/index.html <<'HTML'
+          <!doctype html><meta charset="utf-8"><title>HR Assistant: обновления</title>
+          <p>Манифесты обновлений настольной программы: <a href="updates/desktop/stable.json">stable</a>, <a href="updates/desktop/beta.json">beta</a>.</p>
+          HTML
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with: { path: site }
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

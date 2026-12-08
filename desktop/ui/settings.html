@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Настройки</title>
+  <link rel="stylesheet" href="./src/settings.css" />
+</head>
+<body>
+  <main class="stack">
+    <h1>Настройки</h1>
+
+    <section class="stack-s" aria-labelledby="srv-title">
+      <h2 id="srv-title">Сервер компании</h2>
+      <p class="muted small">Адрес, по которому открывается AI-ассистент рекрутера, например https://hr.example.ru</p>
+      <form id="server-form" class="row">
+        <input id="server-url" type="url" placeholder="https://" required autocomplete="url" aria-label="Адрес сервера" />
+        <button class="btn primary" type="submit">Подключиться</button>
+      </form>
+    </section>
+
+    <section class="stack-s" aria-labelledby="upd-title">
+      <h2 id="upd-title">Обновления</h2>
+      <p>Версия программы <b id="app-version">…</b></p>
+      <p id="no-key" class="warn small" hidden>
+        В этой сборке нет ключа проверки подписи, поэтому обновления отключены. Скачайте программу со страницы релизов.
+      </p>
+      <fieldset class="stack-s" id="channel-set">
+        <legend class="b">Канал обновлений</legend>
+        <label class="channel" data-channel="stable">
+          <input type="radio" name="channel" value="stable" />
+          <span><span class="b">Стабильный</span><br /><span class="muted small">Проверенные версии. Рекомендуется для работы.</span></span>
+        </label>
+        <label class="channel" data-channel="beta">
+          <input type="radio" name="channel" value="beta" />
+          <span><span class="b">Бета</span><br /><span class="muted small">Новые возможности раньше всех. Возможны ошибки: не включайте там, где важна стабильность.</span></span>
+        </label>
+      </fieldset>
+      <div id="beta-confirm" class="warn stack-s" role="alertdialog" aria-labelledby="beta-q" hidden>
+        <p id="beta-q"><b>Перейти на бета-канал?</b> Программа будет получать предварительные версии, в них возможны ошибки.
+          Вернуться на стабильный канал можно в любой момент: стабильная версия придёт, когда станет новее установленной.</p>
+        <div class="row">
+          <button id="beta-yes" class="btn primary" type="button">Перейти на бету</button>
+          <button id="beta-no" class="btn" type="button">Остаться на стабильном</button>
+        </div>
+      </div>
+      <label class="row check">
+        <input id="auto-download" type="checkbox" />
+        <span>Скачивать обновления автоматически</span>
+      </label>
+      <p class="muted small">
+        Перед установкой программа проверяет цифровую подпись обновления. Скачанное обновление
+        устанавливается только по вашей команде.
+      </p>
+      <div class="box stack-s" aria-live="polite">
+        <p id="status">Ещё не проверялось</p>
+        <progress id="progress" max="100" value="0" hidden></progress>
+        <p id="notes" class="muted small" hidden></p>
+        <p id="error" class="error small" role="alert" hidden></p>
+        <div class="row">
+          <button id="check" class="btn" type="button">Проверить сейчас</button>
+          <button id="download" class="btn" type="button" hidden>Скачать</button>
+          <button id="install" class="btn primary" type="button" hidden>Установить и перезапустить</button>
+        </div>
+        <p id="last-check" class="muted small"></p>
+      </div>
+    </section>
+    <p class="muted small">Исходный код: github.com/xop1tt/HR-Assistant (AGPL-3.0)</p>
+  </main>
+  <script type="module" src="./src/settings.ts"></script>
+</body>
+</html>

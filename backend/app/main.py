@@ -9,6 +9,7 @@ from .api import admin, auth, health, routes
 from .api.deps import csrf_guard
 from .config import get_settings
 from .migrations import upgrade_db
+from .version import current_version
 
 
 @asynccontextmanager
@@ -21,7 +22,7 @@ async def lifespan(app: FastAPI):
 logging.basicConfig(level=logging.INFO)
 settings = get_settings()
 app = FastAPI(
-    title="AI Recruitment Assistant", version="0.2.0", lifespan=lifespan,
+    title="AI Recruitment Assistant", version=current_version(), lifespan=lifespan,
     dependencies=[Depends(csrf_guard)],
     docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None,
 )

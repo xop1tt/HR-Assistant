@@ -105,16 +105,29 @@ JSON
 
 upsert_ruleset "main: только релизы" "$(branch_ruleset 'main: только релизы' main '["merge"]' true)"
 upsert_ruleset "beta: разработка" "$(branch_ruleset 'beta: разработка' beta '["squash"]' false)"
+# Теги v* создают только администратор и GitHub Actions (id 15368): workflow Release
+# публикует релизы сам после слияния в beta или main. Изменить или удалить тег нельзя.
 upsert_ruleset "Теги релизов" "$(cat <<JSON
 {
   "name": "Теги релизов",
   "target": "tag",
   "enforcement": "active",
-  "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}],
+  "bypass_actors": [
+    {"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"},
+    {"actor_id": 15368, "actor_type": "Integration", "bypass_mode": "always"}
+  ],
   "conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}},
   "rules": [{"type": "creation"}, {"type": "update"}, {"type": "deletion"}]
 }
 JSON
 )"
+
+echo "5. GitHub Pages из GitHub Actions: манифесты каналов обновлений (updates/stable.json, updates/beta.json)"
+if api "repos/$REPO/pages" >/dev/null 2>&1; then
+  api -X PUT "repos/$REPO/pages" -f build_type=workflow >/dev/null
+else
+  api -X POST "repos/$REPO/pages" -f build_type=workflow >/dev/null
+fi
+api -X PUT "repos/$REPO/pages" -F https_enforced=true >/dev/null 2>&1 || true
 
 echo "Готово. Проверьте вручную пункты из docs/REPO_SETUP.md, которые нельзя задать через API."
