@@ -79,12 +79,18 @@ class CandidateOut(BaseModel):
     created_at: datetime
     score: int | None
     recommendation: str | None
+    stale: bool = False  # требования изменились после анализа
+    consent: str = "unknown"
 
 
 class CandidateDetail(CandidateOut):
     analysis: AnalysisOut | None
     anonymized_text: str
     removed_personal_data: dict[str, int] = {}
+
+
+class ConsentIn(BaseModel):
+    consent: Literal["unknown", "given", "withdrawn"]
 
 
 class DecisionIn(BaseModel):

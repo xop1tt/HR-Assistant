@@ -1,4 +1,4 @@
-import type { Candidate, CandidateDetail, Decision, Matrix, RequirementIn, UploadResult, User, Vacancy, VacancySummary } from './types'
+import type { Candidate, CandidateDetail, Decision, Matrix, RequirementIn, UploadResult, User, Vacancy, VacancySummary, AuditEvent, Metrics } from './types'
 
 export class ApiError extends Error {
   constructor(message: string, public status: number) { super(message) }
@@ -54,4 +54,14 @@ export const api = {
   decide: (id: string, decision: Decision | null) => req<Candidate>(`/candidates/${id}/decision`, json('PUT', { decision })),
   matrix: (vacancyId: string) => req<Matrix>(`/vacancies/${vacancyId}/matrix`),
   fileUrl: (id: string) => `/api/candidates/${id}/file`,
+  exportUrl: (id: string) => `/api/candidates/${id}/export`,
+  matrixXlsxUrl: (vacancyId: string) => `/api/vacancies/${vacancyId}/matrix.xlsx`,
+  setConsent: (id: string, consent: 'unknown' | 'given' | 'withdrawn') => req<Candidate | null>(`/candidates/${id}/consent`, json('PUT', { consent })),
+  reanalyzeVacancy: (id: string) => req<Candidate[]>(`/vacancies/${id}/reanalyze`, { method: 'POST' }),
+  duplicateVacancy: (id: string) => req<Vacancy>(`/vacancies/${id}/duplicate`, { method: 'POST' }),
+  organization: () => req<{ id: string; name: string; retention_days: number }>('/organization'),
+  updateOrganization: (body: Partial<{ name: string; retention_days: number }>) => req<{ id: string; name: string; retention_days: number }>('/organization', json('PATCH', body)),
+  audit: () => req<AuditEvent[]>('/audit?limit=200'),
+  aiUsage: () => req<{ month: string; provider: string; model: string; analyses: number }[]>('/reports/ai-usage'),
+  metrics: () => req<Metrics>('/reports/metrics'),
 }

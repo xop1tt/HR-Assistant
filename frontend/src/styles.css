@@ -147,3 +147,23 @@ textarea { resize: vertical; }
 .users { width: 100%; border-collapse: collapse; }
 .users th, .users td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
 input[type=email], input[type=password] { font: inherit; font-weight: 400; padding: 9px 12px; border: 1px solid var(--line2); border-radius: 8px; background: #fff; color: var(--ink); }
+
+.stale-box { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 16px; background: var(--warn-bg); color: #5C3300; font-size: 13px; }
+.danger-link { color: var(--bad); }
+.consent { border-top: 1px dashed var(--line2); padding-top: 10px; }
+.consent select { padding: 4px 8px; }
+.wizard-card.wide { width: min(980px, 100%); }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.stats > div { background: var(--soft); border-radius: 10px; padding: 14px; }
+.audit { max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+input[type=number] { font: inherit; padding: 9px 12px; border: 1px solid var(--line2); border-radius: 8px; }
+a.btn { display: inline-flex; align-items: center; text-decoration: none; }
+.only-print { display: none; }
+@media print {
+  .topbar, .vacancies, .candidates, .no-print, .banner, .icon-btn { display: none !important; }
+  .only-print { display: block; }
+  .workspace { display: block; }
+  .col, .report-col { max-height: none; overflow: visible; padding: 0; background: #fff; }
+  .report { border: 0; max-width: none; }
+  body, .app { background: #fff; }
+}

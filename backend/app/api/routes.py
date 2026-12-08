@@ -15,6 +15,8 @@ from ..models import Candidate, Requirement, Vacancy
 from ..services import analysis as analysis_service
 from ..services.anonymize import anonymize
 from ..services.extraction import ExtractionError, extract_text
+from ..services.retention import delete_candidate_data
+from ..services.zipupload import MAX_FILES, ZIP_MAX_BYTES, ZipError, safe_name as _safe_name, unpack_zip
 from ..storage import get_storage
 from . import schemas as s
 from .deps import Ctx, ctx
@@ -38,17 +40,29 @@ def _candidate(db: Session, org: str, candidate_id: str) -> Candidate:
 
 def _cand_out(c: Candidate) -> s.CandidateOut:
     a = c.latest_analysis
+    stale = bool(a) and a.requirements_hash != analysis_service.requirements_hash(c.vacancy.requirements)
     return s.CandidateOut(
         id=c.id, vacancy_id=c.vacancy_id, file_name=c.file_name, display_name=c.display_name,
         status=c.status, error=c.error, decision=c.decision, decided_at=c.decided_at,
         created_at=c.created_at, score=a.score if a else None, recommendation=a.recommendation if a else None,
+        stale=stale, consent=c.consent,
     )
 
 
 def _set_requirements(v: Vacancy, items: list[s.RequirementIn]) -> None:
-    v.requirements.clear()
-    for i, r in enumerate(items):
-        v.requirements.append(Requirement(organization_id=v.organization_id, text=r.text.strip(), kind=r.kind, position=i))
+    """Обновить список требований, сохранив id неизменённых формулировок:
+    тогда старые анализы по ним остаются сопоставимыми."""
+    existing: dict[str, list[Requirement]] = {}
+    for r in v.requirements:
+        existing.setdefault(r.text.strip(), []).append(r)
+    new_list = []
+    for i, item in enumerate(items):
+        text = item.text.strip()
+        reuse = existing.get(text)
+        r = reuse.pop(0) if reuse else Requirement(organization_id=v.organization_id, text=text)
+        r.kind, r.position = item.kind, i
+        new_list.append(r)
+    v.requirements[:] = new_list
 
 
 @router.get("/health")
@@ -137,9 +151,25 @@ async def upload_candidates(vacancy_id: str, background: BackgroundTasks, files:
     limit = settings.max_upload_mb * 1024 * 1024
     storage = get_storage()
     created, errors, queued = [], [], []
-    for f in files[:50]:
-        name = (f.filename or "resume").replace("/", "_").replace("\\", "_")[-200:]
+    items: list[tuple[str, bytes, str]] = []
+    for f in files[:MAX_FILES]:
+        name = _safe_name(f.filename or "resume")
         data = await f.read(limit + 1)
+        if name.lower().endswith(".zip"):
+            # Архив может весить больше одного резюме: читаем остаток до лимита архива.
+            data += await f.read(ZIP_MAX_BYTES - len(data) + 1)
+            try:
+                items.extend(unpack_zip(data))
+            except ZipError as exc:
+                errors.append(s.UploadError(file_name=name, error=str(exc)))
+            continue
+        if len(data) > limit:
+            errors.append(s.UploadError(file_name=name, error=f"Файл больше {settings.max_upload_mb} МБ"))
+            continue
+        items.append((name, data, f.content_type or ""))
+    if len(files) > MAX_FILES or len(items) > MAX_FILES:
+        errors.append(s.UploadError(file_name="…", error=f"За раз можно загрузить не больше {MAX_FILES} резюме"))
+    for name, data, content_type in items[:MAX_FILES]:
         if len(data) > limit:
             errors.append(s.UploadError(file_name=name, error=f"Файл больше {settings.max_upload_mb} МБ"))
             continue
@@ -150,16 +180,14 @@ async def upload_candidates(vacancy_id: str, background: BackgroundTasks, files:
             continue
         anon = anonymize(text)
         key = f"{c.org}/{v.id}/{uuid.uuid4().hex}"
-        storage.put(key, data, f.content_type or "")
-        cand = Candidate(organization_id=c.org, vacancy_id=v.id, file_name=name, content_type=f.content_type or "",
+        storage.put(key, data, content_type)
+        cand = Candidate(organization_id=c.org, vacancy_id=v.id, file_name=name, content_type=content_type,
                          storage_key=key, display_name=anon.name or name.rsplit(".", 1)[0],
                          raw_text=text, anonymized_text=anon.text, status="uploaded")
         c.db.add(cand)
         c.db.flush()
         created.append(cand)
         queued.append(jobs.enqueue(c.db, c.org, "analyze_candidate", {"candidate_id": cand.id}))
-    if len(files) > 50:
-        errors.append(s.UploadError(file_name="…", error="За раз можно загрузить не больше 50 файлов"))
     audit(c.db, c.org, c.user.id, "candidate.upload", "vacancy", v.id, count=len(created))
     c.db.commit()
     jobs.dispatch(background, queued)
@@ -235,8 +263,87 @@ def set_decision(candidate_id: str, body: s.DecisionIn, c: Ctx = Depends(ctx)):
 @router.delete("/candidates/{candidate_id}", status_code=204)
 def delete_candidate(candidate_id: str, c: Ctx = Depends(ctx)):
     cand = _candidate(c.db, c.org, candidate_id)
-    get_storage().delete(cand.storage_key)
-    c.db.delete(cand)
-    audit(c.db, c.org, c.user.id, "candidate.delete", "candidate", candidate_id)
+    delete_candidate_data(c.db, cand, c.user.id, "удалено пользователем")
     c.db.commit()
     return Response(status_code=204)
+
+
+@router.put("/candidates/{candidate_id}/consent", response_model=s.CandidateOut | None)
+def set_consent(candidate_id: str, body: s.ConsentIn, c: Ctx = Depends(ctx)):
+    """Отзыв согласия = удаление всех данных кандидата (152-ФЗ, ст. 9 ч. 2, ст. 21 ч. 5)."""
+    cand = _candidate(c.db, c.org, candidate_id)
+    if body.consent == "withdrawn":
+        delete_candidate_data(c.db, cand, c.user.id, "кандидат отозвал согласие")
+        c.db.commit()
+        return None
+    cand.consent = body.consent
+    cand.consent_at = datetime.now(timezone.utc) if body.consent == "given" else None
+    audit(c.db, c.org, c.user.id, "candidate.consent", "candidate", cand.id, consent=body.consent)
+    c.db.commit()
+    return _cand_out(cand)
+
+
+@router.get("/candidates/{candidate_id}/export")
+def export_candidate(candidate_id: str, c: Ctx = Depends(ctx)):
+    """Все данные, которые хранятся о кандидате: для ответа на запрос субъекта ПДн."""
+    cand = _candidate(c.db, c.org, candidate_id)
+    audit(c.db, c.org, c.user.id, "candidate.export", "candidate", cand.id)
+    c.db.commit()
+    data = {
+        "candidate": {"id": cand.id, "display_name": cand.display_name, "file_name": cand.file_name,
+                      "uploaded_at": cand.created_at.isoformat(), "vacancy": cand.vacancy.title,
+                      "consent": cand.consent, "consent_at": cand.consent_at.isoformat() if cand.consent_at else None,
+                      "decision": cand.decision, "decided_at": cand.decided_at.isoformat() if cand.decided_at else None},
+        "resume_text": cand.raw_text,
+        "text_sent_to_ai": cand.anonymized_text,
+        "analyses": [{"created_at": a.created_at.isoformat(), "provider": a.provider, "model": a.model,
+                      "score": a.score, "recommendation": a.recommendation, "result": a.result} for a in cand.analyses],
+    }
+    import json
+
+    return Response(json.dumps(data, ensure_ascii=False, indent=2), media_type="application/json",
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote('candidate-' + cand.id + '.json')}"})
+
+
+@router.post("/vacancies/{vacancy_id}/reanalyze", response_model=list[s.CandidateOut])
+def reanalyze_vacancy(vacancy_id: str, background: BackgroundTasks, only_stale: bool = True, c: Ctx = Depends(ctx)):
+    """Повторный анализ после правки требований: по умолчанию только устаревшие."""
+    v = _vacancy(c.db, c.org, vacancy_id)
+    queued, touched = [], []
+    for cand in v.candidates:
+        out = _cand_out(cand)
+        if cand.status in ("uploaded", "processing") or (only_stale and not out.stale and cand.status != "error"):
+            continue
+        cand.status, cand.error = "uploaded", ""
+        queued.append(jobs.enqueue(c.db, c.org, "analyze_candidate", {"candidate_id": cand.id}))
+        touched.append(cand)
+    audit(c.db, c.org, c.user.id, "vacancy.reanalyze", "vacancy", v.id, count=len(touched))
+    c.db.commit()
+    jobs.dispatch(background, queued)
+    return [_cand_out(x) for x in touched]
+
+
+@router.post("/vacancies/{vacancy_id}/duplicate", response_model=s.VacancyOut, status_code=201)
+def duplicate_vacancy(vacancy_id: str, c: Ctx = Depends(ctx)):
+    """Новая вакансия по образцу: те же описание и требования, без кандидатов."""
+    src = _vacancy(c.db, c.org, vacancy_id)
+    v = Vacancy(organization_id=c.org, title=f"{src.title} (копия)"[:255], description=src.description)
+    c.db.add(v)
+    _set_requirements(v, [s.RequirementIn(text=r.text, kind=r.kind) for r in src.requirements])
+    c.db.flush()
+    audit(c.db, c.org, c.user.id, "vacancy.create", "vacancy", v.id, copied_from=src.id)
+    c.db.commit()
+    c.db.refresh(v)
+    return v
+
+
+@router.get("/vacancies/{vacancy_id}/matrix.xlsx")
+def matrix_xlsx(vacancy_id: str, c: Ctx = Depends(ctx)):
+    from ..services.export import matrix_workbook
+
+    data = matrix(vacancy_id, c)
+    content = matrix_workbook(_vacancy(c.db, c.org, vacancy_id).title, data)
+    audit(c.db, c.org, c.user.id, "vacancy.export", "vacancy", vacancy_id, format="xlsx")
+    c.db.commit()
+    return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote('matrix.xlsx')}"})

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, setUnauthorizedHandler } from './api'
 import { AuthScreen, ChangePassword } from './components/Auth'
 import { Users } from './components/Users'
+import { Reports } from './components/Admin'
+import { RequirementsEditor } from './components/RequirementsEditor'
 import { Compare } from './components/Compare'
 import { Report } from './components/Report'
 import { Wizard } from './components/Wizard'
@@ -35,6 +37,8 @@ export default function App() {
 function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout: () => void; onChangePassword: () => void }) {
   const [usersOpen, setUsersOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [reportsOpen, setReportsOpen] = useState(false)
+  const [editOpen, setEditOpen] = useState(false)
   const [vacancies, setVacancies] = useState<VacancySummary[]>([])
   const [vacancyId, setVacancyId] = useState<string | null>(null)
   const [vacancy, setVacancy] = useState<Vacancy | null>(null)
@@ -102,6 +106,24 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
   }
 
   const openFromCompare = (id: string) => { setCandId(id); setView('work') }
+  const staleCount = candidates.filter((c) => c.stale).length
+  const reanalyzeStale = async () => {
+    if (!vacancyId) return
+    try { await api.reanalyzeVacancy(vacancyId); await refresh() } catch (e) { setError((e as Error).message) }
+  }
+  const duplicate = async () => {
+    if (!vacancyId) return
+    try { const v = await api.duplicateVacancy(vacancyId); await loadVacancies(); setVacancyId(v.id); setEditOpen(true) } catch (e) { setError((e as Error).message) }
+  }
+  const removeVacancy = async () => {
+    if (!vacancyId || !vacancy) return
+    if (!confirm(`Удалить вакансию «${vacancy.title}» вместе со всеми резюме и отчётами? Отменить нельзя.`)) return
+    try {
+      await api.deleteVacancy(vacancyId)
+      setVacancyId(null); setVacancy(null); setCandidates([])
+      const list = await api.vacancies(); setVacancies(list); setVacancyId(list[0]?.id ?? null)
+    } catch (e) { setError((e as Error).message) }
+  }
 
   return (
     <div className="app">
@@ -117,6 +139,7 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
           {menuOpen && <div className="menu-list" onClick={() => setMenuOpen(false)}>
             <div className="muted small pad-s">{user.organization_name} · {user.role === 'admin' ? 'администратор' : 'рекрутер'}</div>
             {user.role === 'admin' && <button className="menu-item" onClick={() => setUsersOpen(true)}>Пользователи</button>}
+            <button className="menu-item" onClick={() => setReportsOpen(true)}>{user.role === 'admin' ? 'Отчёты, журнал и настройки' : 'Отчёты'}</button>
             <button className="menu-item" onClick={onChangePassword}>Сменить пароль</button>
             <a className="menu-item" href={SOURCE_URL} target="_blank" rel="noreferrer">Исходный код (AGPL-3.0)</a>
             <button className="menu-item" onClick={onLogout}>Выйти</button>
@@ -152,6 +175,17 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
                 <summary>Требования: {vacancy.requirements.length}</summary>
                 <ul>{vacancy.requirements.map((r) => <li key={r.id}>{r.text} <span className="muted small">· {r.kind === 'must' ? 'обязательное' : 'желательное'}</span></li>)}</ul>
               </details>
+              <div className="row pad-s">
+                <button className="btn-link small" onClick={() => setEditOpen(true)}>Изменить требования</button>
+                <button className="btn-link small" onClick={duplicate}>Создать копию</button>
+                <button className="btn-link small danger-link" onClick={removeVacancy}>Удалить вакансию</button>
+              </div>
+              {staleCount > 0 && (
+                <div className="stale-box pad-s">
+                  У {staleCount} кандидатов анализ сделан по старым требованиям.
+                  <button className="btn-link" onClick={reanalyzeStale}>Пересчитать</button>
+                </div>
+              )}
               <div className="pad-s">
                 <button className="btn wide" disabled={uploading} onClick={() => fileInput.current?.click()}>{uploading ? 'Загружаем…' : 'Загрузить резюме'}</button>
                 <input ref={fileInput} type="file" multiple accept=".pdf,.docx,.txt" hidden onChange={(e) => { upload(e.target.files); e.target.value = '' }} />
@@ -172,6 +206,7 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
                       {(c.status === 'uploaded' || c.status === 'processing') && <span className="muted">анализ…</span>}
                       {c.status === 'error' && <span className="tag-bad-fg">ошибка анализа</span>}
                       {c.decision && <span className="muted"> · решение принято</span>}
+                      {c.stale && <span className="tag-mid-fg"> · устарел</span>}
                     </span>
                   </button>
                 </li>
@@ -181,17 +216,23 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
 
           <main className="col report-col">
             {detail && vacancy
-              ? <Report key={detail.id} cand={detail} requirements={vacancy.requirements} onChanged={refresh} onClose={() => { setCandId(null); setDetail(null) }} />
+              ? <Report key={detail.id} cand={detail} requirements={vacancy.requirements} onChanged={refresh}
+                  onDeleted={async () => { setCandId(null); setDetail(null); if (vacancyId) await loadVacancy(vacancyId) }}
+                  onClose={() => { setCandId(null); setDetail(null) }} />
               : <div className="empty">{vacancy ? 'Выберите кандидата, чтобы открыть отчёт.' : 'Выберите или создайте вакансию.'}</div>}
           </main>
         </> : (
           <main className="col compare-col">
+            {vacancyId && <div className="row" style={{ marginBottom: 12 }}><a className="btn" href={api.matrixXlsxUrl(vacancyId)}>Скачать XLSX</a></div>}
             <Compare matrix={matrix} onOpen={openFromCompare} />
           </main>
         )}
       </div>
 
       {usersOpen && <Users me={user} onClose={() => setUsersOpen(false)} />}
+      {reportsOpen && <Reports me={user} onClose={() => setReportsOpen(false)} />}
+      {editOpen && vacancy && <RequirementsEditor vacancy={vacancy} onClose={() => setEditOpen(false)}
+        onSaved={async () => { setEditOpen(false); await refresh(); await loadVacancies() }} />}
       {wizard && <Wizard onCancel={() => setWizard(false)} onDone={async (id) => {
         setWizard(false); setView('work'); await loadVacancies(); setVacancyId(id)
       }} />}

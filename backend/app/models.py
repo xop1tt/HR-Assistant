@@ -19,6 +19,8 @@ class Organization(Base):
     __tablename__ = "organizations"
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_id)
     name: Mapped[str] = mapped_column(String(255))
+    # Срок хранения резюме в днях (152-ФЗ: не дольше, чем нужно для цели обработки). 0 — не удалять.
+    retention_days: Mapped[int] = mapped_column(Integer, default=180, server_default="180")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -67,6 +69,9 @@ class Candidate(Base):
     decision: Mapped[str | None] = mapped_column(String(16), nullable=True)  # invite|reserve|reject
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     decided_by: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # Согласие кандидата на обработку ПДн: unknown | given | withdrawn
+    consent: Mapped[str] = mapped_column(String(16), default="unknown", server_default="unknown")
+    consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     vacancy: Mapped[Vacancy] = relationship(back_populates="candidates")
@@ -90,6 +95,8 @@ class Analysis(Base):
     provider: Mapped[str] = mapped_column(String(64))
     model: Mapped[str] = mapped_column(String(128))
     prompt_version: Mapped[str] = mapped_column(String(32))
+    # Отпечаток требований на момент анализа: если требования изменились, анализ устарел.
+    requirements_hash: Mapped[str] = mapped_column(String(64), default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     candidate: Mapped[Candidate] = relationship(back_populates="analyses")

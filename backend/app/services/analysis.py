@@ -23,6 +23,15 @@ def get_router() -> AIRouter:
     return AIRouter.from_config(get_settings().ai_config_path)
 
 
+def requirements_hash(requirements) -> str:
+    """Отпечаток набора требований: меняется при правке текста, типа или порядка."""
+    import hashlib
+    import json
+
+    data = [[r.text, r.kind] for r in requirements]
+    return hashlib.sha256(json.dumps(data, ensure_ascii=False).encode()).hexdigest()
+
+
 def extract_requirements(description: str, router: AIRouter | None = None) -> ExtractedRequirements:
     router = router or get_router()
     req = LLMRequest(
@@ -85,6 +94,7 @@ def analyze_candidate(db: Session, candidate: Candidate, router: AIRouter | None
         organization_id=candidate.organization_id, candidate_id=candidate.id,
         result=data.model_dump(), score=value, recommendation=rec,
         provider=res.provider, model=res.model, prompt_version=prompts.PROMPT_VERSION,
+        requirements_hash=requirements_hash(vacancy.requirements),
     )
     db.add(analysis)
     return analysis
