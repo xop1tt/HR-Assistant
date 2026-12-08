@@ -167,3 +167,12 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
   .report { border: 0; max-width: none; }
   body, .app { background: #fff; }
 }
+
+/* Настройки программы: канал обновлений */
+.channel-set { border: 0; padding: 0; margin: 0; }
+.channel-set legend { margin-bottom: 6px; }
+.channel { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line2); border-radius: 8px; cursor: pointer; }
+.channel.on { border-color: var(--accent); background: var(--accent-soft); }
+.channel input { margin-top: 3px; }
+.check { gap: 8px; align-items: center; cursor: pointer; }
+.update-box { padding: 12px 14px; border-radius: 8px; background: var(--soft); border: 1px solid var(--line); }

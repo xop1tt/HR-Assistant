@@ -5,10 +5,11 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import tasks  # noqa: F401  регистрирует обработчики фоновых задач
-from .api import admin, auth, health, routes
+from .api import admin, auth, health, routes, updates
 from .api.deps import csrf_guard
 from .config import get_settings
 from .migrations import upgrade_db
+from .updates.core import current_version
 
 
 @asynccontextmanager
@@ -21,7 +22,7 @@ async def lifespan(app: FastAPI):
 logging.basicConfig(level=logging.INFO)
 settings = get_settings()
 app = FastAPI(
-    title="AI Recruitment Assistant", version="0.2.0", lifespan=lifespan,
+    title="AI Recruitment Assistant", version=current_version(), lifespan=lifespan,
     dependencies=[Depends(csrf_guard)],
     docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None,
 )
@@ -47,3 +48,4 @@ app.include_router(health.router)
 app.include_router(auth.router)
 app.include_router(routes.router)
 app.include_router(admin.router)
+app.include_router(updates.router)

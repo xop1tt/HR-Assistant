@@ -9,8 +9,11 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
 COPY alembic ./alembic
-COPY alembic.ini ./
 COPY config ./config
+# VERSION кладёт сборка релиза (в репозитории его нет: тогда версия 0.0.0-dev).
+COPY alembic.ini VERSION* ./
+# Папка для скачанных обновлений (том updates в docker-compose.prod.yml).
+RUN mkdir -p /data/updates && chown app /data/updates
 USER app
 EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]

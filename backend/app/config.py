@@ -53,6 +53,21 @@ class Settings(BaseSettings):
     login_max_attempts: int = 5
     login_window_seconds: int = 900
 
+    # Обновления. Канал (stable/beta) и автоскачивание выбирает администратор в настройках;
+    # здесь — откуда брать и куда класть. Скачанный архив устанавливает deploy/update.sh.
+    updates_enabled: bool = True
+    update_manifest_url: str = "https://xop1tt.github.io/HR-Assistant/updates/{channel}.json"
+    # Архивы принимаются только по ссылкам с этим началом (плюс тег релиза).
+    update_download_prefix: str = "https://github.com/xop1tt/HR-Assistant/releases/download/"
+    updates_dir: Path = BASE_DIR / "data" / "updates"
+    update_check_hours: float = 6.0
+    update_max_mb: int = 500
+    # Открытый ключ Ed25519 (PEM) для проверки подписи манифеста. По умолчанию —
+    # app/updates/release-signing.pub из репозитория. Без ключа обновления не скачиваются.
+    update_public_key: str | None = None
+    # Версия установки. По умолчанию из файла backend/VERSION, который кладёт сборка релиза.
+    version: str | None = None
+
     @field_validator("ai_config_path", "s3_endpoint_url", mode="before")
     @classmethod
     def _empty_is_none(cls, v):

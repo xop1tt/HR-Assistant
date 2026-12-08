@@ -10,3 +10,4 @@ frontend/dist/
 .env
 deploy/backups/
 deploy/*.log
+backend/VERSION

@@ -12,6 +12,8 @@ os.environ["HRA_STORAGE_DIR"] = f"{_tmp}/files"
 os.environ["HRA_ALLOW_SIGNUP"] = "true"
 os.environ["HRA_COOKIE_SECURE"] = "false"
 os.environ["HRA_JOBS_MODE"] = "inline"
+os.environ["HRA_UPDATES_ENABLED"] = "false"  # тесты не ходят в сеть за обновлениями
+os.environ["HRA_UPDATES_DIR"] = f"{_tmp}/updates"
 os.environ.pop("HRA_AI_CONFIG_PATH", None)
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 

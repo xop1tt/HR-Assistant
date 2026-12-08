@@ -1,4 +1,4 @@
-import type { Candidate, CandidateDetail, Decision, Matrix, RequirementIn, UploadResult, User, Vacancy, VacancySummary, AuditEvent, Metrics } from './types'
+import type { Candidate, CandidateDetail, Decision, Matrix, RequirementIn, UploadResult, User, Vacancy, VacancySummary, AuditEvent, Metrics, UpdateStatus } from './types'
 
 export class ApiError extends Error {
   constructor(message: string, public status: number) { super(message) }
@@ -64,4 +64,7 @@ export const api = {
   audit: () => req<AuditEvent[]>('/audit?limit=200'),
   aiUsage: () => req<{ month: string; provider: string; model: string; analyses: number }[]>('/reports/ai-usage'),
   metrics: () => req<Metrics>('/reports/metrics'),
+  updates: () => req<UpdateStatus>('/updates'),
+  updateUpdates: (body: Partial<{ channel: 'stable' | 'beta'; auto_download: boolean }>) => req<UpdateStatus>('/updates', json('PUT', body)),
+  checkUpdates: (download: boolean) => req<UpdateStatus>(`/updates/check?download=${download}`, { method: 'POST' }),
 }

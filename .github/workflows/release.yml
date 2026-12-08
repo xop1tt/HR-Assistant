@@ -1,51 +1,143 @@
 name: Release
+# Автоматический выпуск версий в два канала обновлений:
+#   * beta   — каждый push в ветку beta с feat/fix/perf или несовместимыми изменениями
+#              публикует pre-release vX.Y.Z-beta.N;
+#   * stable — push в main (слияние beta → main) публикует релиз vX.Y.Z.
+# Номер версии и заметки считает scripts/release/release.py по Conventional Commits.
+# Архивы подписываются: SHA-256 в манифесте, манифест подписан Ed25519 (секрет
+# RELEASE_SIGNING_KEY), происхождение сборки подтверждено attestation.
 on:
   push:
-    tags: ["v*.*.*"]
+    branches: [main, beta]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Только посчитать версию и собрать, без публикации"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   release:
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/beta'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
-      contents: write        # создать GitHub Release
+      contents: write        # создать тег и GitHub Release
       id-token: write        # подписать происхождение сборки
       attestations: write
+    env:
+      CHANNEL: ${{ github.ref == 'refs/heads/main' && 'stable' || 'beta' }}
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { fetch-depth: 0, persist-credentials: false }
-      - name: Тег должен указывать на коммит из main
-        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+        with: { fetch-depth: 0, fetch-tags: true, persist-credentials: false }
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: { python-version: "3.13" }
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: { node-version: "22" }
-      - name: Тесты
+
+      - name: Версия и заметки
+        id: plan
+        run: python3 scripts/release/release.py plan --channel "$CHANNEL" --repo "$GITHUB_REPOSITORY" --notes notes.md --github-output "$GITHUB_OUTPUT"
+
+      - name: Ключ подписи задан
+        if: steps.plan.outputs.release == 'true' && env.DRY_RUN != 'true'
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: |
+          if [ -z "$RELEASE_SIGNING_KEY" ]; then
+            echo "::error::Нет секрета RELEASE_SIGNING_KEY: без подписи приложение не примет обновление. См. docs/RELEASING.md"
+            exit 1
+          fi
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.plan.outputs.release == 'true'
+        with: { node-version: "22" }
+
+      - name: Тесты
+        if: steps.plan.outputs.release == 'true'
+        run: |
+          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-rus
           pip install -r backend/requirements-dev.txt
           (cd backend && pytest -q)
+
       - name: Сборка
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          (cd frontend && npm ci --ignore-scripts && npm run build)
-          mkdir -p dist
-          tar -czf "dist/hr-assistant-frontend-${VERSION}.tar.gz" -C frontend/dist .
-          git archive --format=tar.gz --prefix="hr-assistant-${VERSION}/" -o "dist/hr-assistant-${VERSION}-source.tar.gz" "$GITHUB_SHA"
-          (cd dist && sha256sum * > SHA256SUMS)
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with: { subject-path: "dist/*.tar.gz" }
-      - name: Заметки к релизу из CHANGELOG.md
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          awk -v v="$VERSION" '$0 ~ "^## \\[" v "\\]" {f=1; next} /^## \[/ || /^\[[^]]*\]: / {f=0} f' CHANGELOG.md > notes.md
-          test -s notes.md || { echo "В CHANGELOG.md нет раздела [$VERSION]"; exit 1; }
-      - name: Опубликовать релиз
+        if: steps.plan.outputs.release == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          EPOCH="$(git log -1 --format=%ct)"
+          (cd frontend && npm ci --ignore-scripts && npm run build)
+          mkdir -p dist build/"hr-assistant-$VERSION"
+          # Архив для установки: исходники этого коммита и файл VERSION.
+          git archive "$GITHUB_SHA" | tar -x -C build/"hr-assistant-$VERSION"
+          printf '%s\n' "$VERSION" > build/"hr-assistant-$VERSION"/backend/VERSION
+          tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$EPOCH" \
+            -czf "dist/hr-assistant-$VERSION.tar.gz" -C build "hr-assistant-$VERSION"
+          tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$EPOCH" \
+            -czf "dist/hr-assistant-frontend-$VERSION.tar.gz" -C frontend/dist .
+          (cd dist && sha256sum -- *.tar.gz > SHA256SUMS)
+          cat dist/SHA256SUMS
+
+      - name: Манифест обновления и подпись
+        if: steps.plan.outputs.release == 'true'
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          python3 scripts/release/release.py manifest --version "$VERSION" --channel "$CHANNEL" \
+            --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dist dist --notes notes.md \
+            --out dist/update-manifest.json
+          if [ -n "$RELEASE_SIGNING_KEY" ]; then
+            umask 077
+            KEY="$RUNNER_TEMP/release-signing.pem"
+            printf '%s\n' "$RELEASE_SIGNING_KEY" > "$KEY"
+            for f in dist/update-manifest.json dist/SHA256SUMS; do
+              openssl pkeyutl -sign -rawin -inkey "$KEY" -in "$f" -out "$f.bin"
+              base64 -w0 "$f.bin" > "$f.sig" && rm "$f.bin"
+            done
+            # Самопроверка открытым ключом из репозитория: ключи должны совпадать.
+            PUB=backend/app/updates/release-signing.pub
+            if [ -s "$PUB" ]; then
+              base64 -d dist/update-manifest.json.sig > "$RUNNER_TEMP/sig.bin"
+              openssl pkeyutl -verify -pubin -inkey "$PUB" -rawin -in dist/update-manifest.json -sigfile "$RUNNER_TEMP/sig.bin"
+            else
+              echo "::warning::Нет $PUB: приложение не сможет проверить подпись"
+            fi
+            rm -f "$KEY"
+          fi
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: steps.plan.outputs.release == 'true' && env.DRY_RUN != 'true'
+        with: { subject-path: "dist/*.tar.gz" }
+
+      - name: Опубликовать релиз
+        if: steps.plan.outputs.release == 'true' && env.DRY_RUN != 'true'
+        env:
+          # Тег создаёт GitHub Actions: его нужно добавить в обход правила тегов v*
+          # (scripts/setup-github.sh). RELEASE_TOKEN — запасной вариант, см. docs/RELEASING.md.
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+          TAG: ${{ steps.plan.outputs.tag }}
         run: |
           PRE=""
-          case "$GITHUB_REF_NAME" in *-*) PRE="--prerelease";; esac
-          gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag $PRE
+          [ "$CHANNEL" = beta ] && PRE="--prerelease --latest=false"
+          # shellcheck disable=SC2086
+          gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "$TAG" --notes-file notes.md $PRE
+
+      - name: Итог
+        if: always()
+        env:
+          RELEASE: ${{ steps.plan.outputs.release }}
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: |
+          if [ "$RELEASE" = true ]; then
+            echo "### $CHANNEL: $TAG" >> "$GITHUB_STEP_SUMMARY"
+            cat notes.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### $CHANNEL: выпускать нечего" >> "$GITHUB_STEP_SUMMARY"
+          fi

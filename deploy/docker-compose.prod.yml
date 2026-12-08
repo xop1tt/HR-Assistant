@@ -31,9 +31,14 @@ x-backend: &backend
     HRA_SESSION_TTL_HOURS: ${HRA_SESSION_TTL_HOURS:-12}
     HRA_COOKIE_SECURE: ${COOKIE_SECURE:-true}
     HRA_AI_CONFIG_PATH: ${HRA_AI_CONFIG_PATH:-}
+    # Обновления: скачанные и проверенные архивы ждут deploy/update.sh в томе updates.
+    HRA_UPDATES_ENABLED: ${HRA_UPDATES_ENABLED:-true}
+    HRA_UPDATES_DIR: /data/updates
     # API доступен только Caddy во внутренней сети, поэтому доверяем X-Forwarded-For
     # (по нему считаются попытки входа с одного адреса).
     FORWARDED_ALLOW_IPS: "*"
+  volumes:
+    - updates:/data/updates
   logging: &logging
     driver: json-file
     options: { max-size: "10m", max-file: "5" }
@@ -104,5 +109,6 @@ services:
 
 volumes:
   pgdata:
+  updates:
   caddy_data:
   caddy_config:
