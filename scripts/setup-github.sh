@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# Настройка репозитория GitHub для безопасной разработки и релизов.
+# Запускает владелец репозитория (нужны права администратора):
+#   gh auth login            # один раз
+#   ./scripts/setup-github.sh
+# Скрипт можно запускать повторно: каждая настройка просто перезаписывается.
+set -euo pipefail
+
+REPO="${REPO:-xop1tt/HR-Assistant}"
+api() { gh api -H "Accept: application/vnd.github+json" "$@"; }
+
+echo "1. Общие настройки и ветка beta по умолчанию"
+api -X PATCH "repos/$REPO" --input - >/dev/null <<'JSON'
+{
+  "default_branch": "beta",
+  "allow_squash_merge": true,
+  "allow_merge_commit": true,
+  "allow_rebase_merge": false,
+  "allow_auto_merge": false,
+  "delete_branch_on_merge": true,
+  "squash_merge_commit_title": "PR_TITLE",
+  "squash_merge_commit_message": "PR_BODY",
+  "has_wiki": false,
+  "has_projects": false,
+  "security_and_analysis": {
+    "secret_scanning": {"status": "enabled"},
+    "secret_scanning_push_protection": {"status": "enabled"},
+    "secret_scanning_non_provider_patterns": {"status": "enabled"},
+    "secret_scanning_validity_checks": {"status": "enabled"},
+    "dependabot_security_updates": {"status": "enabled"}
+  }
+}
+JSON
+
+echo "2. Dependabot alerts и приватные сообщения об уязвимостях"
+api -X PUT "repos/$REPO/vulnerability-alerts" >/dev/null
+api -X PUT "repos/$REPO/automated-security-fixes" >/dev/null
+api -X PUT "repos/$REPO/private-vulnerability-reporting" >/dev/null
+
+echo "3. GitHub Actions: только проверенные actions, закреплённые по SHA, токен только на чтение"
+api -X PUT "repos/$REPO/actions/permissions" --input - >/dev/null <<'JSON'
+{"enabled": true, "allowed_actions": "selected", "sha_pinning_required": true}
+JSON
+api -X PUT "repos/$REPO/actions/permissions/selected-actions" --input - >/dev/null <<'JSON'
+{"github_owned_allowed": true, "verified_allowed": false, "patterns_allowed": ["ossf/scorecard-action@*"]}
+JSON
+api -X PUT "repos/$REPO/actions/permissions/workflow" --input - >/dev/null <<'JSON'
+{"default_workflow_permissions": "read", "can_approve_pull_request_reviews": false}
+JSON
+api -X PUT "repos/$REPO/actions/permissions/fork-pr-contributor-approval" --input - >/dev/null <<'JSON'
+{"approval_policy": "all_external_contributors"}
+JSON
+
+echo "4. Правила для веток и тегов (rulesets)"
+upsert_ruleset() {
+  local name="$1" body="$2" id
+  id=$(api "repos/$REPO/rulesets" --jq ".[] | select(.name == \"$name\") | .id")
+  if [ -n "$id" ]; then
+    api -X PUT "repos/$REPO/rulesets/$id" --input - >/dev/null <<<"$body"
+  else
+    api -X POST "repos/$REPO/rulesets" --input - >/dev/null <<<"$body"
+  fi
+  echo "   $name: ok"
+}
+
+# Обязательные проверки: имена задач из .github/workflows.
+CHECKS='[
+  {"context": "backend"}, {"context": "frontend"}, {"context": "gitleaks"},
+  {"context": "analyze (python)"}, {"context": "analyze (javascript-typescript)"}, {"context": "analyze (actions)"}
+]'
+# Администратор может обойти правила только через pull request (не прямым push).
+BYPASS='[{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "pull_request"}]'
+
+branch_ruleset() {
+  local name="$1" branch="$2" methods="$3" strict="$4"
+  cat <<JSON
+{
+  "name": "$name",
+  "target": "branch",
+  "enforcement": "active",
+  "bypass_actors": $BYPASS,
+  "conditions": {"ref_name": {"include": ["refs/heads/$branch"], "exclude": []}},
+  "rules": [
+    {"type": "deletion"},
+    {"type": "non_fast_forward"},
+    {"type": "pull_request", "parameters": {
+      "required_approving_review_count": 0,
+      "dismiss_stale_reviews_on_push": true,
+      "require_code_owner_review": false,
+      "require_last_push_approval": false,
+      "required_review_thread_resolution": true,
+      "allowed_merge_methods": $methods
+    }},
+    {"type": "required_status_checks", "parameters": {
+      "strict_required_status_checks_policy": $strict,
+      "required_status_checks": $CHECKS
+    }}
+  ]
+}
+JSON
+}
+
+upsert_ruleset "main: только релизы" "$(branch_ruleset 'main: только релизы' main '["merge"]' true)"
+upsert_ruleset "beta: разработка" "$(branch_ruleset 'beta: разработка' beta '["squash"]' false)"
+upsert_ruleset "Теги релизов" "$(cat <<JSON
+{
+  "name": "Теги релизов",
+  "target": "tag",
+  "enforcement": "active",
+  "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}],
+  "conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}},
+  "rules": [{"type": "creation"}, {"type": "update"}, {"type": "deletion"}]
+}
+JSON
+)"
+
+echo "Готово. Проверьте вручную пункты из docs/REPO_SETUP.md, которые нельзя задать через API."

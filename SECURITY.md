@@ -1,21 +1,26 @@
-# Security Policy
+# Политика безопасности
 
-## Supported Versions
+## Поддерживаемые версии
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
+| Версия | Обновления безопасности |
+| --- | --- |
+| последний релиз в ветке `main` | да |
+| `beta` (разработка) | исправляется в рабочем порядке |
+| более старые релизы | нет |
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
+## Как сообщить об уязвимости
 
-## Reporting a Vulnerability
+Не создавайте публичный issue. Сообщите приватно через
+**Security → Report a vulnerability** на странице репозитория
+(GitHub Private Vulnerability Reporting).
 
-Use this section to tell people how to report a vulnerability.
+Укажите, что затронуто, шаги воспроизведения и возможные последствия.
+Мы подтвердим получение в течение 3 рабочих дней и сообщим план исправления
+в течение 10 рабочих дней. После исправления выпустим релиз и опубликуем
+GitHub Security Advisory; если хотите, укажем вас в благодарностях.
 
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+## Персональные данные
+
+Продукт обрабатывает резюме, то есть персональные данные. Никогда не прикладывайте
+настоящие резюме к issue, pull request или отчёту об уязвимости: используйте
+выдуманные данные.
