@@ -32,6 +32,9 @@ api -X PATCH "repos/$REPO" --input - >/dev/null <<'JSON'
 }
 JSON
 
+echo "1b. CodeQL: выключить default setup (иначе codeql.yml не может загрузить результаты и проверки analyze падают)"
+api -X PATCH "repos/$REPO/code-scanning/default-setup" -f state=not-configured >/dev/null
+
 echo "2. Dependabot alerts и приватные сообщения об уязвимостях"
 api -X PUT "repos/$REPO/vulnerability-alerts" >/dev/null
 api -X PUT "repos/$REPO/automated-security-fixes" >/dev/null
@@ -65,7 +68,7 @@ upsert_ruleset() {
 
 # Обязательные проверки: имена задач из .github/workflows.
 CHECKS='[
-  {"context": "backend"}, {"context": "backend-postgres"}, {"context": "frontend"}, {"context": "gitleaks"},
+  {"context": "backend"}, {"context": "backend-postgres"}, {"context": "frontend"}, {"context": "gitleaks"}, {"context": "review"},
   {"context": "analyze (python)"}, {"context": "analyze (javascript-typescript)"}, {"context": "analyze (actions)"}
 ]'
 # Администратор может обойти правила только через pull request (не прямым push).

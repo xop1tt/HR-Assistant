@@ -5,7 +5,7 @@ def test_removes_identifiers_and_sensitive_attributes(fixture_text):
     res = anonymize(fixture_text("resume_good.txt"))
     t = res.text
     assert res.name == "Алексей Королёв"
-    for leaked in ["Алексей", "Королёв", "korolev@example.com", "916", "@akorolev", "github.com",
+    for leaked in ["Алексей", "Королёв", "korolev@example.com", "916", "@korolev_example", "github.com",
                    "1992", "34 года", "Мужчина", "женат", "гражданство"]:
         assert leaked not in t, leaked
     # Профессиональные данные остаются.
