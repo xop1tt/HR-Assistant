@@ -11,3 +11,6 @@ frontend/dist/
 deploy/backups/
 deploy/*.log
 backend/VERSION
+desktop/dist/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/

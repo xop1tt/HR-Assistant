@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Boolean, CheckConstraint, DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -155,27 +155,3 @@ class AuditEvent(Base):
     object_id: Mapped[str] = mapped_column(String(64), default="")
     details: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
-
-
-class UpdateSettings(Base):
-    """Настройки обновлений всей установки (одна строка, id=1). Без organization_id и RLS:
-    канал обновлений один на сервер, меняет его администратор установки."""
-    __tablename__ = "update_settings"
-    __table_args__ = (
-        CheckConstraint("channel in ('stable', 'beta')", name="ck_update_settings_channel"),
-        CheckConstraint("id = 1", name="ck_update_settings_single_row"),
-    )
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
-    # stable — по умолчанию; beta включает только администратор сам.
-    channel: Mapped[str] = mapped_column(String(16), default="stable", server_default="stable")
-    auto_download: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
-    last_check_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    last_error: Mapped[str] = mapped_column(Text, default="", server_default="")
-    # Последний проверенный манифест канала (без заметок к релизу целиком).
-    available: Mapped[dict | None] = mapped_column(JSON, nullable=True)
-    # Скачанная и проверенная версия, готовая к установке (deploy/update.sh).
-    downloaded_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    state: Mapped[str] = mapped_column(String(16), default="idle", server_default="idle")  # idle|checking|downloading
-    updated_by: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now,
-                                                 server_default=func.now())

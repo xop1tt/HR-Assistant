@@ -7,7 +7,6 @@ from . import tasks  # noqa: F401  регистрирует обработчик
 from .config import get_settings
 from .jobs import run_once
 from .services.retention import purge_expired
-from .updates.service import maybe_check as maybe_check_updates
 
 log = logging.getLogger("worker")
 _stop = False
@@ -30,7 +29,6 @@ def main() -> None:
             if time.monotonic() >= next_purge:
                 purge_expired()
                 next_purge = time.monotonic() + 3600  # раз в час
-            maybe_check_updates()  # канал обновлений: раз в HRA_UPDATE_CHECK_HOURS
             if not run_once():
                 time.sleep(poll)
         except Exception:

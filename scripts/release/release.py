@@ -8,10 +8,7 @@
       релиза и пишет заметки к релизу. Если с прошлого релиза нет feat/fix/perf и
       несовместимых изменений, выпускать нечего: release=false.
 
-  release.py manifest --version V --channel C --repo OWNER/NAME --commit SHA --dist DIR \
-                      --notes FILE --out FILE
-      Манифест обновления: версия, канал, файлы со ссылками, размером и SHA-256.
-      Подпись манифеста делает workflow ключом Ed25519 из секрета.
+  Манифест обновления настольной программы собирает desktop_manifest.py.
 
 Правила версий (SemVer):
   * стабильный канал (ветка main): vX.Y.Z;
@@ -22,13 +19,11 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import re
 import subprocess
 import sys
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 
 CONFIG = json.loads((Path(__file__).with_name("config.json")).read_text(encoding="utf-8"))
@@ -223,50 +218,6 @@ def notes(p: Plan, repo: str, ref: str = "HEAD") -> str:
     return "\n".join(parts)
 
 
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-def manifest(version: str, channel: str, repo: str, commit: str, dist: Path, notes_text: str,
-             published_at: str | None = None) -> dict:
-    v = Version.parse("v" + version)
-    if v is None:
-        raise SystemExit(f"Неверная версия: {version}")
-    if (channel == "stable") != v.stable:
-        raise SystemExit(f"Версия {version} не подходит для канала {channel}")
-    files = []
-    for path in sorted(dist.iterdir()):
-        if not path.is_file() or not path.name.endswith(".tar.gz"):
-            continue
-        kind = "frontend" if "-frontend-" in path.name else "bundle"
-        files.append({
-            "name": path.name,
-            "kind": kind,
-            "url": f"https://github.com/{repo}/releases/download/{v.tag}/{path.name}",
-            "size": path.stat().st_size,
-            "sha256": sha256_file(path),
-        })
-    if not any(f["kind"] == "bundle" for f in files):
-        raise SystemExit("В dist нет архива с приложением (bundle)")
-    return {
-        "schema": 1,
-        "product": CONFIG["product"],
-        "repository": repo,
-        "version": version,
-        "channel": channel,
-        "tag": v.tag,
-        "commit": commit,
-        "published_at": published_at or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "notes_url": f"https://github.com/{repo}/releases/tag/{v.tag}",
-        "notes": notes_text,
-        "files": files,
-    }
-
-
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -276,14 +227,6 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--repo", default="xop1tt/HR-Assistant")
     p.add_argument("--notes")
     p.add_argument("--github-output")
-    m = sub.add_parser("manifest")
-    m.add_argument("--version", required=True)
-    m.add_argument("--channel", choices=["stable", "beta"], required=True)
-    m.add_argument("--repo", required=True)
-    m.add_argument("--commit", required=True)
-    m.add_argument("--dist", required=True, type=Path)
-    m.add_argument("--notes", required=True, type=Path)
-    m.add_argument("--out", required=True, type=Path)
     a = ap.parse_args(argv)
 
     if a.cmd == "plan":
@@ -299,9 +242,6 @@ def main(argv: list[str] | None = None) -> int:
                 f.write(f"previous={pl.previous or ''}\n")
         return 0
 
-    data = manifest(a.version, a.channel, a.repo, a.commit, a.dist, a.notes.read_text(encoding="utf-8"))
-    # Канонический вид: подпись считается от этих байтов, клиент проверяет их же.
-    a.out.write_bytes(json.dumps(data, ensure_ascii=False, sort_keys=True, indent=2).encode("utf-8") + b"\n")
     return 0
 
 

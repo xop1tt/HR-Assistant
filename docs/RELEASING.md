@@ -1,11 +1,12 @@
 # Выпуск версий и каналы обновлений
 
-Версии по [SemVer](https://semver.org/lang/ru/). Два канала:
+Настольная программа (Tauri, `desktop/`) открывает веб-интерфейс сервера компании и сама
+обновляется из выбранного канала. Версии по [SemVer](https://semver.org/lang/ru/). Два канала:
 
 | Канал | Откуда | Теги | Кто получает |
 |---|---|---|---|
-| `stable` | ветка `main` | `vX.Y.Z` | все установки по умолчанию |
-| `beta` | ветка `beta` | `vX.Y.Z-beta.N` (pre-release) | только те, где администратор сам выбрал бету в «Настройки программы» |
+| `stable` | ветка `main` | `vX.Y.Z` | все пользователи по умолчанию |
+| `beta` | ветка `beta` | `vX.Y.Z-beta.N` (pre-release) | только те, кто сам выбрал бету в настройках программы |
 
 Бета-канал получает и стабильные версии, если они новее последней беты.
 
@@ -20,12 +21,13 @@
      поднимает MAJOR (до 1.0.0 — MINOR);
    * `docs:`, `chore:`, `ci:`, `test:`, `refactor:`, `build:`, `style:` релиз не вызывают.
 2. После слияния в `beta` workflow **Release** считает следующую версию
-   (`scripts/release/release.py`), прогоняет тесты, собирает архивы и публикует
-   pre-release `vX.Y.Z-beta.N` с заметками, собранными из сообщений коммитов.
+   (`scripts/release/release.py`), прогоняет тесты, собирает программу для Windows, macOS
+   и Linux, подписывает файлы обновления и публикует pre-release `vX.Y.Z-beta.N` с заметками,
+   собранными из сообщений коммитов.
 3. Когда бета готова, откройте PR `beta → main` с заголовком `Release vX.Y.Z` и слейте его
    **merge-коммитом**. Release опубликует `vX.Y.Z` в стабильный канал.
 4. После каждого релиза workflow **Update manifests** обновляет манифесты каналов на GitHub Pages:
-   `https://xop1tt.github.io/HR-Assistant/updates/stable.json` и `…/beta.json` (+ `.sig`).
+   `https://xop1tt.github.io/HR-Assistant/updates/desktop/stable.json` и `…/beta.json`.
 
 Проверить, что выйдет, не публикуя: Actions → Release → Run workflow на нужной ветке
 с `dry_run` (по умолчанию включён).
@@ -34,44 +36,37 @@
 
 ## Что лежит в релизе
 
-* `hr-assistant-X.Y.Z.tar.gz` — архив для установки: исходники коммита и `backend/VERSION`;
-* `hr-assistant-frontend-X.Y.Z.tar.gz` — собранный фронтенд;
-* `SHA256SUMS` и `SHA256SUMS.sig` — контрольные суммы и их подпись;
-* `update-manifest.json` и `update-manifest.json.sig` — манифест для программы: версия, канал,
-  ссылки на файлы, размер и SHA-256, заметки. Подпись — Ed25519, base64.
+* Настольная программа:
+  * `HR-Assistant_X.Y.Z_windows_x86_64-setup.exe` — установщик Windows;
+  * `HR-Assistant_X.Y.Z_macos_universal.dmg` — macOS (Intel и Apple Silicon);
+  * `HR-Assistant_X.Y.Z_linux_x86_64.AppImage` и `.deb` — Linux;
+  * `*.sig` — подписи файлов обновления (Tauri updater, minisign/Ed25519);
+  * `latest.json` — манифест обновления: версия, заметки, ссылки и подписи по платформам.
+* Сервер: `hr-assistant-server-X.Y.Z.tar.gz` (исходники и `backend/VERSION`) и
+  `hr-assistant-frontend-X.Y.Z.tar.gz`, установка по docs/DEPLOY.md.
+* `SHA256SUMS` — контрольные суммы всех файлов.
 * Аттестация происхождения сборки: `gh attestation verify <файл> -R xop1tt/HR-Assistant`.
-
-Проверить архив вручную:
-
-```bash
-base64 -d update-manifest.json.sig > sig.bin
-openssl pkeyutl -verify -pubin -inkey backend/app/updates/release-signing.pub -rawin \
-  -in update-manifest.json -sigfile sig.bin
-sha256sum -c SHA256SUMS
-```
 
 ## Однократная настройка (владелец репозитория)
 
-### 1. Ключ подписи релизов → секрет `RELEASE_SIGNING_KEY`
+### 1. Ключ подписи обновлений → секреты и `updater-key.pub`
 
-На своём компьютере (не на сервере и не в облаке):
+На своём компьютере (не на сервере и не в облаке), в папке `desktop/`:
 
 ```bash
-openssl genpkey -algorithm ed25519 -out release-signing.pem
-openssl pkey -in release-signing.pem -pubout -out backend/app/updates/release-signing.pub
-gh secret set RELEASE_SIGNING_KEY -R xop1tt/HR-Assistant < release-signing.pem
+npm ci --ignore-scripts
+npx tauri signer generate -w ~/.tauri/hr-assistant.key   # спросит пароль: задайте его
+gh secret set TAURI_SIGNING_PRIVATE_KEY -R xop1tt/HR-Assistant < ~/.tauri/hr-assistant.key
+gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD -R xop1tt/HR-Assistant   # введите тот же пароль
+cp ~/.tauri/hr-assistant.key.pub src-tauri/updater-key.pub
 ```
 
-* Закрытый ключ `release-signing.pem` сохраните в менеджере паролей и удалите с диска.
-  В репозиторий он не попадает (pre-commit `detect-private-key` это проверяет).
-* Открытый ключ `backend/app/updates/release-signing.pub` закоммитьте через PR в `beta`
-  (`chore: ключ проверки подписи релизов`). По нему программа и `deploy/update.sh`
-  проверяют каждое обновление. Без него обновления не скачиваются.
-* Без секрета Release завершается ошибкой и ничего не публикует.
-
-Смена ключа: программа принимает только релизы, подписанные ключом из уже установленной
-версии. Поэтому сначала выпустите версию с новым `.pub`, подписанную ещё старым ключом,
-и только после неё замените секрет `RELEASE_SIGNING_KEY` на новый закрытый ключ.
+* Закрытый ключ и пароль сохраните в менеджере паролей. Потеряете ключ — установленные
+  программы больше не смогут обновиться автоматически, только переустановкой.
+* `desktop/src-tauri/updater-key.pub` закоммитьте через PR в `beta`
+  (`chore: ключ проверки подписи обновлений`). Он встраивается в программу, и по нему она
+  проверяет каждое скачанное обновление. Пока там заглушка, обновления в программе отключены,
+  а Release не публикует релизы.
 
 ### 2. Права GitHub Actions на теги и GitHub Pages
 
@@ -85,42 +80,39 @@ gh secret set RELEASE_SIGNING_KEY -R xop1tt/HR-Assistant < release-signing.pem
 (репозиторий `HR-Assistant`, Contents: Read and write) от учётной записи администратора и
 сохраните его в секрет `RELEASE_TOKEN`: Release будет создавать релизы им.
 
-Рекомендуется добавить проверку `conventional-title` в обязательные для `beta`.
+Рекомендуется добавить проверки `conventional-title` и `desktop` в обязательные для `beta`.
 
-## Обновление установленной программы
+### 3. Подпись для Windows и macOS (по желанию)
 
-1. Администратор открывает меню → **Настройки программы** → «Обновления» и выбирает канал:
-   «Стабильный» (по умолчанию) или «Бета». Там же включается и выключается автоматическое
-   скачивание и есть кнопка «Проверить сейчас».
-2. Воркер раз в `HRA_UPDATE_CHECK_HOURS` (6 ч) скачивает манифест выбранного канала,
-   проверяет подпись, и если версия новее установленной — скачивает архив, сверяет размер
-   и SHA-256 и кладёт его в том `updates` вместе с `ready.json`. Архив с неверной подписью
-   или суммой удаляется, ошибка видна в окне настроек. Сборка разработчика (`0.0.0-dev`)
-   сама ничего не скачивает.
-3. Установка — на сервере, скриптом `deploy/update.sh` (вручную или таймером):
-   повторная проверка подписи ключом **уже установленной** версии и SHA-256, распаковка в
-   `/opt/hr-assistant/releases/<версия>`, миграции и перезапуск стека, при неудаче — откат.
+Без сертификатов программа работает и обновляется, но при первой установке Windows
+(SmartScreen) и macOS (Gatekeeper) предупредят о неизвестном разработчике. Чтобы убрать
+предупреждения, нужны сертификат подписи кода для Windows и Apple Developer ID с
+нотаризацией; их можно добавить позже секретами (`APPLE_CERTIFICATE`, `APPLE_ID` и др.,
+см. документацию Tauri «Code signing»).
 
-Таймер systemd, раз в час:
+## Обновление программы у пользователя
 
-```ini
-# /etc/systemd/system/hr-assistant-update.service
-[Service]
-Type=oneshot
-ExecStart=/opt/hr-assistant/current/deploy/update.sh
+1. Меню программы → **Настройки…** (Ctrl+, или ⌘,). Там адрес сервера компании и раздел
+   «Обновления»: канал «Стабильный» (по умолчанию) или «Бета» (только после подтверждения),
+   флажок «Скачивать обновления автоматически», кнопки «Проверить сейчас», «Скачать»,
+   «Установить и перезапустить».
+2. Программа проверяет канал через 20 секунд после запуска и дальше раз в 6 часов:
+   `https://xop1tt.github.io/HR-Assistant/updates/desktop/<канал>.json`.
+3. Если версия новее установленной и автоскачивание включено, установщик скачивается и
+   проверяется по подписи встроенным открытым ключом. Файл с неверной подписью отбрасывается,
+   ошибка видна в окне настроек. В стабильном канале бета-версии отклоняются всегда.
+4. Устанавливает обновление пользователь: кнопкой в настройках или пунктом меню
+   «Установить обновление X и перезапустить».
 
-# /etc/systemd/system/hr-assistant-update.timer
-[Timer]
-OnCalendar=hourly
-RandomizedDelaySec=15m
-Persistent=true
-[Install]
-WantedBy=timers.target
+Переход с беты на стабильный канал не откатывает версию: стабильная придёт, когда станет
+новее установленной.
+
+## Разработка программы
+
+```bash
+cd desktop && npm ci --ignore-scripts
+npm run dev        # окно настроек на Vite + программа в режиме разработки
 ```
 
-`systemctl enable --now hr-assistant-update.timer`
-
-Переменные: `HRA_UPDATES_ENABLED` (выключить обновления), `HRA_UPDATE_CHECK_HOURS`,
-`HRA_UPDATE_MANIFEST_URL`, `HRA_UPDATE_PUBLIC_KEY` (PEM вместо файла), `HRA_UPDATES_DIR`,
-`HRA_UPDATE_MAX_MB`. В установке с открытой регистрацией (`HRA_ALLOW_SIGNUP=true`)
-канал меняют только администраторы первой организации.
+Адрес сервера для разработки — `http://localhost:5173` (фронтенд из `frontend/`). В отладочной
+сборке для проверки обновлений можно задать `HRA_DEBUG_MANIFEST_URL` и `HRA_DEBUG_UPDATER_PUBKEY`.

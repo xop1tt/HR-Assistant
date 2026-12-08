@@ -54,29 +54,3 @@ export interface Metrics {
   decisions: Partial<Record<Decision, number>>
   agreement_rate: number | null; median_hours_to_decision: number | null
 }
-
-export interface UpdateRelease {
-  version: string
-  channel: 'stable' | 'beta'
-  tag: string
-  published_at: string
-  notes_url: string
-  commit: string
-  size: number
-  newer: boolean
-}
-
-export interface UpdateStatus {
-  enabled: boolean
-  can_manage: boolean
-  current_version: string
-  channel: 'stable' | 'beta'
-  auto_download: boolean
-  signature_configured: boolean
-  state: 'idle' | 'checking' | 'downloading'
-  last_check_at: string | null
-  last_error: string
-  available: UpdateRelease | null
-  update_available: boolean
-  downloaded_version: string | null
-}

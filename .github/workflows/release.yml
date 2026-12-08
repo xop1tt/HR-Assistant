@@ -1,11 +1,12 @@
 name: Release
-# Автоматический выпуск версий в два канала обновлений:
-#   * beta   — каждый push в ветку beta с feat/fix/perf или несовместимыми изменениями
+# Автоматический выпуск версий в два канала обновлений настольной программы:
+#   * beta   — push в ветку beta с feat/fix/perf или несовместимыми изменениями
 #              публикует pre-release vX.Y.Z-beta.N;
 #   * stable — push в main (слияние beta → main) публикует релиз vX.Y.Z.
 # Номер версии и заметки считает scripts/release/release.py по Conventional Commits.
-# Архивы подписываются: SHA-256 в манифесте, манифест подписан Ed25519 (секрет
-# RELEASE_SIGNING_KEY), происхождение сборки подтверждено attestation.
+# Установщики для Windows, macOS и Linux подписаны ключом обновлений Tauri (секрет
+# TAURI_SIGNING_PRIVATE_KEY): программа без верной подписи обновление не установит.
+# Для всех файлов публикуются SHA256SUMS и аттестация происхождения сборки.
 on:
   push:
     branches: [main, beta]
@@ -23,121 +24,177 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  CHANNEL: ${{ github.ref == 'refs/heads/main' && 'stable' || 'beta' }}
+  DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+
 jobs:
-  release:
+  plan:
     if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/beta'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 5
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, fetch-tags: true, persist-credentials: false }
+      - name: Версия и заметки
+        id: plan
+        run: |
+          python3 scripts/release/release.py plan --channel "$CHANNEL" --repo "$GITHUB_REPOSITORY" \
+            --notes notes.md --github-output "$GITHUB_OUTPUT"
+          [ -f notes.md ] && { echo "### $CHANNEL"; cat notes.md; } >> "$GITHUB_STEP_SUMMARY" || echo "### $CHANNEL: выпускать нечего" >> "$GITHUB_STEP_SUMMARY"
+      - name: Ключ подписи обновлений задан
+        if: steps.plan.outputs.release == 'true' && env.DRY_RUN != 'true'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ] || grep -q '^NOT CONFIGURED' desktop/src-tauri/updater-key.pub; then
+            echo "::error::Нужны секрет TAURI_SIGNING_PRIVATE_KEY и открытый ключ в desktop/src-tauri/updater-key.pub, см. docs/RELEASING.md"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.plan.outputs.release == 'true'
+        with: { name: notes, path: notes.md }
+
+  tests:
+    needs: plan
+    if: needs.plan.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.13" }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: "22" }
+      - name: Тесты сервера
+        run: |
+          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-rus
+          pip install -r backend/requirements-dev.txt
+          (cd backend && pytest -q)
+      - name: Архивы сервера
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          EPOCH="$(git log -1 --format=%ct)"
+          (cd frontend && npm ci --ignore-scripts && npm run build)
+          mkdir -p out build/"hr-assistant-$VERSION"
+          # Исходники этого коммита и файл VERSION: для установки сервера на VPS.
+          git archive "$GITHUB_SHA" | tar -x -C build/"hr-assistant-$VERSION"
+          printf '%s\n' "$VERSION" > build/"hr-assistant-$VERSION"/backend/VERSION
+          tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$EPOCH" \
+            -czf "out/hr-assistant-server-$VERSION.tar.gz" -C build "hr-assistant-$VERSION"
+          tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$EPOCH" \
+            -czf "out/hr-assistant-frontend-$VERSION.tar.gz" -C frontend/dist .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: server, path: out/* }
+
+  desktop:
+    needs: plan
+    if: needs.plan.outputs.release == 'true'
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { os: ubuntu-22.04, name: linux_x86_64, args: "--bundles appimage,deb" }
+          - { os: windows-latest, name: windows_x86_64, args: "--bundles nsis" }
+          - { os: macos-latest, name: macos_universal, args: "--bundles app,dmg --target universal-apple-darwin" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults: { run: { shell: bash, working-directory: desktop } }
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: "22" }
+      - name: Системные библиотеки (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev
+      - name: Rust для обеих архитектур Mac
+        if: runner.os == 'macOS'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - run: npm ci --ignore-scripts
+      - name: Сборка и подпись обновления
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          ARGS: ${{ matrix.args }}
+        run: |
+          SIGN=false
+          [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] && SIGN=true
+          CONFIG="{\"version\":\"$VERSION\",\"bundle\":{\"createUpdaterArtifacts\":$SIGN}}"
+          # shellcheck disable=SC2086
+          npx tauri build --ci --config "$CONFIG" $ARGS
+      - name: Собрать файлы
+        env:
+          NAME: ${{ matrix.name }}
+        run: |
+          B=src-tauri/target
+          [ "$RUNNER_OS" = macOS ] && B="$B/universal-apple-darwin"
+          B="$B/release/bundle"
+          P="HR-Assistant_${VERSION}_${NAME}"
+          mkdir -p ../out
+          copy() { cp "$1" "../out/$2"; [ -f "$1.sig" ] && cp "$1.sig" "../out/$2.sig"; true; }
+          case "$RUNNER_OS" in
+            Linux)
+              copy "$(ls "$B"/appimage/*.AppImage)" "$P.AppImage"
+              copy "$(ls "$B"/deb/*.deb)" "$P.deb" ;;
+            Windows)
+              copy "$(ls "$B"/nsis/*-setup.exe)" "$P-setup.exe" ;;
+            macOS)
+              copy "$(ls "$B"/macos/*.app.tar.gz)" "$P.app.tar.gz"
+              copy "$(ls "$B"/dmg/*.dmg)" "$P.dmg" ;;
+          esac
+          ls -la ../out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "desktop-${{ matrix.name }}", path: out/* }
+
+  publish:
+    needs: [plan, tests, desktop]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write        # создать тег и GitHub Release
       id-token: write        # подписать происхождение сборки
       attestations: write
     env:
-      CHANNEL: ${{ github.ref == 'refs/heads/main' && 'stable' || 'beta' }}
-      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      TAG: ${{ needs.plan.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { fetch-depth: 0, fetch-tags: true, persist-credentials: false }
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with: { python-version: "3.13" }
-
-      - name: Версия и заметки
-        id: plan
-        run: python3 scripts/release/release.py plan --channel "$CHANNEL" --repo "$GITHUB_REPOSITORY" --notes notes.md --github-output "$GITHUB_OUTPUT"
-
-      - name: Ключ подписи задан
-        if: steps.plan.outputs.release == 'true' && env.DRY_RUN != 'true'
-        env:
-          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { path: dl }
+      - name: Манифест обновления и контрольные суммы
         run: |
-          if [ -z "$RELEASE_SIGNING_KEY" ]; then
-            echo "::error::Нет секрета RELEASE_SIGNING_KEY: без подписи приложение не примет обновление. См. docs/RELEASING.md"
-            exit 1
+          mkdir dist
+          find dl -type f ! -name notes.md -exec cp {} dist/ \;
+          if ls dist/*.sig >/dev/null 2>&1; then
+            python3 scripts/release/desktop_manifest.py --version "$VERSION" --repo "$GITHUB_REPOSITORY" \
+              --dir dist --notes dl/notes/notes.md --out dist/latest.json
           fi
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: steps.plan.outputs.release == 'true'
-        with: { node-version: "22" }
-
-      - name: Тесты
-        if: steps.plan.outputs.release == 'true'
-        run: |
-          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-rus
-          pip install -r backend/requirements-dev.txt
-          (cd backend && pytest -q)
-
-      - name: Сборка
-        if: steps.plan.outputs.release == 'true'
-        env:
-          VERSION: ${{ steps.plan.outputs.version }}
-        run: |
-          EPOCH="$(git log -1 --format=%ct)"
-          (cd frontend && npm ci --ignore-scripts && npm run build)
-          mkdir -p dist build/"hr-assistant-$VERSION"
-          # Архив для установки: исходники этого коммита и файл VERSION.
-          git archive "$GITHUB_SHA" | tar -x -C build/"hr-assistant-$VERSION"
-          printf '%s\n' "$VERSION" > build/"hr-assistant-$VERSION"/backend/VERSION
-          tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$EPOCH" \
-            -czf "dist/hr-assistant-$VERSION.tar.gz" -C build "hr-assistant-$VERSION"
-          tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$EPOCH" \
-            -czf "dist/hr-assistant-frontend-$VERSION.tar.gz" -C frontend/dist .
-          (cd dist && sha256sum -- *.tar.gz > SHA256SUMS)
+          (cd dist && sha256sum -- * > SHA256SUMS)
           cat dist/SHA256SUMS
-
-      - name: Манифест обновления и подпись
-        if: steps.plan.outputs.release == 'true'
-        env:
-          VERSION: ${{ steps.plan.outputs.version }}
-          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
-        run: |
-          python3 scripts/release/release.py manifest --version "$VERSION" --channel "$CHANNEL" \
-            --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dist dist --notes notes.md \
-            --out dist/update-manifest.json
-          if [ -n "$RELEASE_SIGNING_KEY" ]; then
-            umask 077
-            KEY="$RUNNER_TEMP/release-signing.pem"
-            printf '%s\n' "$RELEASE_SIGNING_KEY" > "$KEY"
-            for f in dist/update-manifest.json dist/SHA256SUMS; do
-              openssl pkeyutl -sign -rawin -inkey "$KEY" -in "$f" -out "$f.bin"
-              base64 -w0 "$f.bin" > "$f.sig" && rm "$f.bin"
-            done
-            # Самопроверка открытым ключом из репозитория: ключи должны совпадать.
-            PUB=backend/app/updates/release-signing.pub
-            if [ -s "$PUB" ]; then
-              base64 -d dist/update-manifest.json.sig > "$RUNNER_TEMP/sig.bin"
-              openssl pkeyutl -verify -pubin -inkey "$PUB" -rawin -in dist/update-manifest.json -sigfile "$RUNNER_TEMP/sig.bin"
-            else
-              echo "::warning::Нет $PUB: приложение не сможет проверить подпись"
-            fi
-            rm -f "$KEY"
-          fi
-
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        if: steps.plan.outputs.release == 'true' && env.DRY_RUN != 'true'
-        with: { subject-path: "dist/*.tar.gz" }
-
+        if: env.DRY_RUN != 'true'
+        with: { subject-path: "dist/*" }
       - name: Опубликовать релиз
-        if: steps.plan.outputs.release == 'true' && env.DRY_RUN != 'true'
+        if: env.DRY_RUN != 'true'
         env:
           # Тег создаёт GitHub Actions: его нужно добавить в обход правила тегов v*
           # (scripts/setup-github.sh). RELEASE_TOKEN — запасной вариант, см. docs/RELEASING.md.
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
-          TAG: ${{ steps.plan.outputs.tag }}
         run: |
+          test -f dist/latest.json || { echo "::error::Нет latest.json: установщики не подписаны"; exit 1; }
           PRE=""
           [ "$CHANNEL" = beta ] && PRE="--prerelease --latest=false"
           # shellcheck disable=SC2086
-          gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "$TAG" --notes-file notes.md $PRE
-
-      - name: Итог
-        if: always()
-        env:
-          RELEASE: ${{ steps.plan.outputs.release }}
-          TAG: ${{ steps.plan.outputs.tag }}
-        run: |
-          if [ "$RELEASE" = true ]; then
-            echo "### $CHANNEL: $TAG" >> "$GITHUB_STEP_SUMMARY"
-            cat notes.md >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "### $CHANNEL: выпускать нечего" >> "$GITHUB_STEP_SUMMARY"
-          fi
+          gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "$TAG" --notes-file dl/notes/notes.md $PRE

@@ -6,8 +6,7 @@ from sqlalchemy import inspect
 from app.db import Base, engine
 
 # Единственная таблица без organization_id — сам справочник организаций.
-# update_settings: канал обновлений один на весь сервер (одна строка id=1), не данные организации.
-GLOBAL_TABLES = {"organizations", "update_settings"}
+GLOBAL_TABLES = {"organizations"}
 
 
 def test_every_tenant_table_has_organization_id():

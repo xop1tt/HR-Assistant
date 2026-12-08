@@ -88,6 +88,13 @@ HRA_MIGRATIONS_DATABASE_URL=postgresql+psycopg://hra_owner:...@localhost/hra_tes
 HRA_DB_APP_ROLE=hra_app pytest
 ```
 
+## Настольная программа
+
+`desktop/` — программа для Windows, macOS и Linux (Tauri). Она открывает AI-ассистента на
+сервере компании; в меню «Настройки…» задаются адрес сервера, канал обновлений (стабильный
+или бета) и автоматическое скачивание обновлений с проверкой подписи. Установщики — в
+[релизах](https://github.com/xop1tt/HR-Assistant/releases), выпуск описан в [docs/RELEASING.md](docs/RELEASING.md).
+
 ## Подключение реальных моделей
 
 1. Скопируйте `backend/config/ai_providers.example.json` в `backend/config/ai_providers.json`,

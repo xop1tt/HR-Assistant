@@ -9,7 +9,6 @@ const ACTIONS: Record<string, string> = {
   'vacancy.reanalyze': 'Повторный анализ', 'vacancy.export': 'Экспорт матрицы', 'candidate.upload': 'Загружены резюме',
   'candidate.download': 'Скачан файл резюме', 'candidate.decision': 'Решение по кандидату', 'candidate.consent': 'Согласие кандидата',
   'candidate.export': 'Выгрузка данных кандидата', 'candidate.delete': 'Удалён кандидат', 'candidate.reanalyze': 'Повторный анализ',
-  'updates.settings': 'Изменены настройки обновлений', 'updates.check': 'Проверка обновлений',
 }
 
 export function Reports({ me, onClose }: { me: User; onClose: () => void }) {

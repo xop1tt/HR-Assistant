@@ -23,6 +23,7 @@ def _load(name):
 
 rel = _load("release")
 channels = _load("channels")
+desktop = _load("desktop_manifest")
 
 
 @pytest.fixture
@@ -75,20 +76,26 @@ def test_breaking_after_1_0_bumps_major(repo):
     assert str(rel.plan("stable").version) == "2.0.0"
 
 
-def test_manifest_matches_channel(tmp_path):
-    dist = tmp_path / "dist"
-    dist.mkdir()
-    (dist / "hr-assistant-0.2.0-beta.1.tar.gz").write_bytes(b"x")
-    (dist / "hr-assistant-frontend-0.2.0-beta.1.tar.gz").write_bytes(b"y")
-    m = rel.manifest("0.2.0-beta.1", "beta", "o/r", "abc", dist, "notes")
-    assert [f["kind"] for f in m["files"]] == ["bundle", "frontend"]
-    assert m["files"][0]["url"] == "https://github.com/o/r/releases/download/v0.2.0-beta.1/hr-assistant-0.2.0-beta.1.tar.gz"
+def test_desktop_manifest(tmp_path):
+    d = tmp_path / "out"
+    d.mkdir()
+    for name in ("HR-Assistant_0.2.0-beta.1_linux_x86_64.AppImage", "HR-Assistant_0.2.0-beta.1_windows_x86_64-setup.exe",
+                 "HR-Assistant_0.2.0-beta.1_macos_universal.app.tar.gz"):
+        (d / name).write_bytes(b"x")
+        (d / (name + ".sig")).write_text("c2lnbmF0dXJl\n")
+    m = desktop.build("0.2.0-beta.1", "o/r", d, "notes", "2026-12-08T00:00:00Z")
+    assert set(m["platforms"]) == {"linux-x86_64", "windows-x86_64", "darwin-x86_64", "darwin-aarch64"}
+    assert m["platforms"]["darwin-aarch64"] == m["platforms"]["darwin-x86_64"]
+    w = m["platforms"]["windows-x86_64"]
+    assert w["signature"] == "c2lnbmF0dXJl"
+    assert w["url"] == "https://github.com/o/r/releases/download/v0.2.0-beta.1/HR-Assistant_0.2.0-beta.1_windows_x86_64-setup.exe"
+    (d / "HR-Assistant_0.2.0-beta.1_linux_x86_64.AppImage.sig").unlink()
     with pytest.raises(SystemExit):
-        rel.manifest("0.2.0-beta.1", "stable", "o/r", "abc", dist, "notes")
+        desktop.build("0.2.0-beta.1", "o/r", d, "notes")
 
 
 def test_channel_pick():
-    assets = [{"name": "update-manifest.json"}, {"name": "update-manifest.json.sig"}]
+    assets = [{"name": "latest.json"}]
     rels = [
         {"tag_name": "v0.2.0", "prerelease": False, "assets": assets},
         {"tag_name": "v0.3.0-beta.2", "prerelease": True, "assets": assets},

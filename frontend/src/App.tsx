@@ -3,7 +3,6 @@ import { api, setUnauthorizedHandler } from './api'
 import { AuthScreen, ChangePassword } from './components/Auth'
 import { Users } from './components/Users'
 import { Reports } from './components/Admin'
-import { Settings } from './components/Settings'
 import { RequirementsEditor } from './components/RequirementsEditor'
 import { Compare } from './components/Compare'
 import { Report } from './components/Report'
@@ -39,7 +38,6 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
   const [usersOpen, setUsersOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [reportsOpen, setReportsOpen] = useState(false)
-  const [settingsOpen, setSettingsOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
   const [vacancies, setVacancies] = useState<VacancySummary[]>([])
   const [vacancyId, setVacancyId] = useState<string | null>(null)
@@ -142,7 +140,6 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
             <div className="muted small pad-s">{user.organization_name} · {user.role === 'admin' ? 'администратор' : 'рекрутер'}</div>
             {user.role === 'admin' && <button className="menu-item" onClick={() => setUsersOpen(true)}>Пользователи</button>}
             <button className="menu-item" onClick={() => setReportsOpen(true)}>{user.role === 'admin' ? 'Отчёты, журнал и настройки' : 'Отчёты'}</button>
-            {user.role === 'admin' && <button className="menu-item" onClick={() => setSettingsOpen(true)}>Настройки программы</button>}
             <button className="menu-item" onClick={onChangePassword}>Сменить пароль</button>
             <a className="menu-item" href={SOURCE_URL} target="_blank" rel="noreferrer">Исходный код (AGPL-3.0)</a>
             <button className="menu-item" onClick={onLogout}>Выйти</button>
@@ -234,7 +231,6 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
 
       {usersOpen && <Users me={user} onClose={() => setUsersOpen(false)} />}
       {reportsOpen && <Reports me={user} onClose={() => setReportsOpen(false)} />}
-      {settingsOpen && <Settings onClose={() => setSettingsOpen(false)} />}
       {editOpen && vacancy && <RequirementsEditor vacancy={vacancy} onClose={() => setEditOpen(false)}
         onSaved={async () => { setEditOpen(false); await refresh(); await loadVacancies() }} />}
       {wizard && <Wizard onCancel={() => setWizard(false)} onDone={async (id) => {
