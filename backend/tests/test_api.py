@@ -1,0 +1,78 @@
+def _create_vacancy(client, fixture_text):
+    desc = fixture_text("vacancy.txt")
+    extracted = client.post("/api/vacancies/extract-requirements", json={"description": desc})
+    assert extracted.status_code == 200
+    reqs = extracted.json()["requirements"]
+    assert len(reqs) == 6
+    r = client.post("/api/vacancies", json={"title": "Python-разработчик", "description": desc, "requirements": reqs})
+    assert r.status_code == 201
+    return r.json()
+
+
+def test_full_flow(client, fixture_text, fixture_bytes):
+    v = _create_vacancy(client, fixture_text)
+    files = [
+        ("files", ("korolev.txt", fixture_bytes("resume_good.txt"), "text/plain")),
+        ("files", ("smirnova.txt", fixture_bytes("resume_junior.txt"), "text/plain")),
+        ("files", ("scan.png", b"\x89PNG", "image/png")),
+    ]
+    up = client.post(f"/api/vacancies/{v['id']}/candidates", files=files)
+    assert up.status_code == 201, up.text
+    body = up.json()
+    assert len(body["candidates"]) == 2 and body["errors"][0]["file_name"] == "scan.png"
+
+    # Фоновые задачи TestClient выполняет сразу после ответа.
+    cands = client.get(f"/api/vacancies/{v['id']}/candidates").json()
+    assert [c["status"] for c in cands] == ["done", "done"]
+    best = cands[0]
+    assert best["display_name"] == "Алексей Королёв" and best["recommendation"] == "good"
+    assert cands[1]["recommendation"] == "bad"
+
+    detail = client.get(f"/api/candidates/{best['id']}").json()
+    assert "korolev@example.com" not in detail["anonymized_text"]
+    assert detail["analysis"]["provider"] == "mock"
+    assert len(detail["analysis"]["result"]["requirements"]) == 6
+    assert detail["removed_personal_data"]["email"] == 1
+
+    m = client.get(f"/api/vacancies/{v['id']}/matrix").json()
+    assert len(m["requirements"]) == 6 and len(m["rows"]) == 2
+    assert {c["status"] for c in m["rows"][0]["cells"]} <= {"yes", "no", "unknown"}
+
+    d = client.put(f"/api/candidates/{best['id']}/decision", json={"decision": "invite"}).json()
+    assert d["decision"] == "invite" and d["decided_at"]
+    assert client.put(f"/api/candidates/{best['id']}/decision", json={"decision": "hire"}).status_code == 422
+
+    assert client.post(f"/api/candidates/{best['id']}/reanalyze").status_code == 200
+    detail2 = client.get(f"/api/candidates/{best['id']}").json()
+    assert detail2["status"] == "done"
+
+    f = client.get(f"/api/candidates/{best['id']}/file")
+    assert f.status_code == 200 and f.content == fixture_bytes("resume_good.txt")
+
+    summary = [x for x in client.get("/api/vacancies").json() if x["id"] == v["id"]][0]
+    assert summary["candidates_total"] == 2 and summary["candidates_good"] == 1
+
+
+def test_organization_isolation(client, fixture_text):
+    v = _create_vacancy(client, fixture_text)
+    other = {"X-Organization-Id": "other-org"}
+    assert client.get(f"/api/vacancies/{v['id']}", headers=other).status_code == 404
+    assert all(x["id"] != v["id"] for x in client.get("/api/vacancies", headers=other).json())
+
+
+def test_upload_requires_requirements(client):
+    v = client.post("/api/vacancies", json={"title": "Пустая"}).json()
+    r = client.post(f"/api/vacancies/{v['id']}/candidates", files=[("files", ("a.txt", b"x", "text/plain"))])
+    assert r.status_code == 400
+
+
+def test_update_and_delete(client, fixture_text):
+    v = _create_vacancy(client, fixture_text)
+    r = client.patch(f"/api/vacancies/{v['id']}", json={"requirements": [{"text": "Go", "kind": "nice"}]}).json()
+    assert [x["text"] for x in r["requirements"]] == ["Go"]
+    assert client.delete(f"/api/vacancies/{v['id']}").status_code == 204
+    assert client.get(f"/api/vacancies/{v['id']}").status_code == 404
+
+
+def test_ai_status(client):
+    assert client.get("/api/ai/status").json()["roles"]["strong"]["provider"] == "mock"

@@ -1,0 +1,115 @@
+"""Анализ кандидата: обезличенный текст + требования → провайдер-слой → отчёт."""
+import logging
+from functools import lru_cache
+
+from sqlalchemy.orm import Session
+
+from ..ai import prompts
+from ..ai.base import LLMRequest, ProviderError
+from ..ai.router import AIRouter
+from ..ai.schemas import CandidateAnalysis, ExtractedRequirements, RequirementCheck
+from ..config import get_settings
+from ..models import Analysis, Candidate
+
+log = logging.getLogger(__name__)
+
+WEIGHTS = {"must": 2.0, "nice": 1.0}
+# «Не проверить» даёт половину веса: отсутствие данных не равно отсутствию навыка.
+STATUS_VALUE = {"yes": 1.0, "unknown": 0.5, "no": 0.0}
+
+
+@lru_cache
+def get_router() -> AIRouter:
+    return AIRouter.from_config(get_settings().ai_config_path)
+
+
+def extract_requirements(description: str, router: AIRouter | None = None) -> ExtractedRequirements:
+    router = router or get_router()
+    req = LLMRequest(
+        task="extract_requirements", system=prompts.EXTRACT_SYSTEM,
+        user=prompts.extract_user(description), payload={"description": description},
+    )
+    return router.run("fast", req, ExtractedRequirements).data
+
+
+def score(requirements: list[dict], checks: dict[str, str]) -> tuple[int, str]:
+    """Итоговый балл и рекомендация считаются на сервере по статусам — одинаково для всех моделей."""
+    total = sum(WEIGHTS[r["kind"]] for r in requirements)
+    if not total:
+        return 0, "mid"
+    got = sum(WEIGHTS[r["kind"]] * STATUS_VALUE[checks.get(r["id"], "unknown")] for r in requirements)
+    value = round(100 * got / total)
+    must_failed = any(r["kind"] == "must" and checks.get(r["id"]) == "no" for r in requirements)
+    if must_failed or value < 50:
+        rec = "bad"
+    elif value >= 75:
+        rec = "good"
+    else:
+        rec = "mid"
+    return value, rec
+
+
+def normalize_checks(result: CandidateAnalysis, requirements: list[dict]) -> CandidateAnalysis:
+    """Ровно одна проверка на требование; лишние id отбрасываются, недостающие — unknown."""
+    known = {r["id"] for r in requirements}
+    by_id = {}
+    for c in result.requirements:
+        if c.requirement_id in known and c.requirement_id not in by_id:
+            if c.status == "unknown":
+                c.evidence = ""
+            by_id[c.requirement_id] = c
+    fixed = []
+    for r in requirements:
+        c = by_id.get(r["id"])
+        if c is None:
+            c = RequirementCheck(requirement_id=r["id"], status="unknown", comment="Модель не дала оценку.")
+        fixed.append(c)
+    result.requirements = fixed
+    return result
+
+
+def analyze_candidate(db: Session, candidate: Candidate, router: AIRouter | None = None) -> Analysis:
+    router = router or get_router()
+    vacancy = candidate.vacancy
+    requirements = [{"id": r.id, "text": r.text, "kind": r.kind} for r in vacancy.requirements]
+    request = LLMRequest(
+        task="analyze_candidate",
+        system=prompts.ANALYZE_SYSTEM,
+        user=prompts.analyze_user(vacancy.title, requirements, candidate.anonymized_text),
+        payload={"requirements": requirements, "resume_text": candidate.anonymized_text},
+    )
+    res = router.run("strong", request, CandidateAnalysis)
+    data = normalize_checks(res.data, requirements)
+    value, rec = score(requirements, {c.requirement_id: c.status for c in data.requirements})
+    analysis = Analysis(
+        organization_id=candidate.organization_id, candidate_id=candidate.id,
+        result=data.model_dump(), score=value, recommendation=rec,
+        provider=res.provider, model=res.model, prompt_version=prompts.PROMPT_VERSION,
+    )
+    db.add(analysis)
+    return analysis
+
+
+def run_analysis_job(org_id: str, candidate_id: str) -> None:
+    """Фоновая задача. На этапе 1 переедет в отдельный воркер с очередью."""
+    from ..db import open_session
+
+    db = open_session(org_id)
+    try:
+        cand = db.get(Candidate, candidate_id)
+        if cand is None or cand.organization_id != org_id:
+            return
+        cand.status, cand.error = "processing", ""
+        db.commit()
+        try:
+            analyze_candidate(db, cand)
+            cand.status = "done"
+        except ProviderError as exc:
+            log.exception("analysis failed")
+            cand.status, cand.error = "error", f"Модель недоступна: {exc}"
+        except Exception as exc:  # не роняем воркер из-за одного резюме
+            log.exception("analysis failed")
+            cand.status, cand.error = "error", f"Ошибка анализа: {exc}"
+        db.commit()
+    finally:
+        db.close()

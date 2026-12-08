@@ -1,0 +1,10 @@
+{
+  "_comment": "Пример конфига. Скопируйте в config/ai_providers.json и укажите HRA_AI_CONFIG_PATH. Ключи задаются переменными окружения, имена которых указаны в api_key_env. Адреса и модели проверьте по документации провайдера перед подключением.",
+  "providers": [
+    {"name": "cloudru-fast", "type": "openai_compatible", "base_url": "https://foundation-models.api.cloud.ru/v1", "model": "openai/gpt-oss-120b", "api_key_env": "CLOUDRU_API_KEY"},
+    {"name": "cloudru-strong", "type": "openai_compatible", "base_url": "https://foundation-models.api.cloud.ru/v1", "model": "GigaChat/GigaChat-Ultra", "api_key_env": "CLOUDRU_API_KEY"},
+    {"name": "yandex-fallback", "type": "openai_compatible", "base_url": "https://llm.api.cloud.yandex.net/v1", "model": "gpt://<folder_id>/yandexgpt/latest", "api_key_env": "YANDEX_API_KEY"},
+    {"name": "mock", "type": "mock"}
+  ],
+  "roles": {"fast": "cloudru-fast", "strong": "cloudru-strong", "fallback": "yandex-fallback"}
+}

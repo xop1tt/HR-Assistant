@@ -1,0 +1,39 @@
+export type Kind = 'must' | 'nice'
+export type Status = 'yes' | 'no' | 'unknown' | 'pending'
+export type Recommendation = 'good' | 'mid' | 'bad'
+export type Decision = 'invite' | 'reserve' | 'reject'
+
+export interface RequirementIn { text: string; kind: Kind }
+export interface Requirement extends RequirementIn { id: string; position: number }
+
+export interface VacancySummary {
+  id: string; title: string; created_at: string
+  candidates_total: number; candidates_done: number; candidates_good: number
+}
+export interface Vacancy { id: string; title: string; description: string; created_at: string; requirements: Requirement[] }
+
+export interface Candidate {
+  id: string; vacancy_id: string; file_name: string; display_name: string
+  status: 'uploaded' | 'processing' | 'done' | 'error'; error: string
+  decision: Decision | null; decided_at: string | null; created_at: string
+  score: number | null; recommendation: Recommendation | null
+}
+
+export interface RequirementCheck { requirement_id: string; status: Exclude<Status, 'pending'>; evidence: string; comment: string }
+export interface AnalysisResult {
+  summary: string; requirements: RequirementCheck[]; strengths: string[]; weaknesses: string[]
+  interview_questions: string[]; contradictions: string[]
+}
+export interface CandidateDetail extends Candidate {
+  analysis: { id: string; score: number; recommendation: Recommendation; result: AnalysisResult
+    provider: string; model: string; prompt_version: string; created_at: string } | null
+  anonymized_text: string
+  removed_personal_data: Record<string, number>
+}
+
+export interface Matrix {
+  requirements: Requirement[]
+  rows: { candidate: Candidate; cells: { requirement_id: string; status: Status; evidence: string }[] }[]
+}
+
+export interface UploadResult { candidates: Candidate[]; errors: { file_name: string; error: string }[] }

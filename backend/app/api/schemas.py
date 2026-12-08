@@ -1,0 +1,117 @@
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+Decision = Literal["invite", "reserve", "reject"]
+
+
+class RequirementIn(BaseModel):
+    text: str = Field(min_length=1, max_length=500)
+    kind: Literal["must", "nice"] = "must"
+
+
+class RequirementOut(RequirementIn):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    position: int
+
+
+class VacancyIn(BaseModel):
+    title: str = Field(min_length=1, max_length=255)
+    description: str = ""
+    requirements: list[RequirementIn] = []
+
+
+class VacancyPatch(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=255)
+    description: str | None = None
+    requirements: list[RequirementIn] | None = None
+
+
+class VacancySummary(BaseModel):
+    id: str
+    title: str
+    created_at: datetime
+    candidates_total: int
+    candidates_done: int
+    candidates_good: int
+
+
+class VacancyOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    title: str
+    description: str
+    created_at: datetime
+    requirements: list[RequirementOut]
+
+
+class ExtractIn(BaseModel):
+    description: str = Field(min_length=1, max_length=50_000)
+
+
+class ExtractOut(BaseModel):
+    requirements: list[RequirementIn]
+
+
+class AnalysisOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    score: int
+    recommendation: str
+    result: dict
+    provider: str
+    model: str
+    prompt_version: str
+    created_at: datetime
+
+
+class CandidateOut(BaseModel):
+    id: str
+    vacancy_id: str
+    file_name: str
+    display_name: str
+    status: str
+    error: str
+    decision: str | None
+    decided_at: datetime | None
+    created_at: datetime
+    score: int | None
+    recommendation: str | None
+
+
+class CandidateDetail(CandidateOut):
+    analysis: AnalysisOut | None
+    anonymized_text: str
+    removed_personal_data: dict[str, int] = {}
+
+
+class DecisionIn(BaseModel):
+    decision: Decision | None
+
+
+class UploadError(BaseModel):
+    file_name: str
+    error: str
+
+
+class UploadOut(BaseModel):
+    candidates: list[CandidateOut]
+    errors: list[UploadError]
+
+
+class MatrixCell(BaseModel):
+    requirement_id: str
+    status: str
+    evidence: str
+
+
+class MatrixRow(BaseModel):
+    candidate: CandidateOut
+    cells: list[MatrixCell]
+
+
+class MatrixOut(BaseModel):
+    requirements: list[RequirementOut]
+    rows: list[MatrixRow]
