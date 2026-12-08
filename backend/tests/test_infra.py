@@ -100,3 +100,40 @@ def test_ocr_for_scanned_pdf():
     text = extract_text(buf.getvalue(), "scan.pdf")
     # Смешанные слова OCR может прочитать с ошибкой, проверяем устойчивые.
     assert "Опыт работы" in text and "PostgreSQL" in text and "FastAPI" in text
+
+
+def test_health_and_ready(client):
+    assert client.get("/api/health").json() == {"status": "ok"}
+    r = client.get("/api/ready")
+    assert r.status_code == 200 and r.json()["checks"] == {"database": "ok", "storage": "ok"}
+
+
+def test_ready_reports_broken_storage_without_details(client, monkeypatch):
+    from app.api import health
+
+    class Broken:
+        def check(self):
+            raise RuntimeError("секретная подробность")
+
+    monkeypatch.setattr(health, "get_storage", lambda: Broken())
+    r = client.get("/api/ready")
+    assert r.status_code == 503 and r.json()["checks"]["storage"] == "error"
+    assert "секрет" not in r.text
+
+
+def test_s3_ensure_bucket_creates_missing():
+    class Client:
+        def __init__(self):
+            self.buckets = set()
+
+        def head_bucket(self, Bucket):
+            if Bucket not in self.buckets:
+                raise RuntimeError("404")
+
+        def create_bucket(self, Bucket):
+            self.buckets.add(Bucket)
+
+    st = S3Storage("hra", client=Client())
+    assert st.ensure_bucket() is True
+    assert st.ensure_bucket() is False
+    st.check()

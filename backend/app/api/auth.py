@@ -66,7 +66,7 @@ def user_out(db: Session, u: User) -> UserOut:
 def _start_session(db: Session, response: Response, user: User) -> None:
     s = get_settings()
     token, digest = new_token()
-    db.add(AuthSession(id=digest, user_id=user.id,
+    db.add(AuthSession(id=digest, user_id=user.id, organization_id=user.organization_id,
                        expires_at=datetime.now(timezone.utc) + timedelta(hours=s.session_ttl_hours)))
     response.set_cookie(COOKIE, token, max_age=s.session_ttl_hours * 3600, httponly=True,
                         secure=s.cookie_secure, samesite="strict", path="/api")

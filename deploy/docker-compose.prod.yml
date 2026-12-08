@@ -1,0 +1,108 @@
+# Прод на одном VPS (архитектура 1 или 2 из исследования). Запуск из папки deploy/:
+#   cp .env.example .env && nano .env
+#   docker compose -f docker-compose.prod.yml --profile local-db up -d --build   # PostgreSQL на этом же сервере
+#   docker compose -f docker-compose.prod.yml up -d --build                      # managed PostgreSQL
+# Подробно: docs/DEPLOY.md. Наружу открыты только 80 и 443 (Caddy).
+name: hra
+
+x-backend: &backend
+  build: ../backend
+  image: hra-backend:local
+  restart: unless-stopped
+  # Переменные перечислены явно (без env_file), чтобы пароль владельца БД и ключи бэкапов
+  # не попадали в окружение API и воркера.
+  environment: &backend-env
+    HRA_DATABASE_URL: postgresql+psycopg://${DB_APP_USER:-hra_app}:${DB_APP_PASSWORD:?задайте DB_APP_PASSWORD}@${DB_HOST:-db}:${DB_PORT:-5432}/${DB_NAME:-hra}?sslmode=${DB_SSLMODE:-disable}
+    HRA_AUTO_MIGRATE: "false"
+    HRA_JOBS_MODE: queue
+    HRA_STORAGE_BACKEND: s3
+    HRA_S3_BUCKET: ${HRA_S3_BUCKET:?задайте HRA_S3_BUCKET}
+    HRA_S3_ENDPOINT_URL: ${HRA_S3_ENDPOINT_URL:?задайте HRA_S3_ENDPOINT_URL}
+    HRA_S3_REGION: ${HRA_S3_REGION:-ru-central1}
+    HRA_S3_PREFIX: ${HRA_S3_PREFIX:-resumes/}
+    HRA_S3_SERVER_SIDE_ENCRYPTION: ${HRA_S3_SERVER_SIDE_ENCRYPTION-AES256}
+    HRA_S3_CREATE_BUCKET: ${HRA_S3_CREATE_BUCKET:-false}
+    AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?задайте AWS_ACCESS_KEY_ID}
+    AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?задайте AWS_SECRET_ACCESS_KEY}
+    AWS_REQUEST_CHECKSUM_CALCULATION: ${AWS_REQUEST_CHECKSUM_CALCULATION:-when_required}
+    AWS_RESPONSE_CHECKSUM_VALIDATION: ${AWS_RESPONSE_CHECKSUM_VALIDATION:-when_required}
+    HRA_ALLOW_SIGNUP: ${HRA_ALLOW_SIGNUP:-false}
+    HRA_MAX_UPLOAD_MB: ${HRA_MAX_UPLOAD_MB:-10}
+    HRA_SESSION_TTL_HOURS: ${HRA_SESSION_TTL_HOURS:-12}
+    HRA_COOKIE_SECURE: ${COOKIE_SECURE:-true}
+    HRA_AI_CONFIG_PATH: ${HRA_AI_CONFIG_PATH:-}
+    # API доступен только Caddy во внутренней сети, поэтому доверяем X-Forwarded-For
+    # (по нему считаются попытки входа с одного адреса).
+    FORWARDED_ALLOW_IPS: "*"
+  logging: &logging
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+services:
+  db:
+    profiles: [local-db]
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-hra}
+      POSTGRES_USER: ${DB_OWNER_USER:-hra}
+      POSTGRES_PASSWORD: ${DB_OWNER_PASSWORD:?задайте DB_OWNER_PASSWORD}
+      DB_APP_USER: ${DB_APP_USER:-hra_app}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:?задайте DB_APP_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init-roles.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      retries: 30
+    logging: *logging
+
+  migrate:
+    <<: *backend
+    restart: "no"
+    environment:
+      <<: *backend-env
+      # Миграции выполняет владелец таблиц; он же выдаёт права роли приложения.
+      HRA_MIGRATIONS_DATABASE_URL: postgresql+psycopg://${DB_OWNER_USER:-hra}:${DB_OWNER_PASSWORD:?задайте DB_OWNER_PASSWORD}@${DB_HOST:-db}:${DB_PORT:-5432}/${DB_NAME:-hra}?sslmode=${DB_SSLMODE:-disable}
+      HRA_DB_APP_ROLE: ${DB_APP_USER:-hra_app}
+    command: ["sh", "-c", "python -m app.migrations && python -m app.storage"]
+    depends_on:
+      db: { condition: service_healthy, required: false }
+
+  api:
+    <<: *backend
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 10s
+      retries: 6
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  worker:
+    <<: *backend
+    command: ["python", "-m", "app.worker"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  web:
+    build: { context: ../frontend, target: prod }
+    image: hra-web:local
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?задайте SITE_ADDRESS (домен или :80)}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api: { condition: service_healthy }
+    logging: *logging
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

@@ -3,6 +3,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -26,6 +27,8 @@ class Settings(BaseSettings):
     s3_region: str = "ru-central1"
     s3_prefix: str = "resumes/"
     s3_server_side_encryption: str | None = "AES256"  # None, если хранилище не поддерживает
+    # Создавать бакет командой python -m app.storage (только локальный стенд; в облаке бакет создаётся заранее).
+    s3_create_bucket: bool = False
     # Ключи S3 берутся из стандартных AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY.
 
     # Фоновые задачи: inline — сразу в процессе API (разработка, тесты); queue — отдельный воркер.
@@ -49,6 +52,12 @@ class Settings(BaseSettings):
     cookie_secure: bool = True  # в разработке по http выставьте HRA_COOKIE_SECURE=false
     login_max_attempts: int = 5
     login_window_seconds: int = 900
+
+    @field_validator("ai_config_path", "s3_endpoint_url", mode="before")
+    @classmethod
+    def _empty_is_none(cls, v):
+        # Пустая переменная окружения (например, из docker compose) — то же, что не задана.
+        return None if v == "" else v
 
 
 @lru_cache

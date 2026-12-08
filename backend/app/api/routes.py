@@ -65,11 +65,6 @@ def _set_requirements(v: Vacancy, items: list[s.RequirementIn]) -> None:
     v.requirements[:] = new_list
 
 
-@router.get("/health")
-def health():
-    return {"status": "ok"}
-
-
 @router.get("/ai/status")
 def ai_status(c: Ctx = Depends(ctx)):
     return {"roles": analysis_service.get_router().describe()}

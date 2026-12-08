@@ -1,12 +1,19 @@
-# Локальный стенд: PostgreSQL + миграции + API + воркер + фронтенд. Только для разработки:
-# пароли ниже тестовые, в проде задавайте свои через секреты.
+# Локальный стенд: PostgreSQL + S3 (SeaweedFS) + миграции + API + воркер + фронтенд.
+# Только для разработки: пароли и ключи ниже тестовые, в проде — свои, из deploy/.env.
+# Прод на одном VPS: deploy/docker-compose.prod.yml и docs/DEPLOY.md.
 x-api-env: &api-env
   HRA_DATABASE_URL: postgresql+psycopg://hra_app:hra-app-dev-only@db:5432/hra
   HRA_MIGRATIONS_DATABASE_URL: postgresql+psycopg://hra:hra-dev-only@db:5432/hra
   HRA_DB_APP_ROLE: hra_app
   HRA_AUTO_MIGRATE: "false"
   HRA_JOBS_MODE: queue
-  HRA_STORAGE_DIR: /data/files
+  HRA_STORAGE_BACKEND: s3
+  HRA_S3_BUCKET: hra-files
+  HRA_S3_ENDPOINT_URL: http://s3:8333
+  HRA_S3_CREATE_BUCKET: "true"
+  HRA_S3_SERVER_SIDE_ENCRYPTION: ""   # у локального SeaweedFS нет KMS; в облаке оставьте AES256
+  AWS_ACCESS_KEY_ID: hra-dev-access
+  AWS_SECRET_ACCESS_KEY: hra-dev-secret-only
   HRA_COOKIE_SECURE: "false"   # стенд по http; за HTTPS уберите
   # HRA_AI_CONFIG_PATH: /app/config/ai_providers.json  # без него работает мок-модель
 
@@ -20,22 +27,35 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./deploy/postgres-init.sql:/docker-entrypoint-initdb.d/10-roles.sql:ro
+    ports: ["127.0.0.1:5432:5432"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U hra -d hra"]
       interval: 3s
       retries: 20
 
+  # S3-совместимое хранилище для разработки (Apache-2.0). В облаке его заменяет
+  # Yandex Object Storage, Cloud.ru или Selectel S3 — код тот же.
+  s3:
+    image: chrislusf/seaweedfs:4.57
+    command: ["server", "-dir=/data", "-s3", "-s3.config=/etc/seaweedfs/s3.json"]
+    volumes:
+      - s3data:/data
+      - ./deploy/seaweedfs-s3.dev.json:/etc/seaweedfs/s3.json:ro
+    ports: ["127.0.0.1:8333:8333"]
+
   migrate:
     build: ./backend
     environment: *api-env
-    command: ["python", "-m", "app.migrations"]
+    # Миграции схемы, затем создание бакета и проверка хранилища.
+    command: ["sh", "-c", "python -m app.migrations && python -m app.storage"]
+    restart: on-failure:10   # SeaweedFS поднимается несколько секунд
     depends_on:
       db: { condition: service_healthy }
+      s3: { condition: service_started }
 
   api:
     build: ./backend
     environment: *api-env
-    volumes: [files:/data/files]
     ports: ["127.0.0.1:8000:8000"]
     depends_on:
       migrate: { condition: service_completed_successfully }
@@ -44,12 +64,11 @@ services:
     build: ./backend
     environment: *api-env
     command: ["python", "-m", "app.worker"]
-    volumes: [files:/data/files]
     depends_on:
       migrate: { condition: service_completed_successfully }
 
   web:
-    build: ./frontend
+    build: { context: ./frontend, target: dev }
     environment:
       VITE_API_PROXY: http://api:8000
     ports: ["127.0.0.1:5173:5173"]
@@ -57,4 +76,4 @@ services:
 
 volumes:
   pgdata:
-  files:
+  s3data:
