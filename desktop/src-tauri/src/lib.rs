@@ -4,14 +4,18 @@
 //! Окно «Настройки» — локальная страница программы: адрес сервера, канал обновлений
 //! (стабильный по умолчанию, бета только по выбору пользователя) и автоскачивание.
 //!
-//! Обновления: манифест канала с GitHub Pages, установщик из GitHub Releases. Плагин
-//! updater проверяет подпись установщика (minisign, Ed25519) открытым ключом, встроенным
-//! в программу; без верной подписи обновление не устанавливается. В стабильном канале
-//! бета-версии отклоняются, даже если их подсунут в манифест.
+//! Обновления: манифест канала с GitHub Pages, установщик только из GitHub Releases этого
+//! репозитория и только по HTTPS. Программа сверяет размер и SHA-256 скачанного файла с
+//! манифестом и без совпадения его не предлагает. Установку запускает пользователь.
+//! Цифровой подписи обновлений нет: целостность держится на учётной записи GitHub и HTTPS
+//! (см. docs/RELEASING.md). В стабильном канале бета-версии отклоняются, даже если их
+//! подсунут в манифест.
 
 use std::{
+    collections::HashMap,
     fs,
-    path::PathBuf,
+    io::Write,
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
         Mutex,
@@ -20,18 +24,20 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
     webview::{DownloadEvent, NewWindowResponse},
     AppHandle, Emitter, Manager, Runtime, State, Url, WebviewUrl, WebviewWindowBuilder, Wry,
 };
 use tauri_plugin_opener::OpenerExt;
-use tauri_plugin_updater::{Update, UpdaterExt};
 
 /// Манифесты каналов публикует workflow «Update manifests».
 const MANIFEST_URL: &str = "https://xop1tt.github.io/HR-Assistant/updates/desktop/{channel}.json";
-/// Открытый ключ подписи обновлений (`npx tauri signer generate`), см. docs/RELEASING.md.
-const UPDATER_PUBKEY: &str = include_str!("../updater-key.pub");
+/// Установщики скачиваются только отсюда: релизы этого репозитория на GitHub.
+const DOWNLOAD_PREFIX: &str = "https://github.com/xop1tt/HR-Assistant/releases/download/";
+const MAX_MANIFEST: usize = 1024 * 1024;
+const MAX_INSTALLER: u64 = 600 * 1024 * 1024;
 const FIRST_CHECK_DELAY: Duration = Duration::from_secs(20);
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
 const MAIN: &str = "main";
@@ -86,9 +92,69 @@ struct UpdateInfo {
     date: Option<String>,
 }
 
+/// Манифест канала (update.json релиза, см. scripts/release/desktop_manifest.py).
+#[derive(Debug, Deserialize)]
+pub struct Manifest {
+    pub version: String,
+    #[serde(default)]
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub pub_date: Option<String>,
+    #[serde(default)]
+    pub platforms: HashMap<String, Asset>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Asset {
+    pub url: String,
+    pub sha256: String,
+    pub size: u64,
+}
+
+/// Чем устанавливается скачанный файл.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Kind {
+    /// Установщик NSIS: программа запускает его и закрывается.
+    WindowsSetup,
+    /// Образ диска: программа открывает его, приложение перетаскивают в «Программы».
+    MacDmg,
+    /// AppImage: программа заменяет свой файл и перезапускается.
+    AppImage,
+    /// Пакет deb: открывается в центре приложений.
+    Deb,
+}
+
+impl Kind {
+    fn current() -> Option<(Kind, &'static str)> {
+        if cfg!(target_os = "windows") {
+            Some((Kind::WindowsSetup, "windows-x86_64"))
+        } else if cfg!(target_os = "macos") {
+            Some((Kind::MacDmg, "macos-universal"))
+        } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+            if std::env::var_os("APPIMAGE").is_some() {
+                Some((Kind::AppImage, "linux-x86_64-appimage"))
+            } else {
+                Some((Kind::Deb, "linux-x86_64-deb"))
+            }
+        } else {
+            None
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Kind::WindowsSetup => "Установить и перезапустить",
+            Kind::MacDmg => "Открыть образ диска",
+            Kind::AppImage => "Заменить и перезапустить",
+            Kind::Deb => "Открыть пакет для установки",
+        }
+    }
+}
+
 struct Pending {
-    update: Update,
-    bytes: Vec<u8>,
+    version: String,
+    path: PathBuf,
+    kind: Kind,
 }
 
 struct UpdState {
@@ -113,7 +179,8 @@ pub struct AppState {
 struct StateOut {
     app_version: String,
     settings: Settings,
-    signature_configured: bool,
+    updates_supported: bool,
+    install_label: String,
     phase: Phase,
     available: Option<UpdateInfo>,
     error: String,
@@ -123,14 +190,13 @@ struct StateOut {
     ready_version: Option<String>,
 }
 
-fn pubkey() -> Option<String> {
-    // Отладочная сборка: ключ и адрес манифеста можно подменить для проверки обновлений.
+fn download_prefix() -> String {
+    // Отладочная сборка: адрес манифеста и источник установщиков можно подменить для проверки.
     #[cfg(debug_assertions)]
-    if let Ok(k) = std::env::var("HRA_DEBUG_UPDATER_PUBKEY") {
-        return Some(k);
+    if let Ok(p) = std::env::var("HRA_DEBUG_DOWNLOAD_PREFIX") {
+        return p;
     }
-    let k = UPDATER_PUBKEY.trim();
-    (!k.is_empty() && !k.starts_with("NOT CONFIGURED")).then(|| k.to_string())
+    DOWNLOAD_PREFIX.to_string()
 }
 
 fn manifest_url(channel: Channel) -> String {
@@ -177,9 +243,123 @@ pub fn accept_update(channel: Channel, current: &semver_like::Version, update: &
     update > current && (channel == Channel::Beta || update.pre.is_empty())
 }
 
-/// semver той же версии, что у плагина updater.
 pub mod semver_like {
     pub use semver::Version;
+}
+
+/// Проверка записи манифеста до скачивания: адрес только из релизов репозитория,
+/// SHA-256 в виде 64 шестнадцатеричных цифр, разумный размер. Возвращает имя файла.
+pub fn check_asset(asset: &Asset, prefix: &str) -> Result<String, String> {
+    let bad = |what: &str| Err(format!("Манифест обновления отклонён: {what}"));
+    let Some(rest) = asset.url.strip_prefix(prefix) else {
+        return bad("файл не из релизов GitHub этого репозитория");
+    };
+    if Url::parse(&asset.url).is_err() || rest.contains("..") || rest.contains('?') || rest.contains('#') {
+        return bad("неверный адрес файла");
+    }
+    let name = rest.rsplit('/').next().unwrap_or("");
+    let name_ok = !name.is_empty()
+        && name.len() <= 128
+        && !name.starts_with('.')
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
+    if !name_ok || rest.matches('/').count() != 1 {
+        return bad("неверное имя файла");
+    }
+    if asset.sha256.len() != 64 || !asset.sha256.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')) {
+        return bad("нет контрольной суммы SHA-256");
+    }
+    if asset.size == 0 || asset.size > MAX_INSTALLER {
+        return bad("неверный размер файла");
+    }
+    Ok(name.to_string())
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn http_client(app: &AppHandle) -> Result<reqwest::Client, String> {
+    // Только HTTPS, в том числе при переадресации GitHub на хранилище файлов.
+    let https_only = !cfg!(debug_assertions);
+    // ring помечен устаревшим только из-за отсутствия постквантовых алгоритмов; aws-lc
+    // требует cmake и усложняет сборку под три системы.
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default(); // уже установлен — не ошибка
+    reqwest::Client::builder()
+        .user_agent(format!("HR-Assistant-Desktop/{}", app.package_info().version))
+        .https_only(https_only)
+        .redirect(reqwest::redirect::Policy::custom(move |a| {
+            if a.previous().len() >= 5 {
+                a.error("слишком много переадресаций")
+            } else if https_only && a.url().scheme() != "https" {
+                a.error("переадресация не на HTTPS")
+            } else {
+                a.follow()
+            }
+        }))
+        .connect_timeout(Duration::from_secs(20))
+        .read_timeout(Duration::from_secs(60))
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+async fn fetch_manifest(client: &reqwest::Client, url: &str) -> Result<Manifest, String> {
+    let mut resp = client.get(url).send().await.and_then(|r| r.error_for_status()).map_err(|e| e.to_string())?;
+    let mut body = Vec::new();
+    while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
+        body.extend_from_slice(&chunk);
+        if body.len() > MAX_MANIFEST {
+            return Err("манифест слишком большой".into());
+        }
+    }
+    serde_json::from_slice(&body).map_err(|e| format!("неверный манифест: {e}"))
+}
+
+/// Скачать файл в dir/name, сверяя размер и SHA-256. Неполный или чужой файл удаляется.
+async fn download_verified(
+    client: &reqwest::Client,
+    asset: &Asset,
+    dir: &Path,
+    name: &str,
+    mut progress: impl FnMut(u64, u64),
+) -> Result<PathBuf, String> {
+    let _ = fs::remove_dir_all(dir); // прежние скачанные версии больше не нужны
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let part = dir.join(format!("{name}.part"));
+    let dest = dir.join(name);
+    let result = async {
+        let mut resp =
+            client.get(&asset.url).send().await.and_then(|r| r.error_for_status()).map_err(|e| e.to_string())?;
+        if resp.content_length().is_some_and(|n| n != asset.size) {
+            return Err("размер файла не совпадает с манифестом".to_string());
+        }
+        let mut file = fs::File::create(&part).map_err(|e| e.to_string())?;
+        let mut hasher = Sha256::new();
+        let mut done = 0u64;
+        while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
+            done += chunk.len() as u64;
+            if done > asset.size {
+                return Err("файл больше, чем указано в манифесте".to_string());
+            }
+            hasher.update(&chunk);
+            file.write_all(&chunk).map_err(|e| e.to_string())?;
+            progress(done, asset.size);
+        }
+        file.sync_all().map_err(|e| e.to_string())?;
+        if done != asset.size {
+            return Err("файл скачан не полностью".to_string());
+        }
+        if hex(&hasher.finalize()) != asset.sha256 {
+            return Err("контрольная сумма SHA-256 не совпала".to_string());
+        }
+        fs::rename(&part, &dest).map_err(|e| e.to_string())
+    }
+    .await;
+    if let Err(e) = result {
+        let _ = fs::remove_file(&part);
+        return Err(e);
+    }
+    Ok(dest)
 }
 
 fn load_settings(path: &PathBuf) -> Settings {
@@ -201,14 +381,15 @@ fn snapshot(app: &AppHandle, st: &AppState) -> StateOut {
     StateOut {
         app_version: app.package_info().version.to_string(),
         settings,
-        signature_configured: pubkey().is_some(),
+        updates_supported: Kind::current().is_some(),
+        install_label: Kind::current().map(|(k, _)| k.label()).unwrap_or("").to_string(),
         phase: u.phase,
         available: u.available.clone(),
         error: u.error.clone(),
         last_check: u.last_check,
         downloaded: u.downloaded,
         total: u.total,
-        ready_version: u.pending.as_ref().map(|p| p.update.version.clone()),
+        ready_version: u.pending.as_ref().map(|p| p.version.clone()),
     }
 }
 
@@ -219,7 +400,7 @@ fn emit_state(app: &AppHandle) {
     if let Some(item) = st.install_item.lock().unwrap().as_ref() {
         let _ = item.set_enabled(ready.is_some() && out.phase == Phase::Ready);
         let _ = item.set_text(match &ready {
-            Some(v) => format!("Установить обновление {v} и перезапустить"),
+            Some(v) => format!("Установить обновление {v}"),
             None => "Нет готовых обновлений".to_string(),
         });
     }
@@ -256,8 +437,8 @@ async fn check(app: AppHandle, force_download: bool) {
 }
 
 async fn check_inner(app: &AppHandle, force_download: bool) -> Result<(), String> {
-    let Some(key) = pubkey() else {
-        return Err("В этой сборке нет ключа проверки подписи, поэтому обновления отключены".into());
+    let Some((kind, platform)) = Kind::current() else {
+        return Err("Для этой системы автоматических обновлений нет. Скачайте программу со страницы релизов".into());
     };
     let (channel, auto) = {
         let s = app.state::<AppState>().settings.lock().unwrap().clone();
@@ -267,16 +448,8 @@ async fn check_inner(app: &AppHandle, force_download: bool) -> Result<(), String
         u.phase = Phase::Checking;
         u.error.clear();
     });
-    let endpoint = Url::parse(&manifest_url(channel)).map_err(|e| e.to_string())?;
-    let update = app
-        .updater_builder()
-        .pubkey(&key)
-        .endpoints(vec![endpoint])
-        .map_err(|e| e.to_string())?
-        .version_comparator(move |current, remote| accept_update(channel, &current, &remote.version))
-        .build()
-        .map_err(|e| e.to_string())?
-        .check()
+    let client = http_client(app)?;
+    let manifest = fetch_manifest(&client, &manifest_url(channel))
         .await
         .map_err(|e| format!("Не удалось проверить обновления: {e}"))?;
 
@@ -286,23 +459,29 @@ async fn check_inner(app: &AppHandle, force_download: bool) -> Result<(), String
         return Ok(());
     }
 
-    let Some(update) = update else {
+    let current = app.package_info().version.clone();
+    let remote = semver::Version::parse(manifest.version.trim_start_matches('v'))
+        .map_err(|_| "Манифест обновления отклонён: неверный номер версии".to_string())?;
+    if !accept_update(channel, &current, &remote) {
         set_phase(app, |u| {
             u.available = None;
             u.last_check = Some(now());
             u.phase = if u.pending.is_some() { Phase::Ready } else { Phase::Idle };
         });
         return Ok(());
-    };
-    let info = UpdateInfo {
-        version: update.version.clone(),
-        notes: update.body.clone(),
-        date: update.date.map(|d| d.to_string()),
-    };
+    }
+    let asset = manifest
+        .platforms
+        .get(platform)
+        .cloned()
+        .ok_or_else(|| format!("В версии {remote} нет файла для этой системы"))?;
+    let name = check_asset(&asset, &download_prefix())?;
+    let version = remote.to_string();
+    let info = UpdateInfo { version: version.clone(), notes: manifest.notes.clone(), date: manifest.pub_date.clone() };
     let already = {
         let st = app.state::<AppState>();
         let u = st.upd.lock().unwrap();
-        u.pending.as_ref().map(|p| p.update.version == update.version).unwrap_or(false)
+        u.pending.as_ref().map(|p| p.version == version).unwrap_or(false)
     };
     if already || !(auto || force_download) {
         set_phase(app, |u| {
@@ -317,33 +496,29 @@ async fn check_inner(app: &AppHandle, force_download: bool) -> Result<(), String
         u.available = Some(info);
         u.last_check = Some(now());
         u.phase = Phase::Downloading;
+        u.pending = None;
         u.downloaded = 0;
-        u.total = None;
+        u.total = Some(asset.size);
     });
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("updates");
     let progress_app = app.clone();
     let mut last_emit = 0u64;
-    // download() проверяет подпись установщика и возвращает ошибку, если она не сошлась.
-    let bytes = update
-        .download(
-            move |chunk, total| {
-                let st = progress_app.state::<AppState>();
-                let done = {
-                    let mut u = st.upd.lock().unwrap();
-                    u.downloaded += chunk as u64;
-                    u.total = total;
-                    u.downloaded
-                };
-                if done - last_emit > 512 * 1024 {
-                    last_emit = done;
-                    emit_state(&progress_app);
-                }
-            },
-            || {},
-        )
-        .await
-        .map_err(|e| format!("Обновление не скачано или подпись не прошла проверку: {e}"))?;
+    let path = download_verified(&client, &asset, &dir, &name, move |done, total| {
+        {
+            let st = progress_app.state::<AppState>();
+            let mut u = st.upd.lock().unwrap();
+            u.downloaded = done;
+            u.total = Some(total);
+        }
+        if done - last_emit > 512 * 1024 {
+            last_emit = done;
+            emit_state(&progress_app);
+        }
+    })
+    .await
+    .map_err(|e| format!("Обновление не скачано или не прошло проверку: {e}"))?;
     set_phase(app, |u| {
-        u.pending = Some(Pending { update, bytes });
+        u.pending = Some(Pending { version, path, kind });
         u.phase = Phase::Ready;
     });
     Ok(())
@@ -457,22 +632,64 @@ fn install_update(app: AppHandle, state: State<'_, AppState>) -> Result<(), Stri
 fn install(app: &AppHandle, state: &AppState) -> Result<(), String> {
     let pending = {
         let mut u = state.upd.lock().unwrap();
-        if u.phase != Phase::Ready {
+        if u.phase != Phase::Ready || u.pending.is_none() {
             return Err("Нет скачанного обновления".into());
         }
         u.phase = Phase::Installing;
-        u.pending.take()
+        u.error.clear();
+        u.pending.take().unwrap()
     };
     emit_state(app);
-    let Some(p) = pending else { return Err("Нет скачанного обновления".into()) };
-    if let Err(e) = p.update.install(&p.bytes) {
-        set_phase(app, |u| {
-            u.phase = Phase::Idle;
-            u.error = format!("Не удалось установить обновление: {e}");
-        });
-        return Err(e.to_string());
+    match run_installer(app, &pending) {
+        Ok(true) => app.exit(0), // установщик запущен или файл заменён: программа закрывается
+        Ok(false) => {
+            // Образ диска или пакет открыт: дальше установку завершает пользователь.
+            set_phase(app, |u| {
+                u.pending = Some(pending);
+                u.phase = Phase::Ready;
+            });
+        }
+        Err(e) => {
+            let msg = format!("Не удалось установить обновление: {e}. Файл: {}", pending.path.display());
+            set_phase(app, |u| {
+                u.pending = Some(pending);
+                u.phase = Phase::Ready;
+                u.error = msg.clone();
+            });
+            return Err(msg);
+        }
     }
-    app.restart();
+    Ok(())
+}
+
+/// Запустить установку. true — программе нужно закрыться (или она уже перезапускается).
+fn run_installer(app: &AppHandle, p: &Pending) -> Result<bool, String> {
+    match p.kind {
+        Kind::WindowsSetup => {
+            std::process::Command::new(&p.path).spawn().map_err(|e| e.to_string())?;
+            Ok(true)
+        }
+        Kind::MacDmg | Kind::Deb => {
+            app.opener().open_path(p.path.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())?;
+            Ok(false)
+        }
+        Kind::AppImage => {
+            let target = PathBuf::from(std::env::var_os("APPIMAGE").ok_or("программа запущена не из AppImage")?);
+            let tmp = target.with_extension("AppImage.new");
+            fs::copy(&p.path, &tmp).map_err(|e| format!("нет доступа к {}: {e}", target.display()))?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+            }
+            fs::rename(&tmp, &target).map_err(|e| {
+                let _ = fs::remove_file(&tmp);
+                e.to_string()
+            })?;
+            std::process::Command::new(&target).spawn().map_err(|e| e.to_string())?;
+            Ok(true)
+        }
+    }
 }
 
 fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuItem<Wry>)> {
@@ -514,7 +731,6 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuItem<Wry>)> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![get_state, save_settings, check_now, install_update])
         .setup(|app| {
@@ -620,8 +836,51 @@ mod tests {
         assert_eq!(validate_server_url("").unwrap(), "");
     }
 
+    fn asset(url: &str, sha: &str, size: u64) -> Asset {
+        Asset { url: url.into(), sha256: sha.into(), size }
+    }
+
     #[test]
-    fn pubkey_placeholder_disables_updates() {
-        assert!(UPDATER_PUBKEY.trim().starts_with("NOT CONFIGURED") || pubkey().is_some());
+    fn assets_only_from_this_repo_releases() {
+        let sha = "a".repeat(64);
+        let ok = format!("{DOWNLOAD_PREFIX}v0.2.0-beta.1/HR-Assistant_0.2.0-beta.1_windows_x86_64-setup.exe");
+        assert_eq!(check_asset(&asset(&ok, &sha, 10), DOWNLOAD_PREFIX).unwrap(),
+                   "HR-Assistant_0.2.0-beta.1_windows_x86_64-setup.exe");
+        for url in [
+            "https://github.com/someone/HR-Assistant/releases/download/v1.0.0/x.exe".to_string(),
+            "http://github.com/xop1tt/HR-Assistant/releases/download/v1.0.0/x.exe".to_string(),
+            "https://github.com.evil.ru/xop1tt/HR-Assistant/releases/download/v1.0.0/x.exe".to_string(),
+            format!("{DOWNLOAD_PREFIX}v1.0.0/../../x.exe"),
+            format!("{DOWNLOAD_PREFIX}v1.0.0/x.exe?y=1"),
+            format!("{DOWNLOAD_PREFIX}x.exe"),
+            format!("{DOWNLOAD_PREFIX}v1.0.0/a b.exe"),
+        ] {
+            assert!(check_asset(&asset(&url, &sha, 10), DOWNLOAD_PREFIX).is_err(), "{url}");
+        }
+    }
+
+    #[test]
+    fn assets_need_sha256_and_size() {
+        let url = format!("{DOWNLOAD_PREFIX}v1.0.0/x.exe");
+        assert!(check_asset(&asset(&url, "", 10), DOWNLOAD_PREFIX).is_err());
+        assert!(check_asset(&asset(&url, &"A".repeat(64), 10), DOWNLOAD_PREFIX).is_err());
+        assert!(check_asset(&asset(&url, &"a".repeat(63), 10), DOWNLOAD_PREFIX).is_err());
+        assert!(check_asset(&asset(&url, &"a".repeat(64), 0), DOWNLOAD_PREFIX).is_err());
+        assert!(check_asset(&asset(&url, &"a".repeat(64), MAX_INSTALLER + 1), DOWNLOAD_PREFIX).is_err());
+    }
+
+    #[test]
+    fn manifest_parses_release_format() {
+        let m: Manifest = serde_json::from_str(r#"{"version":"0.2.0-beta.1","notes":"n","pub_date":"2026-12-09T00:00:00Z",
+            "platforms":{"windows-x86_64":{"url":"u","sha256":"s","size":1}}}"#).unwrap();
+        assert_eq!(m.version, "0.2.0-beta.1");
+        assert_eq!(m.platforms["windows-x86_64"].size, 1);
+        let empty: Manifest = serde_json::from_str(r#"{"version":"0.0.0"}"#).unwrap();
+        assert!(empty.platforms.is_empty());
+    }
+
+    #[test]
+    fn sha256_hex() {
+        assert_eq!(hex(&Sha256::digest(b"abc")), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     }
 }

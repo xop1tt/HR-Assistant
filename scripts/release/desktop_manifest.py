@@ -1,44 +1,52 @@
 #!/usr/bin/env python3
-"""Манифест обновления настольной программы (формат плагина Tauri updater, latest.json).
+"""Манифест обновления настольной программы (update.json релиза).
 
-  desktop_manifest.py --version V --repo OWNER/NAME --dir DIR --notes FILE --out latest.json
+  desktop_manifest.py --version V --repo OWNER/NAME --dir DIR --notes FILE --out update.json
 
-В DIR лежат файлы обновлений с подписями (.sig от `tauri signer`):
-  *_linux_x86_64.AppImage        → linux-x86_64
-  *_windows_x86_64-setup.exe     → windows-x86_64
-  *_macos_universal.app.tar.gz   → darwin-x86_64 и darwin-aarch64
-Подпись каждого файла вставляется в манифест; программа проверяет её встроенным
-открытым ключом и без совпадения обновление не устанавливает.
+В DIR лежат установщики:
+  *_windows_x86_64-setup.exe  → windows-x86_64
+  *_macos_universal.dmg       → macos-universal
+  *_linux_x86_64.AppImage     → linux-x86_64-appimage
+  *_linux_x86_64.deb          → linux-x86_64-deb
+Для каждого в манифест пишутся адрес в GitHub Releases, размер и SHA-256. Программа
+скачивает файл только из релизов этого репозитория по HTTPS и без совпадения размера и
+SHA-256 его не предлагает. Цифровой подписи нет, см. docs/RELEASING.md.
 """
 import argparse
+import hashlib
 import json
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 PLATFORMS = [
-    ("_linux_x86_64.AppImage", ["linux-x86_64"]),
-    ("_windows_x86_64-setup.exe", ["windows-x86_64"]),
-    ("_macos_universal.app.tar.gz", ["darwin-x86_64", "darwin-aarch64"]),
+    ("_windows_x86_64-setup.exe", "windows-x86_64"),
+    ("_macos_universal.dmg", "macos-universal"),
+    ("_linux_x86_64.AppImage", "linux-x86_64-appimage"),
+    ("_linux_x86_64.deb", "linux-x86_64-deb"),
 ]
+
+
+def sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
 
 
 def build(version: str, repo: str, folder: Path, notes: str, pub_date: str | None = None) -> dict:
     platforms = {}
-    for suffix, keys in PLATFORMS:
+    for suffix, key in PLATFORMS:
         files = [p for p in folder.iterdir() if p.name.endswith(suffix)]
         if len(files) != 1:
             raise SystemExit(f"Нужен ровно один файл *{suffix}, найдено: {[p.name for p in files]}")
         f = files[0]
-        sig = f.with_name(f.name + ".sig")
-        if not sig.is_file():
-            raise SystemExit(f"Нет подписи {sig.name}")
-        entry = {
+        platforms[key] = {
             "url": f"https://github.com/{repo}/releases/download/v{version}/{f.name}",
-            "signature": sig.read_text(encoding="utf-8").strip(),
+            "sha256": sha256(f),
+            "size": f.stat().st_size,
         }
-        for k in keys:
-            platforms[k] = entry
     return {
         "version": version,
         "notes": notes,
