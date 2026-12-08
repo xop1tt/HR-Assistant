@@ -46,8 +46,9 @@ gh auth login
 1. **Оплата GitHub Actions.** Сейчас задачи не запускаются: «recent account payments have failed or your
    spending limit needs to be increased». Исправьте в Settings → Billing and plans. Пока это не сделано,
    обязательные проверки не пройдут, и сливать PR придётся в обход правил.
-2. **CodeQL default setup.** Если в Settings → Code security включён «default setup» для CodeQL, переключите
-   на «advanced»: иначе он конфликтует с `codeql.yml`.
+2. **CodeQL default setup.** Скрипт выключает его сам. Сейчас он включён, и из-за этого проверки
+   `analyze (...)` в PR падают с ошибкой «advanced configurations cannot be processed when the default setup is enabled».
+   Вручную: Settings → Code security → CodeQL analysis → «…» → Disable CodeQL.
 3. **Неизменяемые релизы.** Settings → General → Releases → включите «Release immutability», чтобы
    опубликованные релизы и их файлы нельзя было подменить.
 4. **Аккаунт.** Двухфакторная аутентификация (лучше passkey или ключ), без классических токенов

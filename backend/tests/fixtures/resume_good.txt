@@ -2,8 +2,8 @@
 Мужчина, 34 года, родился 12 марта 1992
 Москва, гражданство: РФ
 Семейное положение: женат, есть дети
-Телефон: +7 (916) 123-45-67, email: korolev@example.com, Telegram: @akorolev
-https://github.com/akorolev
+Телефон: +7 (916) 123-45-67, email: korolev@example.com, Telegram: @korolev_example
+https://github.com/korolev-example
 
 Опыт работы
 ООО «Альфа», Senior Python-разработчик, 2021–2023
