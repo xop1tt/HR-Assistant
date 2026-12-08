@@ -81,3 +81,8 @@ npm run dev                          # http://localhost:5173, /api прокси�
 
 Организация в MVP передаётся заголовком `X-Organization-Id` (по умолчанию `demo`);
 на этапе 1 её заменит аутентификация.
+
+## Лицензия
+
+Двойная лицензия: [GNU AGPL-3.0](LICENSE) или коммерческая, подробности в
+[COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md). Внешний вклад принимается по [CLA](CLA.md).
