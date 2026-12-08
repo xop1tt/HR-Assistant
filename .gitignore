@@ -8,3 +8,5 @@ backend/config/ai_providers.json
 node_modules/
 frontend/dist/
 .env
+deploy/backups/
+deploy/*.log

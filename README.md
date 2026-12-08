@@ -31,8 +31,18 @@ backend/   FastAPI + SQLAlchemy
   app/api/        REST API (/api/...), документация на /api/docs
   app/jobs.py     очередь фоновых задач в БД, воркер: python -m app.worker
   alembic/        миграции; 0002 включает Row Level Security по organization_id
-frontend/  React + Vite + TypeScript
+frontend/  React + Vite + TypeScript; в проде статика раздаётся Caddy (HTTPS, прокси /api)
+deploy/    прод на одном VPS: docker-compose.prod.yml, .env.example, бэкапы
+scripts/   smoke_test.py — проверка развёрнутого стенда
 ```
+
+Монолит, а не микросервисы: API и воркер — один код и один образ, отличаются командой запуска.
+Очередь задач живёт в PostgreSQL (`SELECT … FOR UPDATE SKIP LOCKED`), отдельный брокер не нужен.
+
+Мультиарендность с первого дня: в каждой таблице, кроме `organizations`, есть обязательный
+`organization_id` с внешним ключом и индексом, а в PostgreSQL включена Row Level Security.
+Приложение подключается ролью без владения таблицами, поэтому политики действуют на каждый запрос.
+`tests/test_schema.py` не даст добавить таблицу без `organization_id` или поле без миграции.
 
 Балл считается на сервере одинаково для любой модели: обязательное требование весит 2, желательное 1;
 «выполнено» = 1, «не проверить» = 0,5 (отсутствие данных не равно отсутствию навыка), «не выполнено» = 0.
@@ -58,7 +68,11 @@ npm install
 npm run dev                          # http://localhost:5173, /api проксируется на :8000
 ```
 
-Или всё сразу с PostgreSQL: `docker compose up --build`.
+Или всё сразу: `docker compose up --build` поднимает PostgreSQL, S3 (SeaweedFS), миграции,
+API, воркер и фронтенд на http://localhost:5173. Пароли и ключи в `docker-compose.yml` тестовые.
+Для запуска бэкенда без Docker можно взять настройки из `backend/.env.example`.
+
+Развёртывание на сервере: [docs/DEPLOY.md](docs/DEPLOY.md).
 
 По умолчанию данные лежат в SQLite (`backend/data/`), задачи выполняются прямо в API,
 анализ делает мок-модель (сопоставление по ключевым словам), ключи не нужны.
@@ -96,6 +110,8 @@ HRA_DB_APP_ROLE=hra_app pytest
 | `HRA_STORAGE_BACKEND` | `local` | `s3` — S3-совместимое хранилище |
 | `HRA_STORAGE_DIR` | `backend/data/files` | папка для `local` |
 | `HRA_S3_BUCKET`, `HRA_S3_ENDPOINT_URL`, `HRA_S3_REGION` | | хранилище `s3`; ключи в `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` |
+| `HRA_S3_SERVER_SIDE_ENCRYPTION` | `AES256` | шифрование в бакете; пусто — без него (локальный S3) |
+| `HRA_S3_CREATE_BUCKET` | `false` | `python -m app.storage` создаст бакет (только локальный стенд) |
 | `HRA_OCR_ENABLED` | `true` | распознавать сканы PDF (нужен tesseract с `rus`) |
 | `HRA_ALLOW_SIGNUP` | `false` | разрешить регистрацию новых организаций (первая разрешена всегда) |
 | `HRA_COOKIE_SECURE` | `true` | cookie только по HTTPS |

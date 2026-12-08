@@ -1,0 +1,11 @@
+# Добавка к docker-compose.prod.yml для CI и локальной проверки: S3 (SeaweedFS) вместо облачного.
+services:
+  s3:
+    image: chrislusf/seaweedfs:4.57
+    command: ["server", "-dir=/data", "-s3", "-s3.config=/etc/seaweedfs/s3.json"]
+    volumes:
+      - ./seaweedfs-s3.dev.json:/etc/seaweedfs/s3.json:ro
+  migrate:
+    restart: on-failure:10   # SeaweedFS поднимается несколько секунд
+    depends_on:
+      s3: { condition: service_started }

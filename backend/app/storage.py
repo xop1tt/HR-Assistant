@@ -10,6 +10,7 @@ class Storage(Protocol):
     def put(self, key: str, data: bytes, content_type: str = "") -> None: ...
     def get(self, key: str) -> bytes: ...
     def delete(self, key: str) -> None: ...
+    def check(self) -> None: ...
 
 
 class LocalStorage:
@@ -33,6 +34,13 @@ class LocalStorage:
 
     def delete(self, key: str) -> None:
         self._path(key).unlink(missing_ok=True)
+
+    def check(self) -> None:
+        """Проверка готовности: папка существует и доступна на запись."""
+        import os
+
+        if not os.access(self.root, os.W_OK):
+            raise RuntimeError(f"нет доступа на запись в {self.root}")
 
 
 class S3Storage:
@@ -65,6 +73,19 @@ class S3Storage:
     def delete(self, key: str) -> None:
         self.client.delete_object(Bucket=self.bucket, Key=self._key(key))
 
+    def check(self) -> None:
+        """Проверка готовности: бакет существует и ключи подходят."""
+        self.client.head_bucket(Bucket=self.bucket)
+
+    def ensure_bucket(self) -> bool:
+        """Создать бакет, если его нет (локальный стенд). Возвращает True, если создан."""
+        try:
+            self.client.head_bucket(Bucket=self.bucket)
+            return False
+        except Exception:
+            self.client.create_bucket(Bucket=self.bucket)
+            return True
+
 
 @lru_cache
 def get_storage() -> Storage:
@@ -74,3 +95,16 @@ def get_storage() -> Storage:
             raise RuntimeError("HRA_S3_BUCKET не задан")
         return S3Storage(s.s3_bucket, s.s3_prefix, s.s3_endpoint_url, s.s3_region, s.s3_server_side_encryption)
     return LocalStorage(s.storage_dir)
+
+
+if __name__ == "__main__":
+    # python -m app.storage — проверить хранилище; на локальном стенде
+    # с HRA_S3_CREATE_BUCKET=true заодно создать бакет.
+    import logging
+
+    logging.basicConfig(level=logging.INFO)
+    storage = get_storage()
+    if isinstance(storage, S3Storage) and get_settings().s3_create_bucket and storage.ensure_bucket():
+        logging.info("создан бакет %s", storage.bucket)
+    storage.check()
+    logging.info("хранилище доступно")

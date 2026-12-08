@@ -71,3 +71,30 @@ jobs:
       - run: npm run build
       - name: Аудит зависимостей npm
         run: npm audit --audit-level=high
+
+  stack:
+    # Прод-стенд целиком, как на VPS: образы из Dockerfile, PostgreSQL с ролью приложения
+    # без владения таблицами, S3 (SeaweedFS вместо облачного), воркер очереди, Caddy.
+    # Смоук-тест проходит путь «регистрация → вакансия → резюме → анализ воркером → файл из S3».
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults: { run: { working-directory: deploy } }
+    env:
+      COMPOSE: docker compose -f docker-compose.prod.yml -f docker-compose.ci.yml --env-file ci.env --profile local-db
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Конфигурации compose корректны
+        run: |
+          $COMPOSE config --quiet
+          docker compose -f ../docker-compose.yml config --quiet
+      - name: Сборка и запуск
+        run: $COMPOSE up -d --build
+      - name: Смоук-тест
+        run: python3 ../scripts/smoke_test.py http://localhost --full --wait 240
+      - name: Логи при ошибке
+        if: failure()
+        run: $COMPOSE ps -a && $COMPOSE logs --no-color --tail=200
+      - name: Остановить
+        if: always()
+        run: $COMPOSE down -v
