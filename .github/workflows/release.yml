@@ -34,7 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      release: ${{ steps.plan.outputs.release }}
+      release: ${{ steps.plan.outputs.release == 'true' && steps.key.outputs.skip != 'true' }}
       version: ${{ steps.plan.outputs.version }}
       tag: ${{ steps.plan.outputs.tag }}
     steps:
@@ -47,16 +47,25 @@ jobs:
             --notes notes.md --github-output "$GITHUB_OUTPUT"
           [ -f notes.md ] && { echo "### $CHANNEL"; cat notes.md; } >> "$GITHUB_STEP_SUMMARY" || echo "### $CHANNEL: выпускать нечего" >> "$GITHUB_STEP_SUMMARY"
       - name: Ключ подписи обновлений задан
+        id: key
         if: steps.plan.outputs.release == 'true' && env.DRY_RUN != 'true'
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: |
-          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ] || grep -q '^NOT CONFIGURED' desktop/src-tauri/updater-key.pub; then
-            echo "::error::Нужны секрет TAURI_SIGNING_PRIVATE_KEY и открытый ключ в desktop/src-tauri/updater-key.pub, см. docs/RELEASING.md"
+          has_secret=false; has_pub=false
+          [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] && has_secret=true
+          grep -q '^NOT CONFIGURED' desktop/src-tauri/updater-key.pub || has_pub=true
+          if [ "$has_secret" = false ] && [ "$has_pub" = false ]; then
+            # Ключ ещё не заведён: выпуск пропускается без ошибки, неподписанный релиз не публикуется.
+            echo "::warning::Выпуск пропущен: ключ подписи обновлений не настроен, см. docs/RELEASING.md"
+            echo "### Выпуск пропущен: ключ подписи обновлений не настроен" >> "$GITHUB_STEP_SUMMARY"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          elif [ "$has_secret" != "$has_pub" ]; then
+            echo "::error::Ключ настроен наполовину: нужны и секрет TAURI_SIGNING_PRIVATE_KEY, и открытый ключ в desktop/src-tauri/updater-key.pub, см. docs/RELEASING.md"
             exit 1
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.plan.outputs.release == 'true'
+        if: steps.plan.outputs.release == 'true' && steps.key.outputs.skip != 'true'
         with: { name: notes, path: notes.md }
 
   tests:

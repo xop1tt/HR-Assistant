@@ -105,19 +105,19 @@ JSON
 
 upsert_ruleset "main: только релизы" "$(branch_ruleset 'main: только релизы' main '["merge"]' true)"
 upsert_ruleset "beta: разработка" "$(branch_ruleset 'beta: разработка' beta '["squash"]' false)"
-# Теги v* создают только администратор и GitHub Actions (id 15368): workflow Release
-# публикует релизы сам после слияния в beta или main. Изменить или удалить тег нельзя.
+# Теги v* создаёт workflow Release после слияния в beta или main. GitHub не даёт
+# добавить GitHub Actions в обход правила, поэтому создание тегов не ограничено;
+# изменить или удалить тег v* может только администратор.
 upsert_ruleset "Теги релизов" "$(cat <<JSON
 {
   "name": "Теги релизов",
   "target": "tag",
   "enforcement": "active",
   "bypass_actors": [
-    {"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"},
-    {"actor_id": 15368, "actor_type": "Integration", "bypass_mode": "always"}
+    {"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}
   ],
   "conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}},
-  "rules": [{"type": "creation"}, {"type": "update"}, {"type": "deletion"}]
+  "rules": [{"type": "update"}, {"type": "deletion"}]
 }
 JSON
 )"
