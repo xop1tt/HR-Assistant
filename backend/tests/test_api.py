@@ -53,11 +53,11 @@ def test_full_flow(client, fixture_text, fixture_bytes):
     assert summary["candidates_total"] == 2 and summary["candidates_good"] == 1
 
 
-def test_organization_isolation(client, fixture_text):
+def test_organization_isolation(client, new_client, fixture_text):
     v = _create_vacancy(client, fixture_text)
-    other = {"X-Organization-Id": "other-org"}
-    assert client.get(f"/api/vacancies/{v['id']}", headers=other).status_code == 404
-    assert all(x["id"] != v["id"] for x in client.get("/api/vacancies", headers=other).json())
+    other = new_client(org="Другая компания")
+    assert other.get(f"/api/vacancies/{v['id']}").status_code == 404
+    assert all(x["id"] != v["id"] for x in other.get("/api/vacancies").json())
 
 
 def test_upload_requires_requirements(client):
@@ -72,6 +72,16 @@ def test_update_and_delete(client, fixture_text):
     assert [x["text"] for x in r["requirements"]] == ["Go"]
     assert client.delete(f"/api/vacancies/{v['id']}").status_code == 204
     assert client.get(f"/api/vacancies/{v['id']}").status_code == 404
+
+
+def test_audit_is_written(client, fixture_text):
+    from app.db import open_session
+    from app.models import AuditEvent
+
+    v = _create_vacancy(client, fixture_text)
+    with open_session(client.get("/api/auth/me").json()["organization_id"]) as db:
+        actions = [a.action for a in db.query(AuditEvent).filter(AuditEvent.object_id == v["id"])]
+    assert actions == ["vacancy.create"]
 
 
 def test_ai_status(client):

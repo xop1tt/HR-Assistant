@@ -1,0 +1,7 @@
+# Каждое изменение просматривает владелец. Особенно важны файлы,
+# от которых зависит безопасность сборки и обработка персональных данных.
+*                                   @xop1tt
+/.github/                           @xop1tt
+/backend/app/services/anonymize.py  @xop1tt
+/backend/app/ai/                    @xop1tt
+/backend/sql/                       @xop1tt

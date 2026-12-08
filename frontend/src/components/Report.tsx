@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from '../api'
 import type { CandidateDetail, Decision, Requirement } from '../types'
 import { DECISION, KIND_LABEL, REC, STATUS_LABEL, ScoreBar, StatusIcon } from '../ui'
@@ -9,17 +9,34 @@ const GROUPS = [
   { key: 'yes', cls: 'g-yes' }, { key: 'no', cls: 'g-no' }, { key: 'unknown', cls: 'g-unk' },
 ] as const
 
-export function Report({ cand, requirements, onChanged, onClose }: {
-  cand: CandidateDetail; requirements: Requirement[]; onChanged: () => void; onClose?: () => void
+export function Report({ cand, requirements, onChanged, onDeleted, onClose }: {
+  cand: CandidateDetail; requirements: Requirement[]; onChanged: () => void; onDeleted: () => void; onClose?: () => void
 }) {
   const [tab, setTab] = useState<Tab>('sum')
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [printing, setPrinting] = useState(false)
+  useEffect(() => {
+    const before = () => setPrinting(true)
+    const after = () => setPrinting(false)
+    window.addEventListener('beforeprint', before)
+    window.addEventListener('afterprint', after)
+    return () => { window.removeEventListener('beforeprint', before); window.removeEventListener('afterprint', after) }
+  }, [])
   const a = cand.analysis
 
   const decide = async (d: Decision | null) => {
     setBusy(true)
     try { await api.decide(cand.id, d); onChanged() } finally { setBusy(false) }
+  }
+  const setConsent = async (consent: 'unknown' | 'given') => {
+    setBusy(true)
+    try { await api.setConsent(cand.id, consent); onChanged() } finally { setBusy(false) }
+  }
+  const withdraw = async () => {
+    if (!confirm('Кандидат отозвал согласие? Все его данные (файл, текст, анализ) будут удалены без возможности восстановления.')) return
+    setBusy(true)
+    try { await api.setConsent(cand.id, 'withdrawn'); onDeleted() } finally { setBusy(false) }
   }
   const reanalyze = async () => {
     setBusy(true)
@@ -77,14 +94,20 @@ export function Report({ cand, requirements, onChanged, onClose }: {
         {onClose && <CloseBtn onClick={onClose} />}
       </header>
 
-      <div role="tablist" aria-label="Разделы отчёта" className="tabs">
+      {cand.stale && (
+        <div className="stale-box">
+          Требования вакансии изменились после анализа, оценка может быть неточной.
+          <button className="btn-link no-print" disabled={busy} onClick={reanalyze}>Пересчитать</button>
+        </div>
+      )}
+      <div role="tablist" aria-label="Разделы отчёта" className="tabs no-print">
         {tabs.map(([id, label]) => (
           <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'tab on' : 'tab'} onClick={() => setTab(id)}>{label}</button>
         ))}
       </div>
 
       <div className="pad stack">
-        {tab === 'sum' && <>
+        {(tab === 'sum' || printing) && <>
           <div className="two">
             <section className="panel p-good"><h3>Сильные стороны</h3>
               {r.strengths.length ? <ul>{r.strengths.map((x, i) => <li key={i}>{x}</li>)}</ul> : <p className="muted">Не выделены</p>}
@@ -98,7 +121,7 @@ export function Report({ cand, requirements, onChanged, onClose }: {
           </div>
         </>}
 
-        {tab === 'req' && <>
+        {(tab === 'req' || printing) && <>
           {groups.map((g) => (
             <section key={g.key} className="stack-s">
               <h3 className={g.cls + ' fg'}>{STATUS_LABEL[g.key]} · {g.items.length}</h3>
@@ -118,26 +141,27 @@ export function Report({ cand, requirements, onChanged, onClose }: {
           <p className="muted small">«Не проверить по резюме» значит, что в тексте нет данных. Такие пункты лучше уточнить на интервью.</p>
         </>}
 
-        {tab === 'q' && <>
+        {(tab === 'q' || printing) && <>
           {r.interview_questions.length
             ? <ol className="questions">{r.interview_questions.map((q, i) => <li key={i}>{q}</li>)}</ol>
             : <p className="muted">Вопросов нет.</p>}
           {r.interview_questions.length > 0 && <div><button className="btn" onClick={copyQuestions}>{copied ? 'Скопировано' : 'Скопировать вопросы'}</button></div>}
         </>}
 
-        {tab === 'c' && (r.contradictions.length
+        {(tab === 'c' || printing) && (r.contradictions.length
           ? r.contradictions.map((x, i) => <div key={i} className="contr">{x}</div>)
           : <p className="ok-box">Противоречий в резюме не найдено.</p>)}
       </div>
 
       <footer className="report-foot">
         <div className="b">Решение рекрутера</div>
+        <div className="only-print">{cand.decision ? `Решение: ${DECISION[cand.decision]}` : 'Решение не принято'}</div>
         {cand.decision
-          ? <div className="row">
+          ? <div className="row no-print">
               <span className="decision">Ваше решение: {DECISION[cand.decision]}</span>
               <button className="btn-link" disabled={busy} onClick={() => decide(null)}>Изменить</button>
             </div>
-          : <div className="row">
+          : <div className="row no-print">
               <button className="btn primary" disabled={busy} onClick={() => decide('invite')}>Пригласить на интервью</button>
               <button className="btn" disabled={busy} onClick={() => decide('reserve')}>В резерв</button>
               <button className="btn danger" disabled={busy} onClick={() => decide('reject')}>Отказать</button>
@@ -145,8 +169,19 @@ export function Report({ cand, requirements, onChanged, onClose }: {
         <p className="muted small">
           ИИ только рекомендует, решение принимаете вы. Модели передавался обезличенный текст: пол, возраст, фото,
           семейное положение, гражданство и национальность не учитывались. Модель: {a.provider} / {a.model}.{' '}
-          <button className="btn-link small" disabled={busy} onClick={reanalyze}>Перезапустить анализ</button>
+          <button className="btn-link small no-print" disabled={busy} onClick={reanalyze}>Перезапустить анализ</button>
         </p>
+        <div className="row consent no-print">
+          <label className="small">Согласие на обработку ПДн:{' '}
+            <select value={cand.consent} disabled={busy} onChange={(e) => setConsent(e.target.value as 'unknown' | 'given')}>
+              <option value="unknown">нет данных</option>
+              <option value="given">получено</option>
+            </select>
+          </label>
+          <button className="btn-link small" onClick={() => window.print()}>Печать или PDF</button>
+          <a className="btn-link small" href={api.exportUrl(cand.id)}>Выгрузить данные кандидата</a>
+          <button className="btn-link small danger-link" disabled={busy} onClick={withdraw}>Согласие отозвано: удалить данные</button>
+        </div>
       </footer>
     </article>
   )

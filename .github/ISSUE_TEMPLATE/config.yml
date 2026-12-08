@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Сообщить об уязвимости (приватно)
+    url: https://github.com/xop1tt/HR-Assistant/security/advisories/new
+    about: Уязвимости не обсуждаются в публичных issue.

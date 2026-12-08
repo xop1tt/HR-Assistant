@@ -1,0 +1,22 @@
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /backend
+    target-branch: beta
+    schedule: { interval: weekly }
+    groups:
+      python-minor: { update-types: [minor, patch] }
+  - package-ecosystem: npm
+    directory: /frontend
+    target-branch: beta
+    schedule: { interval: weekly }
+    groups:
+      npm-minor: { update-types: [minor, patch] }
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: beta
+    schedule: { interval: weekly }
+  - package-ecosystem: docker
+    directories: [/backend, /frontend]
+    target-branch: beta
+    schedule: { interval: weekly }

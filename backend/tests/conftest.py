@@ -1,27 +1,63 @@
 import os
 import sys
 import tempfile
+import uuid
 from pathlib import Path
 
 import pytest
 
 _tmp = tempfile.mkdtemp(prefix="hra-test-")
-os.environ["HRA_DATABASE_URL"] = f"sqlite:///{_tmp}/test.db"
+os.environ.setdefault("HRA_DATABASE_URL", f"sqlite:///{_tmp}/test.db")
 os.environ["HRA_STORAGE_DIR"] = f"{_tmp}/files"
+os.environ["HRA_ALLOW_SIGNUP"] = "true"
+os.environ["HRA_COOKIE_SECURE"] = "false"
+os.environ["HRA_JOBS_MODE"] = "inline"
 os.environ.pop("HRA_AI_CONFIG_PATH", None)
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 FIXTURES = Path(__file__).parent / "fixtures"
+PASSWORD = "correct-horse-42"
 
 
 @pytest.fixture(scope="session")
-def client():
+def app():
+    from app.main import app as fastapi_app
+
+    return fastapi_app
+
+
+def make_client(app, register: bool = True, org: str = "Org"):
     from fastapi.testclient import TestClient
 
-    from app.main import app
+    c = TestClient(app, headers={"X-Requested-With": "hra"})
+    c.__enter__()
+    if register:
+        email = f"admin-{uuid.uuid4().hex[:8]}@hra.dev"
+        r = c.post("/api/auth/register", json={"organization": org, "email": email, "password": PASSWORD})
+        assert r.status_code == 201, r.text
+        c.email = email
+    return c
 
-    with TestClient(app) as c:
-        yield c
+
+@pytest.fixture
+def client(app):
+    c = make_client(app)
+    yield c
+    c.__exit__(None, None, None)
+
+
+@pytest.fixture
+def new_client(app):
+    made = []
+
+    def factory(**kw):
+        c = make_client(app, **kw)
+        made.append(c)
+        return c
+
+    yield factory
+    for c in made:
+        c.__exit__(None, None, None)
 
 
 @pytest.fixture
@@ -32,3 +68,10 @@ def fixture_text():
 @pytest.fixture
 def fixture_bytes():
     return lambda name: (FIXTURES / name).read_bytes()
+
+
+@pytest.fixture(autouse=True)
+def _reset_login_limiter():
+    from app.security import login_limiter
+
+    login_limiter._fails.clear()

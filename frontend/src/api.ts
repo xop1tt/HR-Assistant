@@ -1,14 +1,24 @@
-import type { Candidate, CandidateDetail, Decision, Matrix, RequirementIn, UploadResult, Vacancy, VacancySummary } from './types'
+import type { Candidate, CandidateDetail, Decision, Matrix, RequirementIn, UploadResult, User, Vacancy, VacancySummary, AuditEvent, Metrics } from './types'
 
-async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(`/api${path}`, init)
+export class ApiError extends Error {
+  constructor(message: string, public status: number) { super(message) }
+}
+
+let onUnauthorized: () => void = () => {}
+export const setUnauthorizedHandler = (fn: () => void) => { onUnauthorized = fn }
+
+async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers)
+  headers.set('X-Requested-With', 'hra') // защита от CSRF, сервер отклоняет запросы без него
+  const r = await fetch(`/api${path}`, { ...init, headers, credentials: 'same-origin' })
+  if (r.status === 401 && !path.startsWith('/auth/')) onUnauthorized()
   if (!r.ok) {
     let msg = `Ошибка ${r.status}`
     try {
       const body = await r.json()
       if (typeof body.detail === 'string') msg = body.detail
     } catch { /* ответ без JSON */ }
-    throw new Error(msg)
+    throw new ApiError(msg, r.status)
   }
   return r.status === 204 ? (undefined as T) : r.json()
 }
@@ -18,6 +28,15 @@ const json = (method: string, body: unknown): RequestInit => ({
 })
 
 export const api = {
+  authConfig: () => req<{ signup_allowed: boolean; first_run: boolean }>('/auth/config'),
+  me: () => req<User>('/auth/me'),
+  login: (email: string, password: string) => req<User>('/auth/login', json('POST', { email, password })),
+  register: (body: { organization: string; name: string; email: string; password: string }) => req<User>('/auth/register', json('POST', body)),
+  logout: () => req<void>('/auth/logout', { method: 'POST' }),
+  changePassword: (current_password: string, new_password: string) => req<void>('/auth/password', json('POST', { current_password, new_password })),
+  users: () => req<User[]>('/users'),
+  createUser: (body: { email: string; name: string; role: 'admin' | 'recruiter'; temporary_password: string }) => req<User>('/users', json('POST', body)),
+  updateUser: (id: string, body: Partial<{ name: string; role: 'admin' | 'recruiter'; is_active: boolean }>) => req<User>(`/users/${id}`, json('PATCH', body)),
   vacancies: () => req<VacancySummary[]>('/vacancies'),
   vacancy: (id: string) => req<Vacancy>(`/vacancies/${id}`),
   extract: (description: string) => req<{ requirements: RequirementIn[] }>('/vacancies/extract-requirements', json('POST', { description })),
@@ -35,4 +54,14 @@ export const api = {
   decide: (id: string, decision: Decision | null) => req<Candidate>(`/candidates/${id}/decision`, json('PUT', { decision })),
   matrix: (vacancyId: string) => req<Matrix>(`/vacancies/${vacancyId}/matrix`),
   fileUrl: (id: string) => `/api/candidates/${id}/file`,
+  exportUrl: (id: string) => `/api/candidates/${id}/export`,
+  matrixXlsxUrl: (vacancyId: string) => `/api/vacancies/${vacancyId}/matrix.xlsx`,
+  setConsent: (id: string, consent: 'unknown' | 'given' | 'withdrawn') => req<Candidate | null>(`/candidates/${id}/consent`, json('PUT', { consent })),
+  reanalyzeVacancy: (id: string) => req<Candidate[]>(`/vacancies/${id}/reanalyze`, { method: 'POST' }),
+  duplicateVacancy: (id: string) => req<Vacancy>(`/vacancies/${id}/duplicate`, { method: 'POST' }),
+  organization: () => req<{ id: string; name: string; retention_days: number }>('/organization'),
+  updateOrganization: (body: Partial<{ name: string; retention_days: number }>) => req<{ id: string; name: string; retention_days: number }>('/organization', json('PATCH', body)),
+  audit: () => req<AuditEvent[]>('/audit?limit=200'),
+  aiUsage: () => req<{ month: string; provider: string; model: string; analyses: number }[]>('/reports/ai-usage'),
+  metrics: () => req<Metrics>('/reports/metrics'),
 }

@@ -17,6 +17,7 @@ export interface Candidate {
   status: 'uploaded' | 'processing' | 'done' | 'error'; error: string
   decision: Decision | null; decided_at: string | null; created_at: string
   score: number | null; recommendation: Recommendation | null
+  stale: boolean; consent: 'unknown' | 'given' | 'withdrawn'
 }
 
 export interface RequirementCheck { requirement_id: string; status: Exclude<Status, 'pending'>; evidence: string; comment: string }
@@ -37,3 +38,19 @@ export interface Matrix {
 }
 
 export interface UploadResult { candidates: Candidate[]; errors: { file_name: string; error: string }[] }
+
+export interface User {
+  id: string; email: string; name: string; role: 'admin' | 'recruiter'; is_active: boolean
+  must_change_password: boolean; organization_id: string; organization_name: string
+}
+
+export interface AuditEvent {
+  id: string; created_at: string; user_email: string; action: string
+  object_type: string; object_id: string; details: Record<string, unknown>
+}
+
+export interface Metrics {
+  candidates: number; analyzed: number; decided: number
+  decisions: Partial<Record<Decision, number>>
+  agreement_rate: number | null; median_hours_to_decision: number | null
+}

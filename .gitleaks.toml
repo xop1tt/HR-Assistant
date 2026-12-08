@@ -1,0 +1,15 @@
+# Настройки gitleaks: стандартные правила плюс исключения для заведомо
+# тестовых значений. Настоящие секреты сюда добавлять нельзя.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Тестовые и учебные значения"
+regexes = [
+  '''hra-(app-)?dev-only''',
+  '''(owner|app)-dev''',
+  '''@example\.com''',
+]
+paths = [
+  '''frontend/package-lock\.json''',
+]

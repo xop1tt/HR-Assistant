@@ -2,6 +2,8 @@
 import io
 import re
 
+from ..config import get_settings
+
 SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".txt"}
 
 
@@ -22,6 +24,36 @@ def _from_pdf(data: bytes) -> str:
         return "\n".join((page.extract_text() or "") for page in reader.pages)
     except Exception as exc:  # pypdf бросает разные исключения на битых файлах
         raise ExtractionError(f"Не удалось прочитать PDF: {exc}") from exc
+
+
+def ocr_available() -> bool:
+    import shutil
+
+    if not get_settings().ocr_enabled or shutil.which("tesseract") is None:
+        return False
+    try:
+        import pytesseract  # noqa: F401
+        import pypdfium2  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def _ocr_pdf(data: bytes) -> str:
+    """Распознать текст скана: страницы PDF → картинки → tesseract."""
+    import pypdfium2 as pdfium
+    import pytesseract
+
+    settings = get_settings()
+    try:
+        pdf = pdfium.PdfDocument(data)
+    except Exception as exc:
+        raise ExtractionError(f"Не удалось прочитать PDF: {exc}") from exc
+    parts = []
+    for i in range(min(len(pdf), settings.ocr_max_pages)):
+        image = pdf[i].render(scale=300 / 72).to_pil()
+        parts.append(pytesseract.image_to_string(image, lang=settings.ocr_languages, timeout=60))
+    return "\n".join(parts)
 
 
 def _from_docx(data: bytes) -> str:
@@ -58,6 +90,8 @@ def extract_text(data: bytes, file_name: str) -> str:
     ext = _ext(file_name)
     if ext == ".pdf":
         text = _from_pdf(data)
+        if len(normalize(text)) < 30 and ocr_available():
+            text = _ocr_pdf(data)
     elif ext == ".docx":
         text = _from_docx(data)
     elif ext == ".txt":
@@ -66,5 +100,6 @@ def extract_text(data: bytes, file_name: str) -> str:
         raise ExtractionError(f"Формат {ext or 'без расширения'} не поддерживается. Нужен PDF, DOCX или TXT.")
     text = normalize(text)
     if not text:
-        raise ExtractionError("В файле нет текста. Возможно, это скан: OCR появится на следующем этапе.")
+        hint = "" if ocr_available() else " Возможно, это скан, а распознавание (OCR) на сервере не настроено."
+        raise ExtractionError("В файле не найден текст." + hint)
     return text

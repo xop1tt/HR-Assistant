@@ -1,0 +1,51 @@
+name: Release
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write        # создать GitHub Release
+      id-token: write        # подписать происхождение сборки
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false }
+      - name: Тег должен указывать на коммит из main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.13" }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: "22" }
+      - name: Тесты
+        run: |
+          pip install -r backend/requirements-dev.txt
+          (cd backend && pytest -q)
+      - name: Сборка
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          (cd frontend && npm ci --ignore-scripts && npm run build)
+          mkdir -p dist
+          tar -czf "dist/hr-assistant-frontend-${VERSION}.tar.gz" -C frontend/dist .
+          git archive --format=tar.gz --prefix="hr-assistant-${VERSION}/" -o "dist/hr-assistant-${VERSION}-source.tar.gz" "$GITHUB_SHA"
+          (cd dist && sha256sum * > SHA256SUMS)
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with: { subject-path: "dist/*.tar.gz" }
+      - name: Заметки к релизу из CHANGELOG.md
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          awk -v v="$VERSION" '$0 ~ "^## \\[" v "\\]" {f=1; next} /^## \[/ || /^\[[^]]*\]: / {f=0} f' CHANGELOG.md > notes.md
+          test -s notes.md || { echo "В CHANGELOG.md нет раздела [$VERSION]"; exit 1; }
+      - name: Опубликовать релиз
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PRE=""
+          case "$GITHUB_REF_NAME" in *-*) PRE="--prerelease";; esac
+          gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag $PRE
