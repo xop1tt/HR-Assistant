@@ -4,8 +4,8 @@ name: Update manifests
 #   https://<owner>.github.io/<repo>/updates/desktop/beta.json
 # stable — последний стабильный релиз; beta — самый новый релиз из обоих каналов
 # (бета-пользователи получают и стабильные версии, если они новее).
-# Каждый файл — latest.json релиза без изменений. В нём подписи установщиков, которые
-# программа проверяет встроенным ключом, поэтому здесь ключ не нужен.
+# Каждый файл — update.json релиза без изменений: адреса установщиков в GitHub Releases,
+# их размеры и SHA-256, которые программа сверяет после скачивания.
 # Запускается после Release и вручную.
 on:
   workflow_run:
@@ -37,8 +37,8 @@ jobs:
           python3 scripts/release/channels.py releases.json > channels.txt
           cat channels.txt
           while read -r channel tag; do
-            gh release download "$tag" -R "$GITHUB_REPOSITORY" -p latest.json -D "dl/$tag" --clobber
-            cp "dl/$tag/latest.json" "site/updates/desktop/$channel.json"
+            gh release download "$tag" -R "$GITHUB_REPOSITORY" -p update.json -D "dl/$tag" --clobber
+            cp "dl/$tag/update.json" "site/updates/desktop/$channel.json"
           done < channels.txt
           for channel in stable beta; do
             f="site/updates/desktop/$channel.json"

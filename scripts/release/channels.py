@@ -3,7 +3,7 @@
 
 Вывод: строки «<канал> <тег>». stable — самая новая стабильная версия; beta — самая новая
 из всех (бета-пользователи получают и стабильный релиз, если он новее последней беты).
-Учитываются только опубликованные релизы с манифестом latest.json.
+Учитываются только опубликованные релизы с манифестом update.json.
 """
 import json
 import sys
@@ -12,7 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from release import Version  # noqa: E402
 
-NEEDED = {"latest.json"}  # манифест настольной программы (Tauri updater)
+NEEDED = {"update.json"}  # манифест настольной программы
 
 
 def pick(releases: list[dict]) -> dict[str, str]:
@@ -38,9 +38,7 @@ def pick(releases: list[dict]) -> dict[str, str]:
 def placeholder(repo: str) -> dict:
     """Манифест для канала без релизов: версия 0.0.0 не новее любой установленной,
     поэтому программа спокойно отвечает «обновлений нет», а не ошибкой 404."""
-    entry = {"url": f"https://github.com/{repo}/releases", "signature": ""}
-    keys = ["linux-x86_64", "windows-x86_64", "darwin-x86_64", "darwin-aarch64"]
-    return {"version": "0.0.0", "notes": "", "platforms": {k: entry for k in keys}}
+    return {"version": "0.0.0", "notes": "", "releases": f"https://github.com/{repo}/releases", "platforms": {}}
 
 
 if __name__ == "__main__":

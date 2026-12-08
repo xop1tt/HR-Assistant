@@ -79,23 +79,34 @@ def test_breaking_after_1_0_bumps_major(repo):
 def test_desktop_manifest(tmp_path):
     d = tmp_path / "out"
     d.mkdir()
-    for name in ("HR-Assistant_0.2.0-beta.1_linux_x86_64.AppImage", "HR-Assistant_0.2.0-beta.1_windows_x86_64-setup.exe",
-                 "HR-Assistant_0.2.0-beta.1_macos_universal.app.tar.gz"):
-        (d / name).write_bytes(b"x")
-        (d / (name + ".sig")).write_text("c2lnbmF0dXJl\n")
+    names = {
+        "linux-x86_64-appimage": "HR-Assistant_0.2.0-beta.1_linux_x86_64.AppImage",
+        "linux-x86_64-deb": "HR-Assistant_0.2.0-beta.1_linux_x86_64.deb",
+        "windows-x86_64": "HR-Assistant_0.2.0-beta.1_windows_x86_64-setup.exe",
+        "macos-universal": "HR-Assistant_0.2.0-beta.1_macos_universal.dmg",
+    }
+    for name in names.values():
+        (d / name).write_bytes(b"abc")
     m = desktop.build("0.2.0-beta.1", "o/r", d, "notes", "2026-12-08T00:00:00Z")
-    assert set(m["platforms"]) == {"linux-x86_64", "windows-x86_64", "darwin-x86_64", "darwin-aarch64"}
-    assert m["platforms"]["darwin-aarch64"] == m["platforms"]["darwin-x86_64"]
+    assert set(m["platforms"]) == set(names)
     w = m["platforms"]["windows-x86_64"]
-    assert w["signature"] == "c2lnbmF0dXJl"
-    assert w["url"] == "https://github.com/o/r/releases/download/v0.2.0-beta.1/HR-Assistant_0.2.0-beta.1_windows_x86_64-setup.exe"
-    (d / "HR-Assistant_0.2.0-beta.1_linux_x86_64.AppImage.sig").unlink()
+    assert w == {
+        "url": "https://github.com/o/r/releases/download/v0.2.0-beta.1/HR-Assistant_0.2.0-beta.1_windows_x86_64-setup.exe",
+        "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        "size": 3,
+    }
+    (d / names["linux-x86_64-deb"]).unlink()
     with pytest.raises(SystemExit):
         desktop.build("0.2.0-beta.1", "o/r", d, "notes")
 
 
+def test_channel_placeholder_has_no_files():
+    p = channels.placeholder("o/r")
+    assert p["version"] == "0.0.0" and p["platforms"] == {}
+
+
 def test_channel_pick():
-    assets = [{"name": "latest.json"}]
+    assets = [{"name": "update.json"}]
     rels = [
         {"tag_name": "v0.2.0", "prerelease": False, "assets": assets},
         {"tag_name": "v0.3.0-beta.2", "prerelease": True, "assets": assets},

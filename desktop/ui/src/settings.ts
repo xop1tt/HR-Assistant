@@ -6,7 +6,8 @@ interface Settings { server_url: string; channel: Channel; auto_download: boolea
 interface State {
   app_version: string
   settings: Settings
-  signature_configured: boolean
+  updates_supported: boolean
+  install_label: string
   phase: 'idle' | 'checking' | 'downloading' | 'ready' | 'installing'
   available: { version: string; notes: string | null; date: string | null } | null
   error: string
@@ -26,9 +27,9 @@ function render(s: State) {
   $('app-version').textContent = s.app_version
   const url = $<HTMLInputElement>('server-url')
   if (document.activeElement !== url) url.value = s.settings.server_url
-  show($('no-key'), !s.signature_configured)
+  show($('no-key'), !s.updates_supported)
 
-  const updatesOn = s.signature_configured && !busy
+  const updatesOn = s.updates_supported && !busy
   document.querySelectorAll<HTMLInputElement>('input[name=channel]').forEach((r) => {
     r.checked = r.value === s.settings.channel
     r.disabled = !updatesOn
@@ -42,9 +43,9 @@ function render(s: State) {
   const ready = s.phase === 'ready' && s.ready_version
   let text = s.last_check ? 'Установлена последняя версия канала.' : 'Ещё не проверялось'
   if (s.phase === 'checking') text = 'Проверяем канал…'
-  else if (s.phase === 'downloading') text = `Скачиваем ${a?.version ?? 'обновление'} и проверяем подпись…`
-  else if (s.phase === 'installing') text = 'Устанавливаем, программа перезапустится…'
-  else if (ready) text = `Версия ${s.ready_version} скачана, подпись проверена. Установите, когда удобно.`
+  else if (s.phase === 'downloading') text = `Скачиваем ${a?.version ?? 'обновление'} и сверяем контрольную сумму…`
+  else if (s.phase === 'installing') text = 'Запускаем установку…'
+  else if (ready) text = `Версия ${s.ready_version} скачана, контрольная сумма SHA-256 совпала. Установите, когда удобно.`
   else if (a) text = `Доступна версия ${a.version}${a.version.includes('-') ? ' (бета)' : ''}.`
   const status = $('status')
   status.textContent = text
@@ -61,9 +62,10 @@ function render(s: State) {
   show($('error'), !!s.error)
 
   const idle = s.phase === 'idle' || s.phase === 'ready'
-  $<HTMLButtonElement>('check').disabled = !s.signature_configured || !idle || busy
+  $<HTMLButtonElement>('check').disabled = !s.updates_supported || !idle || busy
   show($('download'), s.phase === 'idle' && !!a && !ready)
   show($('install'), !!ready)
+  $('install').textContent = s.install_label || 'Установить'
   $('last-check').textContent = s.last_check
     ? `Последняя проверка: ${new Date(s.last_check * 1000).toLocaleString('ru-RU')}` : ''
 }

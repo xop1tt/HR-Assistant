@@ -4,9 +4,10 @@ name: Release
 #              публикует pre-release vX.Y.Z-beta.N;
 #   * stable — push в main (слияние beta → main) публикует релиз vX.Y.Z.
 # Номер версии и заметки считает scripts/release/release.py по Conventional Commits.
-# Установщики для Windows, macOS и Linux подписаны ключом обновлений Tauri (секрет
-# TAURI_SIGNING_PRIVATE_KEY): программа без верной подписи обновление не установит.
-# Для всех файлов публикуются SHA256SUMS и аттестация происхождения сборки.
+# Установщики для Windows, macOS и Linux, манифест обновления update.json (адрес, размер и
+# SHA-256 каждого установщика), SHA256SUMS всех файлов и аттестация происхождения сборки.
+# Ключа подписи обновлений нет: программа скачивает установщик только из релизов этого
+# репозитория по HTTPS и сверяет SHA-256 (см. docs/RELEASING.md).
 on:
   push:
     branches: [main, beta]
@@ -34,7 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      release: ${{ steps.plan.outputs.release == 'true' && steps.key.outputs.skip != 'true' }}
+      release: ${{ steps.plan.outputs.release }}
       version: ${{ steps.plan.outputs.version }}
       tag: ${{ steps.plan.outputs.tag }}
     steps:
@@ -46,26 +47,8 @@ jobs:
           python3 scripts/release/release.py plan --channel "$CHANNEL" --repo "$GITHUB_REPOSITORY" \
             --notes notes.md --github-output "$GITHUB_OUTPUT"
           [ -f notes.md ] && { echo "### $CHANNEL"; cat notes.md; } >> "$GITHUB_STEP_SUMMARY" || echo "### $CHANNEL: выпускать нечего" >> "$GITHUB_STEP_SUMMARY"
-      - name: Ключ подписи обновлений задан
-        id: key
-        if: steps.plan.outputs.release == 'true' && env.DRY_RUN != 'true'
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-        run: |
-          has_secret=false; has_pub=false
-          [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] && has_secret=true
-          grep -q '^NOT CONFIGURED' desktop/src-tauri/updater-key.pub || has_pub=true
-          if [ "$has_secret" = false ] && [ "$has_pub" = false ]; then
-            # Ключ ещё не заведён: выпуск пропускается без ошибки, неподписанный релиз не публикуется.
-            echo "::warning::Выпуск пропущен: ключ подписи обновлений не настроен, см. docs/RELEASING.md"
-            echo "### Выпуск пропущен: ключ подписи обновлений не настроен" >> "$GITHUB_STEP_SUMMARY"
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-          elif [ "$has_secret" != "$has_pub" ]; then
-            echo "::error::Ключ настроен наполовину: нужны и секрет TAURI_SIGNING_PRIVATE_KEY, и открытый ключ в desktop/src-tauri/updater-key.pub, см. docs/RELEASING.md"
-            exit 1
-          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.plan.outputs.release == 'true' && steps.key.outputs.skip != 'true'
+        if: steps.plan.outputs.release == 'true'
         with: { name: notes, path: notes.md }
 
   tests:
@@ -111,7 +94,7 @@ jobs:
         include:
           - { os: ubuntu-22.04, name: linux_x86_64, args: "--bundles appimage,deb" }
           - { os: windows-latest, name: windows_x86_64, args: "--bundles nsis" }
-          - { os: macos-latest, name: macos_universal, args: "--bundles app,dmg --target universal-apple-darwin" }
+          - { os: macos-latest, name: macos_universal, args: "--bundles dmg --target universal-apple-darwin" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults: { run: { shell: bash, working-directory: desktop } }
@@ -131,17 +114,12 @@ jobs:
         if: runner.os == 'macOS'
         run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - run: npm ci --ignore-scripts
-      - name: Сборка и подпись обновления
+      - name: Сборка
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           ARGS: ${{ matrix.args }}
         run: |
-          SIGN=false
-          [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] && SIGN=true
-          CONFIG="{\"version\":\"$VERSION\",\"bundle\":{\"createUpdaterArtifacts\":$SIGN}}"
           # shellcheck disable=SC2086
-          npx tauri build --ci --config "$CONFIG" $ARGS
+          npx tauri build --ci --config "{\"version\":\"$VERSION\"}" $ARGS
       - name: Собрать файлы
         env:
           NAME: ${{ matrix.name }}
@@ -151,7 +129,7 @@ jobs:
           B="$B/release/bundle"
           P="HR-Assistant_${VERSION}_${NAME}"
           mkdir -p ../out
-          copy() { cp "$1" "../out/$2"; [ -f "$1.sig" ] && cp "$1.sig" "../out/$2.sig"; true; }
+          copy() { cp "$1" "../out/$2"; }
           case "$RUNNER_OS" in
             Linux)
               copy "$(ls "$B"/appimage/*.AppImage)" "$P.AppImage"
@@ -159,7 +137,6 @@ jobs:
             Windows)
               copy "$(ls "$B"/nsis/*-setup.exe)" "$P-setup.exe" ;;
             macOS)
-              copy "$(ls "$B"/macos/*.app.tar.gz)" "$P.app.tar.gz"
               copy "$(ls "$B"/dmg/*.dmg)" "$P.dmg" ;;
           esac
           ls -la ../out
@@ -186,10 +163,8 @@ jobs:
         run: |
           mkdir dist
           find dl -type f ! -name notes.md -exec cp {} dist/ \;
-          if ls dist/*.sig >/dev/null 2>&1; then
-            python3 scripts/release/desktop_manifest.py --version "$VERSION" --repo "$GITHUB_REPOSITORY" \
-              --dir dist --notes dl/notes/notes.md --out dist/latest.json
-          fi
+          python3 scripts/release/desktop_manifest.py --version "$VERSION" --repo "$GITHUB_REPOSITORY" \
+            --dir dist --notes dl/notes/notes.md --out dist/update.json
           (cd dist && sha256sum -- * > SHA256SUMS)
           cat dist/SHA256SUMS
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -198,11 +173,9 @@ jobs:
       - name: Опубликовать релиз
         if: env.DRY_RUN != 'true'
         env:
-          # Тег создаёт GitHub Actions: его нужно добавить в обход правила тегов v*
-          # (scripts/setup-github.sh). RELEASE_TOKEN — запасной вариант, см. docs/RELEASING.md.
+          # Тег v* создаёт сам workflow: правило тегов запрещает только менять и удалять их.
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
         run: |
-          test -f dist/latest.json || { echo "::error::Нет latest.json: установщики не подписаны"; exit 1; }
           PRE=""
           [ "$CHANNEL" = beta ] && PRE="--prerelease --latest=false"
           # shellcheck disable=SC2086

@@ -15,13 +15,16 @@ tauri-build = { version = "2.8", features = [] }
 
 [dependencies]
 tauri = { version = "2.13", features = [] }
-tauri-plugin-updater = "2.14"
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["time"] }
 url = "2"
 semver = "1"
+# TLS на rustls с ring: без aws-lc и cmake, одинаково собирается на Windows, macOS и Linux.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "charset", "http2", "system-proxy"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+sha2 = "0.11"
 
 [profile.release]
 codegen-units = 1
