@@ -6,7 +6,8 @@ useDefault = true
 [allowlist]
 description = "Тестовые и учебные значения"
 regexes = [
-  '''hra-dev-only''',
+  '''hra-(app-)?dev-only''',
+  '''(owner|app)-dev''',
   '''@example\.com''',
 ]
 paths = [

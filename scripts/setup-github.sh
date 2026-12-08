@@ -65,7 +65,7 @@ upsert_ruleset() {
 
 # Обязательные проверки: имена задач из .github/workflows.
 CHECKS='[
-  {"context": "backend"}, {"context": "frontend"}, {"context": "gitleaks"},
+  {"context": "backend"}, {"context": "backend-postgres"}, {"context": "frontend"}, {"context": "gitleaks"},
   {"context": "analyze (python)"}, {"context": "analyze (javascript-typescript)"}, {"context": "analyze (actions)"}
 ]'
 # Администратор может обойти правила только через pull request (не прямым push).

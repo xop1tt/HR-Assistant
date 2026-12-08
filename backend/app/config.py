@@ -1,6 +1,7 @@
 """Настройки приложения. Всё задаётся переменными окружения с префиксом HRA_."""
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -10,16 +11,44 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="HRA_", env_file=".env", extra="ignore")
 
-    # SQLite для разработки; в docker-compose — PostgreSQL.
+    # SQLite для разработки; в проде — PostgreSQL под ролью без прав владельца таблиц (для RLS).
     database_url: str = f"sqlite:///{BASE_DIR / 'data' / 'app.db'}"
-    # Локальное хранилище файлов. В проде — S3-совместимое хранилище в РФ.
+    # Миграции выполняются ролью-владельцем. По умолчанию та же строка подключения.
+    migrations_database_url: str | None = None
+    # Применять миграции при старте API. В проде лучше отдельным шагом: python -m app.migrations
+    auto_migrate: bool = True
+
+    # Хранилище файлов: local (папка) или s3 (S3-совместимое хранилище в РФ).
+    storage_backend: Literal["local", "s3"] = "local"
     storage_dir: Path = BASE_DIR / "data" / "files"
+    s3_bucket: str = ""
+    s3_endpoint_url: str | None = None  # например https://storage.yandexcloud.net
+    s3_region: str = "ru-central1"
+    s3_prefix: str = "resumes/"
+    s3_server_side_encryption: str | None = "AES256"  # None, если хранилище не поддерживает
+    # Ключи S3 берутся из стандартных AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY.
+
+    # Фоновые задачи: inline — сразу в процессе API (разработка, тесты); queue — отдельный воркер.
+    jobs_mode: Literal["inline", "queue"] = "inline"
+    worker_poll_seconds: float = 2.0
+
+    # OCR для сканов PDF (нужен tesseract с языковыми пакетами).
+    ocr_enabled: bool = True
+    ocr_languages: str = "rus+eng"
+    ocr_max_pages: int = 10
+
     # Конфиг провайдеров ИИ. Без файла все роли обслуживает мок-модель.
     ai_config_path: Path | None = None
     max_upload_mb: int = 10
-    cors_origins: list[str] = ["http://localhost:5173"]
-    # Организация по умолчанию для MVP без аутентификации.
-    default_org_id: str = "demo"
+    cors_origins: list[str] = []
+
+    # Вход. Регистрация новой организации: всегда разрешена для самой первой,
+    # дальше — только если allow_signup (например, для SaaS).
+    allow_signup: bool = False
+    session_ttl_hours: int = 12
+    cookie_secure: bool = True  # в разработке по http выставьте HRA_COOKIE_SECURE=false
+    login_max_attempts: int = 5
+    login_window_seconds: int = 900
 
 
 @lru_cache

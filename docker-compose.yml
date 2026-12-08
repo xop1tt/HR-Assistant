@@ -1,4 +1,15 @@
-# Локальный стенд: PostgreSQL + API + фронтенд. Только для разработки.
+# Локальный стенд: PostgreSQL + миграции + API + воркер + фронтенд. Только для разработки:
+# пароли ниже тестовые, в проде задавайте свои через секреты.
+x-api-env: &api-env
+  HRA_DATABASE_URL: postgresql+psycopg://hra_app:hra-app-dev-only@db:5432/hra
+  HRA_MIGRATIONS_DATABASE_URL: postgresql+psycopg://hra:hra-dev-only@db:5432/hra
+  HRA_DB_APP_ROLE: hra_app
+  HRA_AUTO_MIGRATE: "false"
+  HRA_JOBS_MODE: queue
+  HRA_STORAGE_DIR: /data/files
+  HRA_COOKIE_SECURE: "false"   # стенд по http; за HTTPS уберите
+  # HRA_AI_CONFIG_PATH: /app/config/ai_providers.json  # без него работает мок-модель
+
 services:
   db:
     image: postgres:17
@@ -6,24 +17,42 @@ services:
       POSTGRES_DB: hra
       POSTGRES_USER: hra
       POSTGRES_PASSWORD: hra-dev-only
-    ports: ["5432:5432"]
-    volumes: [pgdata:/var/lib/postgresql/data]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/postgres-init.sql:/docker-entrypoint-initdb.d/10-roles.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hra -d hra"]
+      interval: 3s
+      retries: 20
+
+  migrate:
+    build: ./backend
+    environment: *api-env
+    command: ["python", "-m", "app.migrations"]
+    depends_on:
+      db: { condition: service_healthy }
 
   api:
     build: ./backend
-    environment:
-      HRA_DATABASE_URL: postgresql+psycopg://hra:hra-dev-only@db:5432/hra
-      HRA_STORAGE_DIR: /data/files
-      # HRA_AI_CONFIG_PATH: /app/config/ai_providers.json  # без него работает мок-модель
+    environment: *api-env
     volumes: [files:/data/files]
-    ports: ["8000:8000"]
-    depends_on: [db]
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  worker:
+    build: ./backend
+    environment: *api-env
+    command: ["python", "-m", "app.worker"]
+    volumes: [files:/data/files]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
 
   web:
     build: ./frontend
     environment:
       VITE_API_PROXY: http://api:8000
-    ports: ["5173:5173"]
+    ports: ["127.0.0.1:5173:5173"]
     depends_on: [api]
 
 volumes:

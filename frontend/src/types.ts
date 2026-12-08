@@ -37,3 +37,8 @@ export interface Matrix {
 }
 
 export interface UploadResult { candidates: Candidate[]; errors: { file_name: string; error: string }[] }
+
+export interface User {
+  id: string; email: string; name: string; role: 'admin' | 'recruiter'; is_active: boolean
+  must_change_password: boolean; organization_id: string; organization_name: string
+}

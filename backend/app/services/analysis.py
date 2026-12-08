@@ -5,7 +5,7 @@ from functools import lru_cache
 from sqlalchemy.orm import Session
 
 from ..ai import prompts
-from ..ai.base import LLMRequest, ProviderError
+from ..ai.base import LLMRequest
 from ..ai.router import AIRouter
 from ..ai.schemas import CandidateAnalysis, ExtractedRequirements, RequirementCheck
 from ..config import get_settings
@@ -90,26 +90,34 @@ def analyze_candidate(db: Session, candidate: Candidate, router: AIRouter | None
     return analysis
 
 
-def run_analysis_job(org_id: str, candidate_id: str) -> None:
-    """Фоновая задача. На этапе 1 переедет в отдельный воркер с очередью."""
-    from ..db import open_session
+def run_analysis_job(org_id: str, payload: dict) -> None:
+    """Обработчик задачи analyze_candidate. Ошибка пробрасывается: очередь повторит задачу."""
+    from ..db import close_session, open_session
 
     db = open_session(org_id)
     try:
-        cand = db.get(Candidate, candidate_id)
+        cand = db.get(Candidate, payload["candidate_id"])
         if cand is None or cand.organization_id != org_id:
             return
         cand.status, cand.error = "processing", ""
         db.commit()
-        try:
-            analyze_candidate(db, cand)
-            cand.status = "done"
-        except ProviderError as exc:
-            log.exception("analysis failed")
-            cand.status, cand.error = "error", f"Модель недоступна: {exc}"
-        except Exception as exc:  # не роняем воркер из-за одного резюме
-            log.exception("analysis failed")
-            cand.status, cand.error = "error", f"Ошибка анализа: {exc}"
+        analyze_candidate(db, cand)
+        cand.status = "done"
         db.commit()
     finally:
-        db.close()
+        close_session(db)
+
+
+def mark_analysis_failed(org_id: str, payload: dict, error: str) -> None:
+    from ..db import close_session, open_session
+
+    db = open_session(org_id)
+    try:
+        cand = db.get(Candidate, payload["candidate_id"])
+        if cand is not None and cand.organization_id == org_id:
+            cand.status = "error"
+            cand.error = "Не удалось проанализировать резюме: модель недоступна или вернула некорректный ответ."
+            log.warning("analysis failed for %s: %s", cand.id, error)
+            db.commit()
+    finally:
+        close_session(db)

@@ -1,14 +1,40 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api } from './api'
+import { api, setUnauthorizedHandler } from './api'
+import { AuthScreen, ChangePassword } from './components/Auth'
+import { Users } from './components/Users'
 import { Compare } from './components/Compare'
 import { Report } from './components/Report'
 import { Wizard } from './components/Wizard'
-import type { Candidate, CandidateDetail, Matrix, Vacancy, VacancySummary } from './types'
+import type { Candidate, CandidateDetail, Matrix, User, Vacancy, VacancySummary } from './types'
 import { REC, ScoreBar } from './ui'
 
 type View = 'work' | 'compare'
 
+const SOURCE_URL = 'https://github.com/xop1tt/HR-Assistant'
+
 export default function App() {
+  const [user, setUser] = useState<User | null | undefined>(undefined)
+  const [changing, setChanging] = useState(false)
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => setUser(null))
+    api.me().then(setUser).catch(() => setUser(null))
+  }, [])
+
+  if (user === undefined) return <div className="empty">Загрузка…</div>
+  if (user === null) return <AuthScreen onSignedIn={setUser} />
+  if (user.must_change_password || changing) {
+    return <ChangePassword forced={user.must_change_password}
+      onCancel={user.must_change_password ? undefined : () => setChanging(false)}
+      onDone={async () => { setChanging(false); setUser(await api.me()) }} />
+  }
+  return <Workspace user={user} onChangePassword={() => setChanging(true)}
+    onLogout={async () => { await api.logout().catch(() => {}); setUser(null) }} />
+}
+
+function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout: () => void; onChangePassword: () => void }) {
+  const [usersOpen, setUsersOpen] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
   const [vacancies, setVacancies] = useState<VacancySummary[]>([])
   const [vacancyId, setVacancyId] = useState<string | null>(null)
   const [vacancy, setVacancy] = useState<Vacancy | null>(null)
@@ -86,6 +112,16 @@ export default function App() {
           <button role="tab" aria-selected={view === 'compare'} className={view === 'compare' ? 'tab on' : 'tab'} onClick={() => setView('compare')} disabled={!vacancyId}>Сравнение</button>
         </nav>
         <button className="btn primary" onClick={() => setWizard(true)}>Новая вакансия</button>
+        <div className="menu" onKeyDown={(e) => { if (e.key === 'Escape') setMenuOpen(false) }}>
+          <button className="menu-btn" aria-haspopup="true" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>{user.name || user.email}</button>
+          {menuOpen && <div className="menu-list" onClick={() => setMenuOpen(false)}>
+            <div className="muted small pad-s">{user.organization_name} · {user.role === 'admin' ? 'администратор' : 'рекрутер'}</div>
+            {user.role === 'admin' && <button className="menu-item" onClick={() => setUsersOpen(true)}>Пользователи</button>}
+            <button className="menu-item" onClick={onChangePassword}>Сменить пароль</button>
+            <a className="menu-item" href={SOURCE_URL} target="_blank" rel="noreferrer">Исходный код (AGPL-3.0)</a>
+            <button className="menu-item" onClick={onLogout}>Выйти</button>
+          </div>}
+        </div>
       </header>
 
       {error && <div className="banner" role="alert">{error}<button className="btn-link" onClick={() => setError('')}>Скрыть</button></div>}
@@ -155,6 +191,7 @@ export default function App() {
         )}
       </div>
 
+      {usersOpen && <Users me={user} onClose={() => setUsersOpen(false)} />}
       {wizard && <Wizard onCancel={() => setWizard(false)} onDone={async (id) => {
         setWizard(false); setView('work'); await loadVacancies(); setVacancyId(id)
       }} />}

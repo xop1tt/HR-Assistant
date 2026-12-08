@@ -1,0 +1,25 @@
+"""Миграции схемы (Alembic). Запуск вручную: python -m app.migrations"""
+from pathlib import Path
+
+from alembic import command
+from alembic.config import Config
+
+from .config import get_settings
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def alembic_config(url: str | None = None) -> Config:
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.set_main_option("script_location", str(ROOT / "alembic"))
+    s = get_settings()
+    cfg.set_main_option("sqlalchemy.url", (url or s.migrations_database_url or s.database_url).replace("%", "%%"))
+    return cfg
+
+
+def upgrade_db(url: str | None = None) -> None:
+    command.upgrade(alembic_config(url), "head")
+
+
+if __name__ == "__main__":
+    upgrade_db()

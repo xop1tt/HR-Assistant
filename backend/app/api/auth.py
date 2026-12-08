@@ -1,0 +1,199 @@
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, EmailStr, Field
+from sqlalchemy import delete, func, select
+from sqlalchemy.orm import Session
+
+from ..audit import audit
+from ..config import get_settings
+from ..db import set_org
+from ..models import AuthSession, Organization, User
+from ..security import hash_password, login_limiter, new_token, password_problem, verify_password
+from .deps import COOKIE, Ctx, admin_ctx, ctx, current_session, get_db
+
+router = APIRouter(prefix="/api")
+
+
+class UserOut(BaseModel):
+    id: str
+    email: str
+    name: str
+    role: str
+    is_active: bool
+    must_change_password: bool
+    organization_id: str
+    organization_name: str = ""
+
+
+class LoginIn(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=256)
+
+
+class RegisterIn(BaseModel):
+    organization: str = Field(min_length=1, max_length=255)
+    name: str = Field(default="", max_length=255)
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=256)
+
+
+class PasswordIn(BaseModel):
+    current_password: str = Field(max_length=256)
+    new_password: str = Field(max_length=256)
+
+
+class UserCreateIn(BaseModel):
+    email: EmailStr
+    name: str = Field(default="", max_length=255)
+    role: str = Field(default="recruiter", pattern="^(admin|recruiter)$")
+    temporary_password: str = Field(max_length=256)
+
+
+class UserPatchIn(BaseModel):
+    name: str | None = Field(default=None, max_length=255)
+    role: str | None = Field(default=None, pattern="^(admin|recruiter)$")
+    is_active: bool | None = None
+
+
+def user_out(db: Session, u: User) -> UserOut:
+    org = db.get(Organization, u.organization_id)
+    return UserOut(id=u.id, email=u.email, name=u.name, role=u.role, is_active=u.is_active,
+                   must_change_password=u.must_change_password, organization_id=u.organization_id,
+                   organization_name=org.name if org else "")
+
+
+def _start_session(db: Session, response: Response, user: User) -> None:
+    s = get_settings()
+    token, digest = new_token()
+    db.add(AuthSession(id=digest, user_id=user.id,
+                       expires_at=datetime.now(timezone.utc) + timedelta(hours=s.session_ttl_hours)))
+    response.set_cookie(COOKIE, token, max_age=s.session_ttl_hours * 3600, httponly=True,
+                        secure=s.cookie_secure, samesite="strict", path="/api")
+
+
+def _check_password(password: str) -> None:
+    problem = password_problem(password)
+    if problem:
+        raise HTTPException(422, problem)
+
+
+@router.get("/auth/config")
+def auth_config(db: Session = Depends(get_db)):
+    has_orgs = db.scalar(select(func.count()).select_from(User)) > 0
+    return {"signup_allowed": get_settings().allow_signup or not has_orgs, "first_run": not has_orgs}
+
+
+@router.post("/auth/register", response_model=UserOut, status_code=201)
+def register(body: RegisterIn, response: Response, db: Session = Depends(get_db)):
+    first = db.scalar(select(func.count()).select_from(User)) == 0
+    if not (first or get_settings().allow_signup):
+        raise HTTPException(403, "Регистрация закрыта. Попросите администратора добавить вас.")
+    _check_password(body.password)
+    email = body.email.lower()
+    if db.scalar(select(User).where(func.lower(User.email) == email)):
+        raise HTTPException(409, "Пользователь с таким email уже есть")
+    org = Organization(name=body.organization.strip())
+    db.add(org)
+    db.flush()
+    user = User(organization_id=org.id, email=email, name=body.name.strip(),
+                password_hash=hash_password(body.password), role="admin")
+    db.add(user)
+    db.flush()
+    set_org(db, org.id)
+    audit(db, org.id, user.id, "organization.create", "organization", org.id)
+    _start_session(db, response, user)
+    db.commit()
+    return user_out(db, user)
+
+
+@router.post("/auth/login", response_model=UserOut)
+def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
+    s = get_settings()
+    email = body.email.lower()
+    ip_key = f"ip:{request.client.host if request.client else '-'}"
+    keys = [f"email:{email}", ip_key]
+    # С одного IP может входить целый офис, поэтому лимит по IP в 10 раз мягче.
+    if (login_limiter.blocked(keys[:1], s.login_max_attempts, s.login_window_seconds)
+            or login_limiter.blocked([ip_key], s.login_max_attempts * 10, s.login_window_seconds)):
+        raise HTTPException(429, "Слишком много попыток входа. Подождите 15 минут.")
+    user = db.scalar(select(User).where(func.lower(User.email) == email))
+    ok = verify_password(user.password_hash if user else None, body.password)
+    if not ok or user is None or not user.is_active:
+        login_limiter.fail(keys)
+        raise HTTPException(401, "Неверный email или пароль")
+    login_limiter.reset(keys[:1])
+    _start_session(db, response, user)
+    set_org(db, user.organization_id)
+    audit(db, user.organization_id, user.id, "auth.login", "user", user.id)
+    db.commit()
+    return user_out(db, user)
+
+
+@router.post("/auth/logout", status_code=204)
+def logout(response: Response, db: Session = Depends(get_db), sess: AuthSession = Depends(current_session)):
+    db.delete(db.get(AuthSession, sess.id))
+    db.commit()
+    response.delete_cookie(COOKIE, path="/api")
+    response.status_code = 204
+    return response
+
+
+@router.get("/auth/me", response_model=UserOut)
+def me(c: Ctx = Depends(ctx)):
+    return user_out(c.db, c.user)
+
+
+@router.post("/auth/password", status_code=204)
+def change_password(body: PasswordIn, response: Response, c: Ctx = Depends(ctx),
+                    sess: AuthSession = Depends(current_session)):
+    if not verify_password(c.user.password_hash, body.current_password):
+        raise HTTPException(400, "Текущий пароль указан неверно")
+    _check_password(body.new_password)
+    user = c.db.get(User, c.user.id)
+    user.password_hash = hash_password(body.new_password)
+    user.must_change_password = False
+    # Завершить все остальные сессии пользователя.
+    c.db.execute(delete(AuthSession).where(AuthSession.user_id == user.id, AuthSession.id != sess.id))
+    audit(c.db, user.organization_id, user.id, "auth.password_change", "user", user.id)
+    c.db.commit()
+    response.status_code = 204
+    return response
+
+
+@router.get("/users", response_model=list[UserOut])
+def list_users(c: Ctx = Depends(admin_ctx)):
+    users = c.db.scalars(select(User).where(User.organization_id == c.org).order_by(User.created_at))
+    return [user_out(c.db, u) for u in users]
+
+
+@router.post("/users", response_model=UserOut, status_code=201)
+def create_user(body: UserCreateIn, c: Ctx = Depends(admin_ctx)):
+    _check_password(body.temporary_password)
+    email = body.email.lower()
+    if c.db.scalar(select(User).where(func.lower(User.email) == email)):
+        raise HTTPException(409, "Пользователь с таким email уже есть")
+    u = User(organization_id=c.org, email=email, name=body.name.strip(), role=body.role,
+             password_hash=hash_password(body.temporary_password), must_change_password=True)
+    c.db.add(u)
+    c.db.flush()
+    audit(c.db, c.org, c.user.id, "user.create", "user", u.id, role=u.role)
+    c.db.commit()
+    return user_out(c.db, u)
+
+
+@router.patch("/users/{user_id}", response_model=UserOut)
+def update_user(user_id: str, body: UserPatchIn, c: Ctx = Depends(admin_ctx)):
+    u = c.db.get(User, user_id)
+    if u is None or u.organization_id != c.org:
+        raise HTTPException(404, "Пользователь не найден")
+    if u.id == c.user.id and (body.role == "recruiter" or body.is_active is False):
+        raise HTTPException(400, "Нельзя снять права администратора или отключить самого себя")
+    changes = body.model_dump(exclude_none=True)
+    for k, v in changes.items():
+        setattr(u, k, v)
+    if body.is_active is False:
+        c.db.execute(delete(AuthSession).where(AuthSession.user_id == u.id))
+    audit(c.db, c.org, c.user.id, "user.update", "user", u.id, **changes)
+    c.db.commit()
+    return user_out(c.db, u)
