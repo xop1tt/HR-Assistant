@@ -26,9 +26,19 @@ export interface RequirementCheck { requirement_id: string; status: Exclude<Stat
 export interface Contradiction { title: string; quote: string; explanation: string }
 // Вопрос к интервью: зачем его задавать, какое требование проверяет и как звучит хороший ответ.
 export interface InterviewQuestion { text: string; reason: string; requirement_id: string | null; good_answer: string }
+export interface SecondOpinion {
+  provider: string; model: string; score: number; recommendation: Recommendation; summary: string; agree: boolean
+  created_at: string
+  diffs: { requirement_id: string; main: Status; other: Status; comment: string; evidence: string }[]
+}
+export interface AnalysisMeta {
+  fallback?: boolean; cached?: boolean; stage?: 'screen' | 'full'
+  screen?: { score: number; recommendation: Recommendation; model: string }
+}
 export interface AnalysisResult {
   summary: string; requirements: RequirementCheck[]; strengths: string[]; weaknesses: string[]
   interview_questions: InterviewQuestion[]; contradictions: Contradiction[]
+  meta?: AnalysisMeta; second_opinion?: SecondOpinion
 }
 export interface CandidateDetail extends Candidate {
   analysis: { id: string; score: number; recommendation: Recommendation; result: AnalysisResult
@@ -84,7 +94,7 @@ export interface HistoryEvent { at: string; action: string; user: string; detail
 
 // Этап 7: настройки ИИ организации, бюджет и расход.
 export type AIRole = 'fast' | 'strong' | 'fallback'
-export type AIPreset = 'economy' | 'balanced' | 'quality'
+export type AIPreset = 'economy' | 'balanced' | 'quality' | 'screening'
 export type AIRegion = 'ru' | 'foreign'
 export type AIPolicy = 'ru_only' | 'any'
 export interface AIProvider {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
-import type { CandidateDetail, Decision, RejectReason, Requirement, RequirementCheck } from '../types'
+import type { AnalysisResult, CandidateDetail, Decision, RejectReason, Requirement, RequirementCheck } from '../types'
 import { DECISION, REC, STATUS_LABEL, StatusIcon, useOwner } from '../ui'
 import { CandidateHistory } from './CandidateHistory'
 import { Icon } from './Icon'
@@ -60,6 +60,12 @@ export function Report({ cand, requirements, active, onActivate, onChanged, onDe
   }
   const setConsent = (consent: 'unknown' | 'given') => run(async () => { await api.setConsent(cand.id, consent); onChanged() })
   const reanalyze = () => run(async () => { await api.reanalyze(cand.id); onChanged() })
+  const fullReport = () => run(async () => { await api.reanalyze(cand.id, true); onChanged() })
+  const [opinionError, setOpinionError] = useState('')
+  const askSecond = () => run(async () => {
+    setOpinionError('')
+    try { await api.secondOpinion(cand.id); onChanged() } catch (e) { setOpinionError((e as Error).message) }
+  })
   const withdraw = async () => {
     if (!confirm('Кандидат отозвал согласие? Все его данные (файл, текст, анализ) будут удалены без возможности восстановления.')) return
     await run(async () => { await api.setConsent(cand.id, 'withdrawn'); onDeleted() })
@@ -143,11 +149,20 @@ export function Report({ cand, requirements, active, onActivate, onChanged, onDe
         </div>
       )}
 
+      {r.meta?.stage === 'screen' && (
+        <div className="notice n-info screen-box">
+          <span className="grow">Предварительная оценка быстрой моделью ({a.model}): кандидат не прошёл отсев, поэтому подробный отчёт сильной моделью не делался.</span>
+          <button className="btn no-print" disabled={busy} onClick={fullReport}>Полный отчёт</button>
+        </div>
+      )}
+
       <p className="d-summary">{r.summary}</p>
       <div className="chips">
         {(['yes', 'claimed', 'unknown', 'no'] as const).map((s) => <span key={s} className={`chip ${STATUS_CLS[s]}`}>{STATUS_LABEL[s]}: {count(s)}</span>)}
         {r.contradictions.length > 0 && <span className="chip g-ct">Противоречия: {r.contradictions.length}</span>}
       </div>
+
+      <SecondOpinionBlock r={r} requirements={requirements} busy={busy} error={opinionError} onAsk={askSecond} />
 
       <div role="tablist" aria-label="Разделы досье" className="tabs no-print">
         <button role="tab" aria-selected={tab === 'dossier'} className={tab === 'dossier' ? 'tab on' : 'tab'} onClick={() => setTab('dossier')}>Основания</button>
@@ -265,5 +280,46 @@ function CloseBtn({ onClick }: { onClick: () => void }) {
     <button className="icon-btn no-print" aria-label="Закрыть досье" onClick={onClick}>
       <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
     </button>
+  )
+}
+
+// Второе мнение: отчёт другой модели и требования, по которым модели разошлись. Основная оценка не меняется.
+function SecondOpinionBlock({ r, requirements, busy, error, onAsk }: {
+  r: AnalysisResult
+  requirements: Requirement[]; busy: boolean; error: string; onAsk: () => void
+}) {
+  const op = r.second_opinion
+  if (!op) {
+    return (
+      <div className="row second-ask no-print">
+        <button className="btn" disabled={busy} onClick={onAsk}>{busy ? 'Спрашиваю…' : 'Второе мнение'}</button>
+        <span className="muted small">Тот же анализ другой моделью: покажет, где модели не согласны.</span>
+        {error && <span className="tag-bad-fg small" role="alert">{error}</span>}
+      </div>
+    )
+  }
+  const text = (id: string) => requirements.find((q) => q.id === id)?.text ?? 'требование удалено'
+  const rec = REC[op.recommendation]
+  return (
+    <section className="second stack-s">
+      <div className="row between">
+        <h3>Второе мнение · {op.provider} / {op.model}</h3>
+        <span className="small"><b>{op.score}</b> · <span className={`${rec.cls}-fg`}>{rec.label}</span></span>
+      </div>
+      <p className="small">{op.agree && op.diffs.length === 0
+        ? 'Модели согласны по рекомендации и по всем требованиям.'
+        : op.agree ? 'Рекомендация совпадает, но по некоторым требованиям модели разошлись:' : 'Модели разошлись в рекомендации. Расхождения по требованиям:'}</p>
+      {op.diffs.length > 0 && <ul className="second-diffs">{op.diffs.map((d) => (
+        <li key={d.requirement_id}>
+          <span className="b">{text(d.requirement_id)}</span>: основная модель — {STATUS_LABEL[d.main].toLowerCase()}, вторая — {STATUS_LABEL[d.other].toLowerCase()}
+          {(d.comment || d.evidence) && <div className="muted small">{d.evidence ? `«${d.evidence}» ` : ''}{d.comment}</div>}
+        </li>
+      ))}</ul>}
+      {op.summary && <p className="muted small">{op.summary}</p>}
+      <div className="row no-print">
+        <button className="btn-link" disabled={busy} onClick={onAsk}>Спросить ещё раз</button>
+        {error && <span className="tag-bad-fg small" role="alert">{error}</span>}
+      </div>
+    </section>
   )
 }
