@@ -17,20 +17,33 @@ interface State {
   ready_version: string | null
   server_error: string
   connecting: boolean
+  mode: 'local' | 'server'
+  local_available: boolean
 }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const show = (el: HTMLElement, on: boolean) => { el.hidden = !on }
 let state: State | null = null
 let busy = false
+// Пользователь выбрал «Сервер компании», но адрес ещё не ввёл.
+let wantServer = false
 
 function render(s: State) {
   state = s
   $('app-version').textContent = s.app_version
   const url = $<HTMLInputElement>('server-url')
   if (document.activeElement !== url) url.value = s.settings.server_url
+  const server = s.mode === 'server' || wantServer
+  document.querySelectorAll<HTMLInputElement>('input[name=mode]').forEach((r) => {
+    r.checked = r.value === (server ? 'server' : 'local')
+    r.disabled = s.connecting || (r.value === 'local' && !s.local_available)
+    r.closest('.mode')!.classList.toggle('on', r.checked)
+  })
+  show($('no-local'), !s.local_available)
+  show($('server-form'), server)
   $('server-error').textContent = s.server_error
   show($('server-error'), !!s.server_error)
+  show($('retry-row'), !!s.server_error && !s.connecting)
   show($('connecting'), s.connecting)
   $<HTMLButtonElement>('connect').disabled = s.connecting
   show($('no-key'), !s.updates_supported)
@@ -104,6 +117,18 @@ $('beta-yes').addEventListener('click', () => { show($('beta-confirm'), false); 
 $('beta-no').addEventListener('click', () => show($('beta-confirm'), false))
 $<HTMLInputElement>('auto-download').addEventListener('change', (e) => save({ auto_download: (e.target as HTMLInputElement).checked }))
 $('server-form').addEventListener('submit', (e) => { e.preventDefault(); save({ server_url: $<HTMLInputElement>('server-url').value }) })
+document.querySelectorAll<HTMLInputElement>('input[name=mode]').forEach((r) => r.addEventListener('change', () => {
+  if (!state) return
+  if (r.value === 'server') {
+    wantServer = true
+    render(state)
+    $('server-url').focus()
+    return
+  }
+  wantServer = false
+  save({ server_url: '' })
+}))
+$('retry').addEventListener('click', () => invoke('retry_open'))
 $('check').addEventListener('click', () => invoke('check_now', { download: false }))
 $('download').addEventListener('click', () => invoke('check_now', { download: true }))
 $('install').addEventListener('click', () => invoke('install_update').catch((e) => state && render({ ...state, error: String(e) })))

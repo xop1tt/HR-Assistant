@@ -28,7 +28,7 @@ const json = (method: string, body: unknown): RequestInit => ({
 })
 
 export const api = {
-  authConfig: () => req<{ signup_allowed: boolean; first_run: boolean }>('/auth/config'),
+  authConfig: () => req<{ signup_allowed: boolean; first_run: boolean; local_mode?: boolean }>('/auth/config'),
   me: () => req<User>('/auth/me'),
   login: (email: string, password: string) => req<User>('/auth/login', json('POST', { email, password })),
   register: (body: { organization: string; name: string; email: string; password: string }) => req<User>('/auth/register', json('POST', body)),

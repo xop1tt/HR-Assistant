@@ -1,13 +1,16 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "settings",
-  "description": "Окно настроек: канал обновлений, автоскачивание, адрес сервера. Страница сервера в главном окне доступа к командам не имеет.",
-  "windows": ["settings"],
+  "description": "Окно настроек: режим работы (этот компьютер или сервер компании), канал обновлений, автоскачивание. Страница движка или сервера в главном окне доступа к командам не имеет.",
+  "windows": [
+    "settings"
+  ],
   "permissions": [
     "core:event:default",
     "allow-get-state",
     "allow-save-settings",
     "allow-check-now",
-    "allow-install-update"
+    "allow-install-update",
+    "allow-retry-open"
   ]
 }

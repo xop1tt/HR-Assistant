@@ -1,8 +1,14 @@
 //! Настольный клиент AI-ассистента рекрутера.
 //!
-//! Главное окно открывает веб-интерфейс сервера компании (данные и ИИ остаются на сервере).
-//! Окно «Настройки» — локальная страница программы: адрес сервера, канал обновлений
-//! (стабильный по умолчанию, бета только по выбору пользователя) и автоскачивание.
+//! Главное окно открывается сразу. Два режима работы:
+//! - на этом компьютере (по умолчанию): программа запускает свой локальный движок (engine.rs) —
+//!   один пользователь, данные в папке программы, сервер не нужен;
+//! - сервер компании (адрес в настройках): окно открывает веб-интерфейс сервера, где одновременно
+//!   работают несколько рекрутеров.
+//!
+//! Окно «Настройки» — локальная страница программы: режим работы, канал обновлений
+//! (стабильный по умолчанию, бета только по выбору пользователя) и автоскачивание. Его открывает
+//! меню, кнопка «Настройки» в интерфейсе (переход на /__desktop/settings) и стартовая страница.
 //!
 //! Обновления: манифест канала с GitHub Pages, установщик только из GitHub Releases этого
 //! репозитория и только по HTTPS. Программа сверяет размер и SHA-256 скачанного файла с
@@ -32,6 +38,8 @@ use tauri::{
 };
 use tauri_plugin_opener::OpenerExt;
 
+mod engine;
+
 /// Манифесты каналов публикует workflow «Update manifests».
 const MANIFEST_URL: &str = "https://xop1tt.github.io/HR-Assistant/updates/desktop/{channel}.json";
 /// Установщики скачиваются только отсюда: релизы этого репозитория на GitHub.
@@ -42,6 +50,8 @@ const FIRST_CHECK_DELAY: Duration = Duration::from_secs(20);
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
 const MAIN: &str = "main";
 const SETTINGS: &str = "settings";
+/// Адрес кнопки «Настройки» интерфейса: программа перехватывает переход и открывает своё окно.
+const DESKTOP_SETTINGS: &str = "/__desktop/settings";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -173,10 +183,14 @@ pub struct AppState {
     config_path: PathBuf,
     checking: AtomicBool,
     install_item: Mutex<Option<MenuItem<Wry>>>,
-    /// Почему не удалось открыть сервер (пусто, если всё в порядке).
+    /// Почему не удалось открыть рабочее место: сервер или локальный движок (пусто, если всё в порядке).
     server_error: Mutex<String>,
-    /// Идёт проверка подключения к серверу.
+    /// Идёт запуск движка или проверка подключения к серверу.
     connecting: AtomicBool,
+    /// Запущенный локальный движок.
+    engine: Mutex<Option<engine::Running>>,
+    /// Адрес, который главное окно сейчас показывает (движок или сервер); всё остальное — во внешнем браузере.
+    allowed: Mutex<Option<Url>>,
 }
 
 #[derive(Clone, Serialize)]
@@ -194,6 +208,10 @@ struct StateOut {
     ready_version: Option<String>,
     server_error: String,
     connecting: bool,
+    /// local — работа на этом компьютере, server — сервер компании.
+    mode: &'static str,
+    /// Есть ли в установке локальный движок.
+    local_available: bool,
 }
 
 fn download_prefix() -> String {
@@ -284,7 +302,7 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn ensure_crypto() {
+pub(crate) fn ensure_crypto() {
     // ring помечен устаревшим только из-за отсутствия постквантовых алгоритмов; aws-lc
     // требует cmake и усложняет сборку под три системы.
     #[allow(deprecated)]
@@ -323,27 +341,72 @@ async fn probe_server(app: &AppHandle, url: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Открыть сервер в главном окне, если он отвечает; иначе — окно настроек с причиной.
-async fn connect(app: AppHandle, url: String) {
+/// Открыть рабочее место в главном окне: локальный движок или сервер из настроек.
+/// Пока идёт запуск, окно показывает стартовую страницу; при ошибке — причину и кнопки
+/// «Повторить» и «Настройки» (а не белое окно).
+async fn open_workspace(app: AppHandle) {
     let st = app.state::<AppState>();
     if st.connecting.swap(true, Ordering::SeqCst) {
         return;
     }
     st.server_error.lock().unwrap().clear();
     emit_state(&app);
-    let result = match probe_server(&app, &url).await {
-        Ok(()) => open_main(&app, &url).map_err(|e| e.to_string()),
-        Err(e) => Err(e),
+    let server = st.settings.lock().unwrap().server_url.clone();
+    let result = if server.is_empty() {
+        start_local(&app).await
+    } else {
+        stop_local(&st);
+        match probe_server(&app, &server).await {
+            Ok(()) => show_in_main(&app, &server).map_err(|e| e.to_string()),
+            Err(e) => Err(format!("Не удалось открыть {server}: {e}")),
+        }
     };
     if let Err(e) = result {
-        *st.server_error.lock().unwrap() = format!("Не удалось открыть {url}: {e}");
-        if let Some(w) = app.get_webview_window(MAIN) {
-            let _ = w.hide();
-        }
-        let _ = open_settings(&app);
+        *st.server_error.lock().unwrap() = e;
+        let _ = show_start_page(&app);
     }
     st.connecting.store(false, Ordering::SeqCst);
     emit_state(&app);
+}
+
+/// Запустить локальный движок (или взять уже запущенный) и открыть его в главном окне.
+async fn start_local(app: &AppHandle) -> Result<(), String> {
+    let st = app.state::<AppState>();
+    let running = {
+        let mut eng = st.engine.lock().unwrap();
+        let alive = eng.as_mut().map(|r| matches!(r.child.try_wait(), Ok(None))).unwrap_or(false);
+        if !alive {
+            *eng = Some(engine::spawn(app).map_err(|e| format!("Не удалось запустить программу: {e}"))?);
+        }
+        eng.as_ref().map(|r| (r.base.clone(), r.login_url())).unwrap()
+    };
+    let (base, login) = running;
+    let ready = engine::wait_ready(&base, || {
+        let mut eng = st.engine.lock().unwrap();
+        match eng.as_mut().map(|r| r.child.try_wait()) {
+            Some(Ok(Some(status))) => Some(status.to_string()),
+            None => Some("остановлен".into()),
+            _ => None,
+        }
+    })
+    .await;
+    if let Err(e) = ready {
+        stop_local(&st);
+        let log = engine::log_path(app);
+        let tail = engine::log_tail(&log);
+        let detail = if tail.is_empty() { String::new() } else { format!("\n\n{tail}") };
+        return Err(format!("Не удалось запустить программу: {e}. Журнал: {}{detail}", log.display()));
+    }
+    let origin: Url = base.parse().map_err(|_| "неверный адрес движка".to_string())?;
+    *st.allowed.lock().unwrap() = Some(origin);
+    let url: Url = login.parse().map_err(|_| "неверный адрес движка".to_string())?;
+    navigate_main(app, url).map_err(|e| e.to_string())
+}
+
+fn stop_local(st: &AppState) {
+    if let Some(mut r) = st.engine.lock().unwrap().take() {
+        r.stop();
+    }
 }
 
 fn http_client(app: &AppHandle) -> Result<reqwest::Client, String> {
@@ -457,6 +520,8 @@ fn snapshot(app: &AppHandle, st: &AppState) -> StateOut {
         ready_version: u.pending.as_ref().map(|p| p.version.clone()),
         server_error: st.server_error.lock().unwrap().clone(),
         connecting: st.connecting.load(Ordering::SeqCst),
+        mode: if st.settings.lock().unwrap().server_url.is_empty() { "local" } else { "server" },
+        local_available: engine::engine_dir(app).map(|d| d.join("web").is_dir()).unwrap_or(false),
     }
 }
 
@@ -591,34 +656,92 @@ async fn check_inner(app: &AppHandle, force_download: bool) -> Result<(), String
     Ok(())
 }
 
-fn open_main(app: &AppHandle, server_url: &str) -> tauri::Result<()> {
+/// Стартовая страница программы (локальная): «Запускаем…» или причина ошибки.
+fn is_app_page(u: &Url) -> bool {
+    u.scheme() == "tauri"
+        || u.host_str() == Some("tauri.localhost")
+        || (cfg!(debug_assertions) && u.host_str() == Some("localhost") && u.port() == Some(1420))
+}
+
+fn show_in_main(app: &AppHandle, server_url: &str) -> tauri::Result<()> {
     let url: Url = server_url.parse().map_err(|_| tauri::Error::InvalidWebviewUrl("server_url"))?;
-    if let Some(w) = app.get_webview_window(MAIN) {
-        w.navigate(url)?;
-        w.show()?;
-        return w.set_focus();
+    *app.state::<AppState>().allowed.lock().unwrap() = Some(url.clone());
+    navigate_main(app, url)
+}
+
+fn navigate_main(app: &AppHandle, url: Url) -> tauri::Result<()> {
+    let w = match app.get_webview_window(MAIN) {
+        Some(w) => w,
+        None => create_main(app)?,
+    };
+    w.navigate(url)?;
+    w.show()?;
+    w.set_focus()
+}
+
+/// Адрес локальной страницы программы (в отладке — сервер Vite).
+fn app_page(app: &AppHandle, page: &str) -> Option<Url> {
+    if cfg!(debug_assertions) {
+        if let Some(dev) = app.config().build.dev_url.clone() {
+            return dev.join(page).ok();
+        }
     }
-    let base = url.clone();
-    let base_nw = url.clone();
-    let opener = app.clone();
+    let base = if cfg!(windows) { "http://tauri.localhost/" } else { "tauri://localhost/" };
+    Url::parse(base).ok()?.join(page).ok()
+}
+
+fn show_start_page(app: &AppHandle) -> tauri::Result<()> {
+    *app.state::<AppState>().allowed.lock().unwrap() = None;
+    let Some(w) = app.get_webview_window(MAIN) else {
+        return create_main(app).map(|_| ());
+    };
+    if !w.url().map(|u| is_app_page(&u)).unwrap_or(false) {
+        if let Some(url) = app_page(app, "start.html") {
+            w.navigate(url)?;
+        }
+    }
+    w.show()?;
+    w.set_focus()
+}
+
+/// Главное окно создаётся сразу при запуске со стартовой страницей; рабочее место открывается в нём,
+/// когда готов движок или ответил сервер.
+fn create_main(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
+    let nav = app.clone();
     let opener_nw = app.clone();
+    let nw = app.clone();
     let downloads = app.path().download_dir().ok();
-    WebviewWindowBuilder::new(app, MAIN, WebviewUrl::External(url))
+    WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("start.html".into()))
         .title("AI-ассистент рекрутера")
         .inner_size(1280.0, 860.0)
         .min_inner_size(960.0, 640.0)
-        // Внутри окна — только сервер компании; остальные ссылки открываются в браузере.
+        // Интерфейс узнаёт, что он внутри программы, и показывает пункт «Программа» в настройках.
+        .initialization_script("window.__HRA_DESKTOP__ = true;")
+        // Внутри окна — только стартовая страница и текущее рабочее место (движок или сервер);
+        // остальные ссылки открываются в браузере. /__desktop/settings — кнопка «Настройки» интерфейса.
         .on_navigation(move |u| {
-            if same_origin(u, &base) {
+            if is_app_page(u) || u.scheme() == "about" {
                 return true;
             }
+            let allowed = nav.state::<AppState>().allowed.lock().unwrap().clone();
+            if let Some(base) = allowed {
+                if same_origin(u, &base) {
+                    if u.path() == DESKTOP_SETTINGS {
+                        let _ = open_settings(&nav);
+                        return false;
+                    }
+                    return true;
+                }
+            }
             if matches!(u.scheme(), "http" | "https" | "mailto") {
-                let _ = opener.opener().open_url(u.as_str(), None::<&str>);
+                let _ = nav.opener().open_url(u.as_str(), None::<&str>);
             }
             false
         })
         .on_new_window(move |u, _features| {
-            if !same_origin(&u, &base_nw) && matches!(u.scheme(), "http" | "https" | "mailto") {
+            let allowed = nw.state::<AppState>().allowed.lock().unwrap().clone();
+            let inside = allowed.map(|b| same_origin(&u, &b)).unwrap_or(false);
+            if !inside && matches!(u.scheme(), "http" | "https" | "mailto") {
                 let _ = opener_nw.opener().open_url(u.as_str(), None::<&str>);
             }
             NewWindowResponse::Deny
@@ -636,8 +759,7 @@ fn open_main(app: &AppHandle, server_url: &str) -> tauri::Result<()> {
             }
             true
         })
-        .build()?;
-    Ok(())
+        .build()
 }
 
 fn open_settings<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
@@ -676,16 +798,28 @@ fn save_settings(app: AppHandle, state: State<'_, AppState>, settings: Settings)
             u.phase = Phase::Idle;
         }
     }
-    // Подключаемся заново при новом адресе или если прошлая попытка не удалась.
+    // Новый режим или адрес — открыть рабочее место заново; так же, если прошлая попытка не удалась.
     let retry = !state.server_error.lock().unwrap().is_empty();
-    if !new.server_url.is_empty() && (new.server_url != old.server_url || retry) {
-        tauri::async_runtime::spawn(connect(app.clone(), new.server_url.clone()));
+    if new.server_url != old.server_url || retry {
+        tauri::async_runtime::spawn(open_workspace(app.clone()));
     }
     if new.channel != old.channel || (new.auto_download && !old.auto_download) {
         tauri::async_runtime::spawn(check(app.clone(), false));
     }
     emit_state(&app);
     Ok(snapshot(&app, &state))
+}
+
+/// Стартовая страница: «Повторить» после ошибки запуска.
+#[tauri::command]
+fn retry_open(app: AppHandle) {
+    tauri::async_runtime::spawn(open_workspace(app));
+}
+
+/// Стартовая страница: «Настройки».
+#[tauri::command]
+fn open_settings_window(app: AppHandle) -> Result<(), String> {
+    open_settings(&app).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -802,7 +936,14 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuItem<Wry>)> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![get_state, save_settings, check_now, install_update])
+        .invoke_handler(tauri::generate_handler![
+            get_state,
+            save_settings,
+            check_now,
+            install_update,
+            retry_open,
+            open_settings_window
+        ])
         .setup(|app| {
             let handle = app.handle().clone();
             let config_path = app.path().app_config_dir()?.join("settings.json");
@@ -825,12 +966,13 @@ pub fn run() {
                 install_item: Mutex::new(Some(install_item)),
                 server_error: Mutex::new(String::new()),
                 connecting: AtomicBool::new(false),
+                engine: Mutex::new(None),
+                allowed: Mutex::new(None),
             });
-            if settings.server_url.is_empty() {
-                open_settings(&handle)?; // первый запуск: спросить адрес сервера
-            } else {
-                tauri::async_runtime::spawn(connect(handle.clone(), settings.server_url.clone()));
-            }
+            // Главное окно — сразу, без вопроса об адресе сервера: по умолчанию программа
+            // работает на этом компьютере, сервер указывается в настройках.
+            create_main(&handle)?;
+            tauri::async_runtime::spawn(open_workspace(handle.clone()));
             // Фоновая проверка канала: через 20 с после запуска и дальше раз в 6 часов.
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(FIRST_CHECK_DELAY).await;
@@ -868,8 +1010,14 @@ pub fn run() {
             }
             _ => {}
         })
-        .run(tauri::generate_context!())
-        .expect("error while running HR Assistant");
+        .build(tauri::generate_context!())
+        .expect("error while running HR Assistant")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                // Движок закрывается вместе с программой (иначе установщик обновления не заменит его файлы).
+                stop_local(&app.state::<AppState>());
+            }
+        });
 }
 
 #[cfg(test)]
