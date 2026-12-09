@@ -1,4 +1,5 @@
 """Хранилище исходных файлов резюме: локальная папка или S3-совместимое хранилище."""
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Protocol
@@ -19,10 +20,12 @@ class LocalStorage:
         self.root.mkdir(parents=True, exist_ok=True)
 
     def _path(self, key: str) -> Path:
-        path = (self.root / key).resolve()
-        if self.root.resolve() not in path.parents:
+        # Ключ не должен выводить из корня хранилища (realpath + startswith распознаётся CodeQL).
+        base = os.path.realpath(self.root)
+        path = os.path.realpath(os.path.join(base, key))
+        if not path.startswith(base + os.sep):
             raise ValueError("invalid storage key")
-        return path
+        return Path(path)
 
     def put(self, key: str, data: bytes, content_type: str = "") -> None:
         path = self._path(key)
@@ -37,7 +40,6 @@ class LocalStorage:
 
     def check(self) -> None:
         """Проверка готовности: папка существует и доступна на запись."""
-        import os
 
         if not os.access(self.root, os.W_OK):
             raise RuntimeError(f"нет доступа на запись в {self.root}")
