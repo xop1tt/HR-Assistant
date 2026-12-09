@@ -142,10 +142,6 @@ class Report:
 
 
 def _request(candidate: Candidate) -> tuple[list[dict], LLMRequest]:
-def analyze_candidate(db: Session, candidate: Candidate, router: AIRouter | None = None,
-                      user_id: str | None = None, fresh: bool = False) -> Analysis:
-    """fresh=True — явный повторный анализ: модель вызывается заново, даже если такой вход уже был."""
-    router = router or router_for(db, candidate.organization_id)
     vacancy = candidate.vacancy
     requirements = [{"id": r.id, "text": r.text, "kind": r.kind} for r in vacancy.requirements]
     return requirements, LLMRequest(
