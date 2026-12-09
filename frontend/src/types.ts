@@ -158,3 +158,8 @@ export interface SystemStatus {
   providers: { name: string; status: 'ok' | 'down' | 'unknown'; error: string; checked_at: string | null }[]
   router: Record<string, Record<string, number>>; metrics_enabled: boolean
 }
+
+export interface TransferProgress {
+  state: 'idle' | 'running' | 'done' | 'error'; server: string; error: string
+  vacancies: number; vacancies_total: number; candidates: number; candidates_total: number; skipped: number
+}

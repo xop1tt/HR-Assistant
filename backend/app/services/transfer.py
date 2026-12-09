@@ -1,0 +1,221 @@
+"""Перенос данных с этого компьютера (локальный режим) на сервер компании.
+
+Локальный движок сам входит на сервер учётной записью владельца и отправляет вакансии порциями:
+вакансия с требованиями и сводкой, затем кандидаты по 10 штук вместе с файлами резюме и всеми
+версиями анализа. Идентификаторы сохраняются, поэтому повторный перенос продолжает с места
+остановки и ничего не дублирует. Ключи ИИ, расход и журнал не переносятся: на сервере свои.
+"""
+import base64
+import ipaddress
+import logging
+import threading
+from datetime import datetime
+from urllib.parse import urlparse
+
+import httpx
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..models import Analysis, Candidate, Requirement, Vacancy
+from ..storage import get_storage
+
+log = logging.getLogger(__name__)
+
+BATCH = 10
+VACANCY_FIELDS = ("id", "title", "description", "ai_summary", "created_at")
+REQUIREMENT_FIELDS = ("id", "text", "kind", "weight", "position")
+CANDIDATE_FIELDS = ("id", "file_name", "content_type", "display_name", "raw_text", "anonymized_text", "text_hash",
+                    "status", "error", "decision", "decided_at", "consent", "consent_at", "created_at")
+ANALYSIS_FIELDS = ("id", "result", "score", "recommendation", "provider", "model", "prompt_version",
+                   "requirements_hash", "input_hash", "created_at")
+
+
+class TransferError(Exception):
+    """Текст показывается пользователю."""
+
+
+def _dump(obj, fields) -> dict:
+    out = {}
+    for f in fields:
+        v = getattr(obj, f)
+        out[f] = v.isoformat() if isinstance(v, datetime) else v
+    return out
+
+
+def check_server_url(url: str) -> str:
+    u = urlparse(url.strip())
+    if u.scheme not in ("https", "http") or not u.hostname:
+        raise TransferError("Адрес сервера должен начинаться с https://")
+    if u.scheme == "http":
+        host = u.hostname
+        try:
+            private = host == "localhost" or not ipaddress.ip_address(host).is_global
+        except ValueError:
+            private = host.endswith((".local", ".lan", ".internal"))
+        if not private:
+            raise TransferError("Пароль нельзя отправлять по http: нужен адрес https://")
+    return f"{u.scheme}://{u.netloc}"
+
+
+# ---------- Локальная сторона: сбор и отправка ----------
+
+def vacancy_payload(v: Vacancy) -> dict:
+    return {**_dump(v, VACANCY_FIELDS), "requirements": [_dump(r, REQUIREMENT_FIELDS) for r in v.requirements]}
+
+
+def candidate_payload(c: Candidate) -> dict:
+    try:
+        data = get_storage().get(c.storage_key)
+    except Exception:  # файл мог удалиться по сроку хранения: переносим текст и анализ
+        data = b""
+    return {**_dump(c, CANDIDATE_FIELDS), "file": base64.b64encode(data).decode(),
+            "analyses": [_dump(a, ANALYSIS_FIELDS) for a in c.analyses]}
+
+
+class Progress:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.state = "idle"  # idle | running | done | error
+        self.server = ""
+        self.vacancies = self.vacancies_total = 0
+        self.candidates = self.candidates_total = 0
+        self.skipped = 0
+        self.error = ""
+
+    def snapshot(self) -> dict:
+        with self.lock:
+            return {k: v for k, v in self.__dict__.items() if k != "lock"}
+
+
+progress = Progress()
+
+
+def push(db: Session, org: str, client: httpx.Client, email: str, password: str, p: Progress = progress) -> None:
+    """Войти на сервер и отправить все вакансии организации. client — с base_url сервера."""
+    h = {"X-Requested-With": "hra"}
+    try:
+        r = client.post("/api/auth/login", json={"email": email, "password": password}, headers=h)
+    except httpx.HTTPError as exc:
+        raise TransferError(f"Сервер не отвечает: {exc.__class__.__name__}") from exc
+    if r.status_code == 401:
+        raise TransferError("Сервер не принял email или пароль")
+    if r.status_code != 200:
+        raise TransferError(f"Сервер ответил ошибкой при входе ({r.status_code})")
+    if r.json().get("role") != "admin":
+        raise TransferError("Нужна учётная запись владельца организации на сервере")
+    vacancies = db.scalars(select(Vacancy).where(Vacancy.organization_id == org).order_by(Vacancy.created_at)).all()
+    with p.lock:
+        p.vacancies_total = len(vacancies)
+        p.candidates_total = sum(len(v.candidates) for v in vacancies)
+    for v in vacancies:
+        cands = list(v.candidates)
+        chunks = [cands[i:i + BATCH] for i in range(0, len(cands), BATCH)] or [[]]
+        for chunk in chunks:
+            body = {"vacancy": vacancy_payload(v), "candidates": [candidate_payload(c) for c in chunk]}
+            try:
+                r = client.post("/api/admin/import", json=body, headers=h, timeout=300)
+            except httpx.HTTPError as exc:
+                raise TransferError(f"Связь с сервером прервалась: {exc.__class__.__name__}. "
+                                    "Запустите перенос ещё раз — он продолжит с того же места") from exc
+            if r.status_code != 200:
+                detail = ""
+                try:
+                    detail = r.json().get("detail", "")
+                except ValueError:
+                    pass
+                raise TransferError(f"Сервер не принял данные ({r.status_code}){': ' + detail if detail else ''}")
+            res = r.json()
+            with p.lock:
+                p.candidates += res.get("added", 0) + res.get("skipped", 0)
+                p.skipped += res.get("skipped", 0)
+        with p.lock:
+            p.vacancies += 1
+
+
+def start(org: str, server_url: str, email: str, password: str) -> None:
+    """Перенос в фоне: интерфейс опрашивает progress."""
+    from ..db import close_session, open_session
+
+    url = check_server_url(server_url)
+    with progress.lock:
+        if progress.state == "running":
+            raise TransferError("Перенос уже идёт")
+        progress.__init__()
+        progress.state, progress.server = "running", url
+
+    def run():
+        db = open_session(org)
+        try:
+            with httpx.Client(base_url=url, timeout=60, follow_redirects=False) as client:
+                push(db, org, client, email, password)
+            with progress.lock:
+                progress.state = "done"
+        except TransferError as exc:
+            with progress.lock:
+                progress.state, progress.error = "error", str(exc)
+        except Exception as exc:  # не оставляем «идёт» навсегда
+            log.exception("transfer failed")
+            with progress.lock:
+                progress.state, progress.error = "error", f"Сбой переноса: {exc.__class__.__name__}"
+        finally:
+            close_session(db)
+
+    threading.Thread(target=run, name="transfer", daemon=True).start()
+
+
+# ---------- Серверная сторона: приём ----------
+
+def _dt(v):
+    return datetime.fromisoformat(v) if isinstance(v, str) and v else v
+
+
+def import_batch(db: Session, org: str, user_id: str, body: dict) -> dict:
+    """Принять порцию: вакансию (если её ещё нет) и кандидатов, которых ещё нет. Возвращает счётчики."""
+    from .. import jobs
+
+    vd = body.get("vacancy") or {}
+    vid = str(vd.get("id", ""))
+    if not vid or len(vid) > 32:
+        raise TransferError("Нет идентификатора вакансии")
+    v = db.get(Vacancy, vid)
+    if v is not None and v.organization_id != org:
+        raise TransferError("Эта вакансия уже перенесена в другую организацию")
+    if v is None:
+        v = Vacancy(id=vid, organization_id=org, title=str(vd.get("title", ""))[:255] or "Без названия",
+                    description=str(vd.get("description", "")), ai_summary=vd.get("ai_summary"),
+                    created_at=_dt(vd.get("created_at")))
+        db.add(v)
+        for r in vd.get("requirements", []):
+            db.add(Requirement(id=str(r["id"])[:32], organization_id=org, vacancy_id=vid, text=str(r["text"]),
+                               kind=r.get("kind") if r.get("kind") in ("must", "nice") else "must",
+                               weight=min(3, max(1, int(r.get("weight") or 1))), position=int(r.get("position") or 0)))
+        db.flush()
+    storage = get_storage()
+    added = skipped = 0
+    queued = []
+    for cd in body.get("candidates", []):
+        cid = str(cd.get("id", ""))[:32]
+        if not cid or db.get(Candidate, cid) is not None:
+            skipped += 1
+            continue
+        data = base64.b64decode(cd.get("file") or "")
+        key = f"{org}/{vid}/{cid}"
+        storage.put(key, data, cd.get("content_type") or "")
+        fields = {f: cd.get(f) for f in CANDIDATE_FIELDS if f != "id"}
+        for f in ("decided_at", "consent_at", "created_at"):
+            fields[f] = _dt(fields[f])
+        # Незаконченные анализы на сервере ставятся в очередь заново.
+        unfinished = fields.get("status") in ("uploaded", "processing")
+        cand = Candidate(id=cid, organization_id=org, vacancy_id=vid, storage_key=key,
+                         decided_by=user_id if fields.get("decision") else None, **fields)
+        db.add(cand)
+        for ad in cd.get("analyses", []):
+            af = {f: ad.get(f) for f in ANALYSIS_FIELDS}
+            af["created_at"] = _dt(af["created_at"])
+            db.add(Analysis(organization_id=org, candidate_id=cid, **af))
+        db.flush()
+        if unfinished:
+            cand.status = "uploaded"
+            queued.append(jobs.enqueue(db, org, "analyze_candidate", {"candidate_id": cid, "user_id": user_id}))
+        added += 1
+    return {"added": added, "skipped": skipped, "jobs": queued}
