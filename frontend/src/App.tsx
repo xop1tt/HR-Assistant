@@ -8,6 +8,7 @@ import { CandidateList } from './components/CandidateList'
 import { Compare } from './components/Compare'
 import { CompareView } from './components/CompareView'
 import { ListFilters } from './components/ListFilters'
+import { Today } from './components/Today'
 import { Triage } from './components/Triage'
 import { DEFAULT_FILTERS, type Filters } from './listing'
 import { Report } from './components/Report'
@@ -249,9 +250,12 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
             <VacancyOverview vacancy={vacancy} candidates={candidates} uploading={uploading}
               onUpload={pickFiles} onEdit={() => setEditOpen(true)} onDuplicate={duplicate} onDelete={removeVacancy}
               onReanalyze={reanalyzeStale} onCompare={() => go({ page: 'compare', vacancyId: vacancy.id })}
-              onTriage={() => go({ page: 'triage', vacancyId: vacancy.id })} />
+              onTriage={() => go({ page: 'triage', vacancyId: vacancy.id })} onOpenCandidate={openCandidate} />
           ) : vacancyId ? <div className="empty">Загрузка…</div>
-            : <VacancyCards vacancies={vacancies} onOpen={openVacancy} onNew={() => setWizard(true)} />}
+            : <div className="stack" style={{ gap: 28 }}>
+                {vacancies.length > 0 && <Today onOpen={openVacancy} onTriage={(id) => go({ page: 'triage', vacancyId: id })} />}
+                <VacancyCards vacancies={vacancies} onOpen={openVacancy} onNew={() => setWizard(true)} />
+              </div>}
         </div>
       </main>
 

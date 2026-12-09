@@ -40,6 +40,8 @@ class Result:
     data: BaseModel
     provider: str
     model: str
+    # Ответ дал резервный провайдер, потому что основной не справился.
+    fallback: bool = False
 
 
 class AIRouter:
@@ -72,7 +74,7 @@ class AIRouter:
                 try:
                     resp = provider.complete_json(request)
                     data = schema.model_validate(json.loads(_strip_fences(resp.content)))
-                    return Result(data=data, provider=resp.provider, model=resp.model)
+                    return Result(data=data, provider=resp.provider, model=resp.model, fallback=provider is not chain[0])
                 except (json.JSONDecodeError, ValidationError) as exc:
                     errors.append(f"{provider.name}: невалидный ответ ({exc.__class__.__name__})")
                     log.warning("invalid JSON from %s (attempt %s)", provider.name, attempt + 1)

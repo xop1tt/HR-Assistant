@@ -96,7 +96,8 @@ def analyze_candidate(db: Session, candidate: Candidate, router: AIRouter | None
     value, rec = score(requirements, {c.requirement_id: c.status for c in data.requirements})
     analysis = Analysis(
         organization_id=candidate.organization_id, candidate_id=candidate.id,
-        result=data.model_dump(), score=value, recommendation=rec,
+        # meta — служебные сведения о запуске: ответил ли резервный провайдер.
+        result={**data.model_dump(), "meta": {"fallback": res.fallback}}, score=value, recommendation=rec,
         provider=res.provider, model=res.model, prompt_version=prompts.PROMPT_VERSION,
         requirements_hash=requirements_hash(vacancy.requirements),
     )

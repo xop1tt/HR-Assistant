@@ -60,3 +60,22 @@ export interface Metrics {
   decisions: Partial<Record<Decision, number>>
   agreement_rate: number | null; median_hours_to_decision: number | null
 }
+
+// Этап 6: «Сегодня», очередь обработки, версии анализа и история кандидата.
+export interface TodayVacancy {
+  id: string; title: string; total: number; new_24h: number; awaiting_decision: number
+  in_progress: number; errors: number; stale: number
+}
+export interface Today { vacancies: TodayVacancy[]; decided_by_me_24h: number }
+export interface QueueItem {
+  candidate_id: string; display_name: string; file_name: string
+  stage: 'queued' | 'running' | 'retry' | 'failed'; position: number | null
+  attempts: number; max_attempts: number; created_at: string; message: string
+}
+export interface AnalysisVersion {
+  id: string; created_at: string; score: number; recommendation: Recommendation
+  provider: string; model: string; prompt_version: string; fallback: boolean; current_requirements: boolean
+  score_delta: number | null
+  changes: { requirement_id: string; text: string; before: Status | null; after: Status | null }[]
+}
+export interface HistoryEvent { at: string; action: string; user: string; details: Record<string, unknown> }

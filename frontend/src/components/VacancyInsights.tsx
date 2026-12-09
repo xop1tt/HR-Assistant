@@ -1,0 +1,88 @@
+import { useEffect, useState } from 'react'
+import { api } from '../api'
+import type { Candidate, Matrix, QueueItem, Vacancy } from '../types'
+import { plural, STATUS_LABEL } from '../ui'
+
+const SEG = ['yes', 'claimed', 'unknown', 'no'] as const
+
+// Покрытие требований по пулу: у какой доли кандидатов требование подтверждено, заявлено, нет данных или нет.
+export function Coverage({ vacancy, candidates }: { vacancy: Vacancy; candidates: Candidate[] }) {
+  const [m, setM] = useState<Matrix | null>(null)
+  const doneKey = candidates.filter((c) => c.status === 'done').map((c) => c.id + (c.score ?? '')).join(',')
+  useEffect(() => { if (doneKey) api.matrix(vacancy.id).then(setM).catch(() => setM(null)) }, [vacancy.id, doneKey, vacancy.requirements])
+  if (!doneKey || !m) return null
+  const rows = m.rows.filter((r) => r.candidate.status === 'done')
+  if (!rows.length) return null
+  const stats = m.requirements.map((r, i) => {
+    const n = Object.fromEntries(SEG.map((s) => [s, rows.filter((x) => x.cells[i]?.status === s).length])) as Record<typeof SEG[number], number>
+    return { r, n }
+  })
+  const rare = stats.filter((x) => x.r.kind === 'must').sort((a, b) => a.n.yes - b.n.yes)[0]
+
+  return (
+    <section className="card stack-s" aria-labelledby="cov-h">
+      <div className="row between">
+        <h3 id="cov-h">Покрытие требований</h3>
+        <span className="muted small">по {rows.length} проанализированным</span>
+      </div>
+      <ul className="coverage">
+        {stats.map(({ r, n }) => (
+          <li key={r.id}>
+            <div className="row between small" style={{ flexWrap: 'nowrap' }}>
+              <span className="cov-text">{r.text} <span className="muted">· {r.kind === 'must' ? 'обяз.' : 'жел.'}</span></span>
+              <span className="muted" style={{ whiteSpace: 'nowrap' }}>подтверждено у {n.yes} из {rows.length}</span>
+            </div>
+            <div className="cov-bar" role="img" aria-label={SEG.map((s) => `${STATUS_LABEL[s]}: ${n[s]}`).join(', ')}>
+              {SEG.map((s) => n[s] > 0 && <span key={s} className={`seg s-${s}`} style={{ flexGrow: n[s] }} title={`${STATUS_LABEL[s]}: ${n[s]}`} />)}
+            </div>
+          </li>
+        ))}
+      </ul>
+      {rare && rows.length >= 3 && rare.n.yes / rows.length < 0.34 && (
+        <p className="muted small" style={{ margin: 0 }}>
+          Реже всего подтверждается обязательное требование «{rare.r.text}»: у {rare.n.yes} из {rows.length}.
+          {rare.n.unknown > 0 && <> Ещё у {rare.n.unknown} {plural(rare.n.unknown, 'кандидата', 'кандидатов', 'кандидатов')} по нему
+          нет данных в резюме: это стоит уточнить, а не считать отсутствием навыка.</>}
+          {rare.n.claimed > 0 && <> У {rare.n.claimed} навык только заявлен.</>}
+        </p>
+      )}
+    </section>
+  )
+}
+
+const STAGES = ['Загружено', 'Текст и обезличивание', 'Анализ моделью', 'Отчёт'] as const
+const STAGE_AT: Record<QueueItem['stage'], number> = { queued: 2, retry: 2, running: 2, failed: 2 }
+
+// Очередь обработки: на каком этапе каждое резюме, позиция в очереди, повторы и ошибки.
+export function ProcessingQueue({ vacancyId, candidates, onOpen }: { vacancyId: string; candidates: Candidate[]; onOpen: (id: string) => void }) {
+  const [items, setItems] = useState<QueueItem[]>([])
+  const key = candidates.filter((c) => c.status !== 'done').map((c) => c.id + c.status).join(',')
+  useEffect(() => { if (key) api.queue(vacancyId).then(setItems).catch(() => setItems([])); else setItems([]) }, [vacancyId, key])
+  if (!items.length) return null
+  const label = (q: QueueItem) => q.stage === 'queued' ? (q.position ? `в очереди, ${q.position}-й` : 'в очереди')
+    : q.stage === 'running' ? 'анализ идёт' : q.stage === 'retry' ? 'ждёт повтора' : 'ошибка'
+
+  return (
+    <section className="card stack-s" aria-labelledby="q-h">
+      <h3 id="q-h">Обработка · {items.length}</h3>
+      <ul className="pq">
+        {items.map((q) => (
+          <li key={q.candidate_id} className={`pq-row pq-${q.stage}`}>
+            <div className="stack-s" style={{ gap: 2, minWidth: 0 }}>
+              <button className="btn-link b" style={{ padding: 0 }} onClick={() => onOpen(q.candidate_id)}>{q.display_name || q.file_name}</button>
+              <span className="muted small">{q.message}</span>
+            </div>
+            <ol className="pq-steps" aria-label={`Этап: ${label(q)}`}>
+              {STAGES.map((s, i) => {
+                const at = STAGE_AT[q.stage]
+                const st = i < at ? 'done' : i === at ? (q.stage === 'failed' ? 'fail' : 'now') : 'todo'
+                return <li key={s} className={`st-${st}`} title={s}><span className="dot" />{s}</li>
+              })}
+            </ol>
+            <span className={`pq-tag small ${q.stage === 'failed' ? 'tag-bad-fg' : q.stage === 'retry' ? 'tag-mid-fg' : 'muted'}`}>{label(q)}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
