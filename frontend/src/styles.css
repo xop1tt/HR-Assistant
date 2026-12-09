@@ -386,6 +386,9 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   border: 1px solid var(--line2); border-radius: 8px; background: var(--card); color: var(--ink); cursor: pointer; }
 .seg-pick button.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .ai-prov { display: grid; grid-template-columns: 1fr 1.4fr 1fr auto auto; gap: 8px; align-items: center; }
+.ai-prov-more { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; }
+.ai-prov-more label { display: flex; flex-direction: column; gap: 4px; color: var(--muted, inherit); }
+.ai-prov-more label.check { flex-direction: row; align-items: center; gap: 8px; }
 .ai-roles input, .ai-roles select { width: 100%; }
 .ai-limits { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .ai-limits .field span { font-weight: 400; }

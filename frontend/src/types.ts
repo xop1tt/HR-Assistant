@@ -85,13 +85,20 @@ export interface HistoryEvent { at: string; action: string; user: string; detail
 // Этап 7: настройки ИИ организации, бюджет и расход.
 export type AIRole = 'fast' | 'strong' | 'fallback'
 export type AIPreset = 'economy' | 'balanced' | 'quality'
-export interface AIProvider { id: string; name: string; base_url: string; key_hint: string; has_key: boolean }
+export type AIRegion = 'ru' | 'foreign'
+export type AIPolicy = 'ru_only' | 'any'
+export interface AIProvider {
+  id: string; name: string; base_url: string; key_hint: string; has_key: boolean
+  region: AIRegion; max_concurrency: number; json_mode: boolean
+  status: 'ok' | 'down' | 'unknown'; status_error: string; checked_at: string | null
+}
+export interface AIProviderIn { name: string; base_url: string; api_key: string; region: AIRegion | ''; max_concurrency: number; json_mode: boolean }
 export interface AIRoleSetting { provider_id: string; model: string }
 export interface AIPrice { in: number; out: number }
 export interface AISettings {
   providers: AIProvider[]; preset: AIPreset
   roles: Partial<Record<AIRole, AIRoleSetting>>; prices: Record<string, AIPrice>
-  monthly_budget: number; user_daily_limit: number; warn_percent: number
+  monthly_budget: number; user_daily_limit: number; warn_percent: number; pd_policy: AIPolicy
   secret_ready: boolean; source: 'organization' | 'server'
   server_roles: Partial<Record<AIRole, { provider: string; model: string }>>
 }

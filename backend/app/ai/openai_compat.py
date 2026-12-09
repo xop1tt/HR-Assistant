@@ -3,32 +3,74 @@ Yandex AI Studio, vLLM и т. п.). Ключ берётся из перемен�
 имя которой задано в конфиге сервера, или из настроек организации
 (там он хранится зашифрованным): сами ключи в репозитории не хранятся."""
 import os
+import threading
+from urllib.parse import urlparse
 
 import httpx
 
 from .base import LLMRequest, LLMResponse, ProviderError
 
+# Yandex AI Studio по умолчанию логирует запросы и может использовать их для улучшения сервиса;
+# заголовок отключает это (документация Yandex AI Studio).
+YANDEX_HOSTS = ("yandex.net", "yandexcloud.net", "yandex.cloud", "yandex.ru")
+NO_LOGGING = {"x-data-logging-enabled": "false"}
+
+# Одновременные запросы к одному API в этом процессе: лимит провайдера, иначе 429.
+_slots: dict[tuple[str, int], threading.BoundedSemaphore] = {}
+_slots_lock = threading.Lock()
+
+
+def _slot(base_url: str, limit: int) -> threading.BoundedSemaphore:
+    key = (base_url, max(1, limit))
+    with _slots_lock:
+        if key not in _slots:
+            _slots[key] = threading.BoundedSemaphore(key[1])
+        return _slots[key]
+
+
+def is_yandex(base_url: str) -> bool:
+    host = (urlparse(base_url).hostname or "").lower()
+    return any(host == h or host.endswith("." + h) for h in YANDEX_HOSTS)
+
 
 class OpenAICompatibleProvider:
     def __init__(self, name: str, base_url: str, model: str, api_key_env: str | None = None,
                  timeout: float = 120.0, json_mode: bool = True, extra_headers: dict | None = None,
-                 api_key: str | None = None):
+                 api_key: str | None = None, max_concurrency: int = 8):
         self.name = name
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.api_key_env = api_key_env
         self.timeout = timeout
         self.json_mode = json_mode
-        self.extra_headers = extra_headers or {}
+        self.extra_headers = {**(NO_LOGGING if is_yandex(base_url) else {}), **(extra_headers or {})}
         self.api_key = api_key
+        self.max_concurrency = max_concurrency
 
-    def complete_json(self, request: LLMRequest) -> LLMResponse:
+    def _headers(self) -> dict:
         key = self.api_key or (os.environ.get(self.api_key_env, "") if self.api_key_env else "")
         if self.api_key_env and not key:
-            raise ProviderError(f"{self.name}: не задана переменная окружения {self.api_key_env}")
+            raise ProviderError(f"{self.name}: не задана переменная окружения {self.api_key_env}", kind="key")
         headers = {"Content-Type": "application/json", **self.extra_headers}
         if key:
             headers["Authorization"] = f"Bearer {key}"
+        return headers
+
+    def ping(self, timeout: float = 10.0) -> None:
+        """Лёгкая проверка доступности без расхода токенов: список моделей (GET /models)."""
+        try:
+            resp = httpx.get(f"{self.base_url}/models", headers=self._headers(), timeout=timeout)
+        except httpx.HTTPError as exc:
+            raise ProviderError(f"{self.name}: {exc.__class__.__name__}", kind="timeout"
+                                if isinstance(exc, httpx.TimeoutException) else "network") from exc
+        if resp.status_code in (401, 403):
+            raise ProviderError(f"{self.name}: HTTP {resp.status_code}", kind="auth")
+        if resp.status_code >= 500 or resp.status_code == 429:
+            raise ProviderError(f"{self.name}: HTTP {resp.status_code}", kind=_kind(resp.status_code))
+        # 404 и прочее: у части совместимых API нет /models, но сервер отвечает — считаем доступным.
+
+    def complete_json(self, request: LLMRequest) -> LLMResponse:
+        headers = self._headers()
         body = {
             "model": self.model,
             "messages": [
@@ -41,7 +83,8 @@ class OpenAICompatibleProvider:
         if self.json_mode:
             body["response_format"] = {"type": "json_object"}
         try:
-            resp = httpx.post(f"{self.base_url}/chat/completions", json=body, headers=headers, timeout=self.timeout)
+            with _slot(self.base_url, self.max_concurrency):
+                resp = httpx.post(f"{self.base_url}/chat/completions", json=body, headers=headers, timeout=self.timeout)
             resp.raise_for_status()
             data = resp.json()
             content = data["choices"][0]["message"]["content"]
@@ -50,9 +93,18 @@ class OpenAICompatibleProvider:
         except httpx.HTTPStatusError as exc:
             # Тело ответа не пересказываем: в нём может быть что угодно с чужого адреса.
             code = exc.response.status_code
-            kind = {401: "auth", 403: "auth", 404: "not_found", 429: "rate_limit"}.get(code, "other")
-            raise ProviderError(f"{self.name}: HTTP {code}", kind=kind) from exc
+            raise ProviderError(f"{self.name}: HTTP {code}", kind=_kind(code)) from exc
+        except httpx.TimeoutException as exc:
+            raise ProviderError(f"{self.name}: нет ответа за {self.timeout:.0f} с", kind="timeout") from exc
+        except httpx.TransportError as exc:
+            raise ProviderError(f"{self.name}: {exc.__class__.__name__}", kind="network") from exc
         except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError) as exc:
             raise ProviderError(f"{self.name}: {exc.__class__.__name__}") from exc
         return LLMResponse(content=content, provider=self.name, model=self.model,
                            tokens_in=tokens_in, tokens_out=tokens_out)
+
+
+def _kind(code: int) -> str:
+    if code >= 500:
+        return "server"
+    return {401: "auth", 403: "auth", 404: "not_found", 429: "rate_limit"}.get(code, "other")

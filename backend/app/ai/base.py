@@ -5,7 +5,9 @@ from typing import Any, Protocol
 class ProviderError(Exception):
     """Сбой провайдера: сеть, лимиты, невалидный ответ. Роутер переключится на резерв.
 
-    kind — категория для показа пользователю: auth, not_found, rate_limit, key, other.
+    kind — категория для показа пользователю: auth, not_found, rate_limit, server, timeout,
+    network, key, policy, other. rate_limit, server, timeout и network — временные: роутер
+    повторяет запрос с паузой, прежде чем переключиться на резерв.
     """
 
     def __init__(self, message: str = "", kind: str = "other"):
@@ -40,3 +42,6 @@ class Provider(Protocol):
     model: str
 
     def complete_json(self, request: LLMRequest) -> LLMResponse: ...
+
+
+TRANSIENT = {"rate_limit", "server", "timeout", "network"}

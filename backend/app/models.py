@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -99,6 +99,9 @@ class Analysis(Base):
     prompt_version: Mapped[str] = mapped_column(String(32))
     # Отпечаток требований на момент анализа: если требования изменились, анализ устарел.
     requirements_hash: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    # Ключ кэша: хэш запроса к модели (промпт с требованиями и резюме) + провайдер + модель + версия промпта.
+    # Тот же запрос повторно не отправляется: результат берётся из прошлого анализа.
+    input_hash: Mapped[str] = mapped_column(String(64), default="", server_default="", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     candidate: Mapped[Candidate] = relationship(back_populates="analyses")
@@ -169,6 +172,16 @@ class AIProvider(Base):
     api_key_enc: Mapped[str] = mapped_column(Text, default="")
     # Последние 4 символа ключа: чтобы администратор узнал ключ, не видя его целиком.
     key_hint: Mapped[str] = mapped_column(String(8), default="")
+    # Где обрабатываются данные: ru — в России (Cloud.ru, Yandex, свой сервер), foreign — за рубежом.
+    region: Mapped[str] = mapped_column(String(16), default="ru", server_default="ru")
+    # Сколько запросов к провайдеру одновременно (лимит провайдера и защита от 429).
+    max_concurrency: Mapped[int] = mapped_column(Integer, default=4, server_default="4")
+    # Поддерживает ли API response_format=json_object (у части OpenAI-совместимых API его нет).
+    json_mode: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # Проверка доступности (воркер раз в 5 минут): unknown | ok | error.
+    status: Mapped[str] = mapped_column(String(16), default="unknown", server_default="unknown")
+    status_error: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -185,6 +198,9 @@ class AISettings(Base):
     monthly_budget: Mapped[int] = mapped_column(Integer, default=0)  # рубли в месяц, 0 — без ограничения
     user_daily_limit: Mapped[int] = mapped_column(Integer, default=0)  # анализов на пользователя в сутки, 0 — без ограничения
     warn_percent: Mapped[int] = mapped_column(Integer, default=80)
+    # Политика ПДн: ru_only — только провайдеры в России (по умолчанию), any — и зарубежные
+    # (в модель всё равно уходит только обезличенный текст).
+    pd_policy: Mapped[str] = mapped_column(String(16), default="ru_only", server_default="ru_only")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
 
 

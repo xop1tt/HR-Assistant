@@ -72,11 +72,58 @@ def _provider(p: AIProvider, model: str) -> OpenAICompatibleProvider:
         key = keystore.decrypt(p.api_key_enc) if p.api_key_enc else None
     except keystore.SecretError as exc:
         raise ProviderError(f"{p.name}: {exc}", kind="key") from exc
-    return OpenAICompatibleProvider(name=p.name, base_url=p.base_url, model=model, api_key=key)
+    return OpenAICompatibleProvider(name=p.name, base_url=p.base_url, model=model, api_key=key,
+                                    json_mode=bool(p.json_mode), max_concurrency=p.max_concurrency or 4)
 
 
-def org_roles(db: Session, org: str, st: AISettings | None = None) -> dict[str, tuple[AIProvider, str]]:
-    """Роли, которые организация настроила на свои провайдеры: {role: (provider, model)}."""
+# Пользователю показываем только готовые формулировки: текст исключения может содержать лишнее.
+FAILURE_TEXT = {
+    "auth": "Провайдер отклонил ключ (401/403). Проверьте ключ и права сервисного аккаунта.",
+    "not_found": "Адрес API или модель не найдены (404). Проверьте адрес и название модели.",
+    "rate_limit": "Провайдер ограничил частоту запросов (429). Попробуйте позже.",
+    "server": "У провайдера сбой (5xx). Обычно это проходит само; если нет — назначьте резервную модель.",
+    "timeout": "Провайдер не ответил вовремя. Проверьте сеть или попробуйте позже.",
+    "network": "Не удалось соединиться с провайдером. Проверьте адрес API и доступ сервера в интернет.",
+    "key": "Сохранённый ключ не расшифровывается: возможно, на сервере сменился HRA_SECRET_KEY. Введите ключ заново.",
+    "policy": "Провайдер зарубежный, а политика организации — «только РФ».",
+    "other": "Провайдер недоступен или ответил ошибкой. Проверьте адрес API и сеть сервера.",
+}
+
+
+def provider_error_text(exc: ProviderError) -> str:
+    return FAILURE_TEXT.get(exc.kind, FAILURE_TEXT["other"])
+
+
+# ---------- Регион провайдера и политика ПДн ----------
+
+POLICIES = ("ru_only", "any")
+REGIONS = ("ru", "foreign")
+RU_HOST_MARKS = ("yandex", "cloud.ru", "sber", "gigachat", "selectel", "mts", "vk.com", "vkcloud", ".ru")
+
+
+def guess_region(base_url: str) -> str:
+    """Регион по адресу: российские облака и свои серверы — «ru», остальное — «foreign».
+    Администратор может поправить вручную."""
+    host = (urlparse(base_url).hostname or "").lower()
+    if not host or host == "localhost" or host.endswith((".local", ".localhost", ".internal")):
+        return "ru"
+    try:
+        if not ipaddress.ip_address(host).is_global:
+            return "ru"
+    except ValueError:
+        pass
+    return "ru" if any(m in host for m in RU_HOST_MARKS) else "foreign"
+
+
+def policy_allows(st: AISettings | None, p: AIProvider) -> bool:
+    policy = (st.pd_policy if st is not None else None) or "ru_only"
+    return policy == "any" or (p.region or "ru") == "ru"
+
+
+def org_roles(db: Session, org: str, st: AISettings | None = None,
+              strict: bool = False) -> dict[str, tuple[AIProvider, str]]:
+    """Роли, которые организация настроила на свои провайдеры: {role: (provider, model)}.
+    strict — если все назначенные провайдеры запрещены политикой, ошибка вместо тихого перехода на конфиг сервера."""
     st = st or get_settings_row(db, org)
     if st is None or not st.roles:
         return {}
@@ -86,8 +133,16 @@ def org_roles(db: Session, org: str, st: AISettings | None = None) -> dict[str, 
         r = (st.roles or {}).get(role) or {}
         p = providers.get(r.get("provider_id", ""))
         if p is not None and r.get("model"):
+            if not policy_allows(st, p):
+                # Резюме — персональные данные: при политике «только РФ» зарубежный провайдер не получает ничего,
+                # даже если роль ему назначили до смены политики.
+                log.warning("role %s skipped: provider %s is foreign and policy is ru_only", role, p.name)
+                continue
             out[role] = (p, r["model"])
     if "fast" not in out and "strong" not in out:
+        if strict and ((st.roles or {}).get("fast") or (st.roles or {}).get("strong")):
+            raise ProviderError("Назначенные модели работают у зарубежных провайдеров, а политика организации — "
+                                "«только РФ». Назначьте российского провайдера в настройках ИИ", kind="policy")
         return {}
     # Одна настроенная основная роль обслуживает обе задачи.
     out.setdefault("fast", out.get("strong"))
@@ -101,17 +156,20 @@ def org_roles(db: Session, org: str, st: AISettings | None = None) -> dict[str, 
 
 def org_router(db: Session, org: str) -> AIRouter | None:
     """Маршрутизатор на провайдерах организации или None, если работает конфиг сервера."""
-    roles = org_roles(db, org)
+    roles = org_roles(db, org, strict=True)
     if not roles:
         return None
     built: dict[tuple[str, str], OpenAICompatibleProvider] = {}
     out = {}
+    unhealthy: set[int] = set()
     for role, (p, model) in roles.items():
         key = (p.id, model)
         if key not in built:
             built[key] = _provider(p, model)
+            if p.status == "down":
+                unhealthy.add(id(built[key]))
         out[role] = built[key]
-    return AIRouter(out)
+    return AIRouter(out, unhealthy=unhealthy)
 
 
 # ---------- Цены и учёт ----------

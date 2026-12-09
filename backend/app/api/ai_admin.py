@@ -27,6 +27,13 @@ class ProviderOut(BaseModel):
     base_url: str
     key_hint: str
     has_key: bool
+    region: str
+    max_concurrency: int
+    json_mode: bool
+    # ok / down / unknown — по последней фоновой проверке.
+    status: str
+    status_error: str
+    checked_at: datetime | None
 
 
 class ProviderIn(BaseModel):
@@ -34,6 +41,17 @@ class ProviderIn(BaseModel):
     base_url: str = Field(min_length=8, max_length=512)
     # Пустая строка при изменении — оставить прежний ключ.
     api_key: str = Field(default="", max_length=4096)
+    # Пусто — определить по адресу.
+    region: str = ""
+    max_concurrency: int = Field(default=4, ge=1, le=64)
+    json_mode: bool = True
+
+    @field_validator("region")
+    @classmethod
+    def _region(cls, v: str) -> str:
+        if v and v not in svc.REGIONS:
+            raise ValueError("Регион: ru или foreign")
+        return v
 
 
 class RoleIn(BaseModel):
@@ -56,6 +74,14 @@ class SettingsIn(BaseModel):
     monthly_budget: int = Field(default=0, ge=0, le=100_000_000)
     user_daily_limit: int = Field(default=0, ge=0, le=100_000)
     warn_percent: int = Field(default=80, ge=1, le=100)
+    pd_policy: str = "ru_only"
+
+    @field_validator("pd_policy")
+    @classmethod
+    def _policy(cls, v: str) -> str:
+        if v not in svc.POLICIES:
+            raise ValueError("Политика: ru_only или any")
+        return v
 
     @field_validator("preset")
     @classmethod
@@ -80,6 +106,7 @@ class SettingsOut(BaseModel):
     monthly_budget: int
     user_daily_limit: int
     warn_percent: int
+    pd_policy: str
     # Ключи можно сохранять: на сервере задан HRA_SECRET_KEY.
     secret_ready: bool
     # organization — работают свои провайдеры; server — конфиг сервера.
@@ -99,7 +126,9 @@ class BudgetOut(BaseModel):
 
 
 def _provider_out(p: AIProvider) -> ProviderOut:
-    return ProviderOut(id=p.id, name=p.name, base_url=p.base_url, key_hint=p.key_hint, has_key=bool(p.api_key_enc))
+    return ProviderOut(id=p.id, name=p.name, base_url=p.base_url, key_hint=p.key_hint, has_key=bool(p.api_key_enc),
+                       region=p.region or "ru", max_concurrency=p.max_concurrency or 4, json_mode=bool(p.json_mode),
+                       status=p.status or "unknown", status_error=p.status_error or "", checked_at=p.checked_at)
 
 
 def _settings_out(c: Ctx) -> SettingsOut:
@@ -110,7 +139,8 @@ def _settings_out(c: Ctx) -> SettingsOut:
         providers=[_provider_out(p) for p in providers],
         preset=st.preset if st else "balanced", roles=st.roles if st else {}, prices=st.prices if st else {},
         monthly_budget=st.monthly_budget if st else 0, user_daily_limit=st.user_daily_limit if st else 0,
-        warn_percent=st.warn_percent if st else 80, secret_ready=keystore.available(),
+        warn_percent=st.warn_percent if st else 80, pd_policy=(st.pd_policy if st else None) or "ru_only",
+        secret_ready=keystore.available(),
         source="organization" if svc.org_roles(c.db, c.org, st) else "server",
         server_roles=analysis_service.get_router().describe(),
     )
@@ -149,27 +179,33 @@ def get_ai_settings(c: Ctx = Depends(admin_ctx)):
 @router.put("/settings", response_model=SettingsOut)
 def put_ai_settings(body: SettingsIn, c: Ctx = Depends(admin_ctx)):
     st = svc.get_settings_row(c.db, c.org, create=True)
-    own = {p.id for p in c.db.scalars(select(AIProvider).where(AIProvider.organization_id == c.org))}
+    own = {p.id: p for p in c.db.scalars(select(AIProvider).where(AIProvider.organization_id == c.org))}
     roles = {}
     for role, r in body.roles.items():
         if r is None:
             continue
         if r.provider_id not in own:
             raise HTTPException(422, "Провайдер для роли не найден")
+        if body.pd_policy == "ru_only" and own[r.provider_id].region == "foreign":
+            raise HTTPException(422, f"«{own[r.provider_id].name}» — зарубежный провайдер. При политике «только РФ» "
+                                     "резюме туда не отправляются: выберите российского провайдера или смените политику")
         roles[role] = {"provider_id": r.provider_id, "model": r.model.strip()}
-    st.preset, st.roles = body.preset, roles
+    st.preset, st.roles, st.pd_policy = body.preset, roles, body.pd_policy
     st.prices = {m.strip(): {"in": p.in_, "out": p.out} for m, p in body.prices.items() if m.strip()}
     st.monthly_budget, st.user_daily_limit, st.warn_percent = body.monthly_budget, body.user_daily_limit, body.warn_percent
     audit(c.db, c.org, c.user.id, "ai.settings", "organization", c.org, preset=body.preset,
           monthly_budget=body.monthly_budget, user_daily_limit=body.user_daily_limit,
-          roles={k: v["model"] for k, v in roles.items()})
+          roles={k: v["model"] for k, v in roles.items()}, pd_policy=body.pd_policy)
     c.db.commit()
     return _settings_out(c)
 
 
 @router.post("/providers", response_model=ProviderOut, status_code=201)
 def add_provider(body: ProviderIn, c: Ctx = Depends(admin_ctx)):
-    p = AIProvider(organization_id=c.org, name=body.name.strip(), base_url=_url(body.base_url), api_key_enc="", key_hint="")
+    url = _url(body.base_url)
+    p = AIProvider(organization_id=c.org, name=body.name.strip(), base_url=url, api_key_enc="", key_hint="",
+                   region=body.region or svc.guess_region(url), max_concurrency=body.max_concurrency,
+                   json_mode=body.json_mode, status="unknown")
     _set_key(p, body.api_key)
     c.db.add(p)
     c.db.flush()
@@ -181,11 +217,21 @@ def add_provider(body: ProviderIn, c: Ctx = Depends(admin_ctx)):
 @router.put("/providers/{provider_id}", response_model=ProviderOut)
 def update_provider(provider_id: str, body: ProviderIn, c: Ctx = Depends(admin_ctx)):
     p = _get_provider(c, provider_id)
-    p.name, p.base_url = body.name.strip(), _url(body.base_url)
+    url = _url(body.base_url)
+    region = body.region or svc.guess_region(url)
+    st = svc.get_settings_row(c.db, c.org)
+    if region == "foreign" and st is not None and (st.pd_policy or "ru_only") == "ru_only" \
+            and any((r or {}).get("provider_id") == p.id for r in (st.roles or {}).values()):
+        raise HTTPException(409, "Провайдер назначен на роль, а политика организации — «только РФ»: "
+                                 "сначала смените политику или назначьте роль другому провайдеру")
+    if url != p.base_url or body.api_key.strip():
+        p.status, p.status_error, p.checked_at = "unknown", "", None
+    p.name, p.base_url, p.region = body.name.strip(), url, region
+    p.max_concurrency, p.json_mode = body.max_concurrency, body.json_mode
     _set_key(p, body.api_key)
     # Сам ключ в журнал не попадает, только факт замены.
     audit(c.db, c.org, c.user.id, "ai.provider_update", "ai_provider", p.id, name=p.name, base_url=p.base_url,
-          key_changed=bool(body.api_key.strip()))
+          key_changed=bool(body.api_key.strip()), region=p.region)
     c.db.commit()
     return _provider_out(p)
 
@@ -202,14 +248,7 @@ def delete_provider(provider_id: str, c: Ctx = Depends(admin_ctx)):
     return Response(status_code=204)
 
 
-# Пользователю показываем только готовые формулировки: текст исключения может содержать лишнее.
-TEST_FAILURES = {
-    "auth": "Провайдер отклонил ключ (401/403). Проверьте ключ и права сервисного аккаунта.",
-    "not_found": "Адрес API или модель не найдены (404). Проверьте адрес и название модели.",
-    "rate_limit": "Провайдер ограничил частоту запросов (429). Попробуйте позже.",
-    "key": "Сохранённый ключ не расшифровывается: возможно, на сервере сменился HRA_SECRET_KEY. Введите ключ заново.",
-    "other": "Провайдер недоступен или ответил ошибкой. Проверьте адрес API и сеть сервера.",
-}
+TEST_FAILURES = svc.FAILURE_TEXT
 
 
 class TestIn(BaseModel):
@@ -225,7 +264,11 @@ def test_provider(provider_id: str, body: TestIn, c: Ctx = Depends(admin_ctx)):
         resp = svc._provider(p, body.model.strip()).complete_json(req)
     except ProviderError as exc:
         log.info("AI provider test failed: %s", exc)
-        return {"ok": False, "message": TEST_FAILURES.get(exc.kind, TEST_FAILURES["other"])}
+        if exc.kind != "rate_limit":
+            p.status, p.status_error, p.checked_at = "down", svc.provider_error_text(exc), datetime.now(timezone.utc)
+            c.db.commit()
+        return {"ok": False, "message": svc.provider_error_text(exc)}
+    p.status, p.status_error, p.checked_at = "ok", "", datetime.now(timezone.utc)
     svc.record_usage(c.db, c.org, [resp], "test", c.user.id)
     c.db.commit()
     return {"ok": True, "message": f"Модель ответила, токенов: {resp.tokens_in + resp.tokens_out}"}
