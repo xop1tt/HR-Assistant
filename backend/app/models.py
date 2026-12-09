@@ -30,6 +30,8 @@ class Vacancy(Base):
     organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
     title: Mapped[str] = mapped_column(String(255))
     description: Mapped[str] = mapped_column(Text, default="")
+    # Короткая сводка ИИ по пулу кандидатов: {"summary", "leaders", "gaps", "advice", "basis", "count", ...}.
+    ai_summary: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     requirements: Mapped[list["Requirement"]] = relationship(
@@ -47,6 +49,8 @@ class Requirement(Base):
     vacancy_id: Mapped[str] = mapped_column(ForeignKey("vacancies.id", ondelete="CASCADE"), index=True)
     text: Mapped[str] = mapped_column(Text)
     kind: Mapped[str] = mapped_column(String(16), default="must")  # must | nice
+    # Важность внутри своего типа: 1 — обычная, 2 — повышенная, 3 — ключевая. Множитель к весу типа.
+    weight: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     position: Mapped[int] = mapped_column(Integer, default=0)
 
     vacancy: Mapped[Vacancy] = relationship(back_populates="requirements")

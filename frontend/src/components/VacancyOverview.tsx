@@ -1,6 +1,6 @@
 import type { Candidate, Vacancy, VacancySummary } from '../types'
 import { Icon } from './Icon'
-import { Coverage, ProcessingQueue } from './VacancyInsights'
+import { Coverage, PoolSummaryCard, ProcessingQueue } from './VacancyInsights'
 
 // Сводка вакансии в рабочей области: что уже есть, требования и действия.
 export function VacancyOverview({ vacancy, candidates, uploading, onUpload, onEdit, onDuplicate, onDelete, onReanalyze, onCompare, onTriage, onOpenCandidate }: {
@@ -56,6 +56,7 @@ export function VacancyOverview({ vacancy, candidates, uploading, onUpload, onEd
       )}
 
       <ProcessingQueue vacancyId={vacancy.id} candidates={candidates} onOpen={onOpenCandidate} />
+      <PoolSummaryCard vacancy={vacancy} candidates={candidates} onOpen={onOpenCandidate} />
       <Coverage vacancy={vacancy} candidates={candidates} />
 
       <section className="card stack-s">
@@ -65,9 +66,9 @@ export function VacancyOverview({ vacancy, candidates, uploading, onUpload, onEd
         </div>
         <div className="req-cols">
           <div className="stack-s"><span className="muted small">Обязательные · вес 2</span>
-            {must.length ? <ul>{must.map((r) => <li key={r.id}>{r.text}</li>)}</ul> : <span className="muted">Нет</span>}</div>
+            {must.length ? <ul>{must.map((r) => <li key={r.id}>{r.text}{(r.weight ?? 1) > 1 && <span className="muted small"> · {r.weight === 3 ? 'ключевое' : 'важное'} ×{r.weight}</span>}</li>)}</ul> : <span className="muted">Нет</span>}</div>
           <div className="stack-s"><span className="muted small">Желательные · вес 1</span>
-            {nice.length ? <ul>{nice.map((r) => <li key={r.id}>{r.text}</li>)}</ul> : <span className="muted">Нет</span>}</div>
+            {nice.length ? <ul>{nice.map((r) => <li key={r.id}>{r.text}{(r.weight ?? 1) > 1 && <span className="muted small"> · {r.weight === 3 ? 'ключевое' : 'важное'} ×{r.weight}</span>}</li>)}</ul> : <span className="muted">Нет</span>}</div>
         </div>
       </section>
 

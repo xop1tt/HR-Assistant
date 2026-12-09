@@ -11,6 +11,8 @@ Decision = Literal["invite", "reserve", "reject"]
 class RequirementIn(BaseModel):
     text: str = Field(min_length=1, max_length=500)
     kind: Literal["must", "nice"] = "must"
+    # Важность: 1 — обычная, 2 — повышенная, 3 — ключевая.
+    weight: int = Field(default=1, ge=1, le=3)
 
 
 class RequirementOut(RequirementIn):

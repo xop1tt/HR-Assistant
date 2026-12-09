@@ -85,3 +85,16 @@ def upgrade_result(result: dict) -> dict:
     for key in ("strengths", "weaknesses"):
         out.setdefault(key, [])
     return out
+
+
+class PoolLeader(BaseModel):
+    candidate: str = Field(max_length=16)
+    why: str = Field(default="", max_length=600)
+
+
+class VacancySummaryAI(BaseModel):
+    """Сводка ИИ по пулу кандидатов вакансии."""
+    summary: str = Field(default="", max_length=2000)
+    leaders: list[PoolLeader] = Field(default_factory=list, max_length=5)
+    gaps: list[str] = Field(default_factory=list, max_length=10)
+    advice: str = Field(default="", max_length=800)
