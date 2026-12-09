@@ -23,6 +23,9 @@ class LLMResponse:
     content: str  # JSON-строка
     provider: str
     model: str
+    # Токены из ответа API (поле usage). Мок считает их приблизительно.
+    tokens_in: int = 0
+    tokens_out: int = 0
 
 
 class Provider(Protocol):

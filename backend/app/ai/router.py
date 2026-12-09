@@ -7,13 +7,13 @@
 """
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TypeVar
 
 from pydantic import BaseModel, ValidationError
 
-from .base import LLMRequest, Provider, ProviderError
+from .base import LLMRequest, LLMResponse, Provider, ProviderError
 from .mock import MockProvider
 from .openai_compat import OpenAICompatibleProvider
 
@@ -42,6 +42,16 @@ class Result:
     model: str
     # Ответ дал резервный провайдер, потому что основной не справился.
     fallback: bool = False
+    # Все ответы моделей за запуск, включая отброшенные невалидные: за них тоже платят.
+    calls: list[LLMResponse] = field(default_factory=list)
+
+
+class RouterError(ProviderError):
+    """Ни один провайдер не дал валидный ответ. calls — что успели потратить."""
+
+    def __init__(self, message: str, calls: list[LLMResponse]):
+        super().__init__(message)
+        self.calls = calls
 
 
 class AIRouter:
@@ -69,12 +79,15 @@ class AIRouter:
         if fb is not None and fb is not chain[0]:
             chain.append(fb)
         errors = []
+        calls: list[LLMResponse] = []
         for provider in chain:
             for attempt in range(2):  # одна повторная попытка на невалидный JSON
                 try:
                     resp = provider.complete_json(request)
+                    calls.append(resp)
                     data = schema.model_validate(json.loads(_strip_fences(resp.content)))
-                    return Result(data=data, provider=resp.provider, model=resp.model, fallback=provider is not chain[0])
+                    return Result(data=data, provider=resp.provider, model=resp.model,
+                                  fallback=provider is not chain[0], calls=calls)
                 except (json.JSONDecodeError, ValidationError) as exc:
                     errors.append(f"{provider.name}: невалидный ответ ({exc.__class__.__name__})")
                     log.warning("invalid JSON from %s (attempt %s)", provider.name, attempt + 1)
@@ -82,7 +95,7 @@ class AIRouter:
                     errors.append(str(exc))
                     log.warning("provider error: %s", exc)
                     break
-        raise ProviderError("; ".join(errors))
+        raise RouterError("; ".join(errors), calls)
 
 
 def _strip_fences(content: str) -> str:

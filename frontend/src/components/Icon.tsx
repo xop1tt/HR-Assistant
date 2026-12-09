@@ -18,6 +18,8 @@ const PATHS = {
   // Стопка карточек: разбор кандидатов по одному.
   triage: 'M7 4h10v13H7zM4 8v12h12',
   keyboard: 'M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M8 14h8',
+  // Чип: настройки ИИ.
+  chip: 'M7 7h10v10H7zM10 10h4v4h-4zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4',
 } as const
 
 export type IconName = keyof typeof PATHS

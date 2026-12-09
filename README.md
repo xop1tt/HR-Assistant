@@ -123,7 +123,9 @@ HRA_DB_APP_ROLE=hra_app pytest
 | `HRA_ALLOW_SIGNUP` | `false` | разрешить регистрацию новых организаций (первая разрешена всегда) |
 | `HRA_COOKIE_SECURE` | `true` | cookie только по HTTPS |
 | `HRA_SESSION_TTL_HOURS` | 12 | срок сессии |
-| `HRA_AI_CONFIG_PATH` | нет (мок) | конфиг провайдеров ИИ |
+| `HRA_AI_CONFIG_PATH` | нет (мок) | конфиг провайдеров ИИ сервера (для организаций без своих настроек) |
+| `HRA_SECRET_KEY` | нет | шифрует ключи API из «Настроек ИИ»; без него свои ключи не сохраняются |
+| `HRA_AI_ALLOW_PRIVATE_HOSTS` | `false` | разрешить провайдеров ИИ по http и во внутренней сети (свой vLLM) |
 | `HRA_MAX_UPLOAD_MB` | 10 | лимит размера файла |
 
 ## Лицензия

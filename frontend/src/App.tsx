@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, setUnauthorizedHandler } from './api'
 import { AuthScreen, ChangePassword } from './components/Auth'
 import { Users } from './components/Users'
+import { AISettings, BudgetNotice } from './components/AISettings'
 import { Reports } from './components/Admin'
 import { RequirementsEditor } from './components/RequirementsEditor'
 import { CandidateList } from './components/CandidateList'
@@ -253,6 +254,7 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
               onTriage={() => go({ page: 'triage', vacancyId: vacancy.id })} onOpenCandidate={openCandidate} />
           ) : vacancyId ? <div className="empty">Загрузка…</div>
             : <div className="stack" style={{ gap: 28 }}>
+                <BudgetNotice admin={user.role === 'admin'} onOpen={() => go({ page: 'ai' })} />
                 {vacancies.length > 0 && <Today onOpen={openVacancy} onTriage={(id) => go({ page: 'triage', vacancyId: id })} />}
                 <VacancyCards vacancies={vacancies} onOpen={openVacancy} onNew={() => setWizard(true)} />
               </div>}
@@ -264,6 +266,7 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
 
       {route.page === 'users' && user.role === 'admin' && <Users me={user} onClose={closeModal} />}
       {route.page === 'reports' && <Reports me={user} onClose={closeModal} />}
+      {route.page === 'ai' && user.role === 'admin' && <AISettings onClose={closeModal} />}
       {editOpen && vacancy && <RequirementsEditor vacancy={vacancy} onClose={() => setEditOpen(false)}
         onSaved={async () => { setEditOpen(false); await refresh(); await loadVacancies() }} />}
       {wizard && <Wizard onCancel={() => setWizard(false)} onDone={async (id) => {

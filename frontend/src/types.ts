@@ -79,3 +79,26 @@ export interface AnalysisVersion {
   changes: { requirement_id: string; text: string; before: Status | null; after: Status | null }[]
 }
 export interface HistoryEvent { at: string; action: string; user: string; details: Record<string, unknown> }
+
+// Этап 7: настройки ИИ организации, бюджет и расход.
+export type AIRole = 'fast' | 'strong' | 'fallback'
+export type AIPreset = 'economy' | 'balanced' | 'quality'
+export interface AIProvider { id: string; name: string; base_url: string; key_hint: string; has_key: boolean }
+export interface AIRoleSetting { provider_id: string; model: string }
+export interface AIPrice { in: number; out: number }
+export interface AISettings {
+  providers: AIProvider[]; preset: AIPreset
+  roles: Partial<Record<AIRole, AIRoleSetting>>; prices: Record<string, AIPrice>
+  monthly_budget: number; user_daily_limit: number; warn_percent: number
+  secret_ready: boolean; source: 'organization' | 'server'
+  server_roles: Partial<Record<AIRole, { provider: string; model: string }>>
+}
+export interface AIBudget {
+  spent: number; budget: number; percent: number | null; warn: boolean; exceeded: boolean
+  warn_percent: number; user_daily_limit: number; used_24h: number
+}
+export interface AIUsageRow { key: string; calls: number; tokens_in: number; tokens_out: number; cost: number }
+export interface AIUsage {
+  month: string; total: Omit<AIUsageRow, 'key'>
+  by_model: AIUsageRow[]; by_task: AIUsageRow[]; by_user: AIUsageRow[]; by_day: AIUsageRow[]
+}

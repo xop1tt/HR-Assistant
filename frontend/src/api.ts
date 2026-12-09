@@ -1,4 +1,4 @@
-import type { AnalysisVersion, AuditEvent, Candidate, CandidateDetail, Decision, HistoryEvent, Matrix, Metrics, QueueItem, RejectReason, RequirementIn, Today, UploadResult, User, Vacancy, VacancySummary } from './types'
+import type { AIBudget, AIProvider, AISettings, AIUsage, AnalysisVersion, AuditEvent, Candidate, CandidateDetail, Decision, HistoryEvent, Matrix, Metrics, QueueItem, RejectReason, RequirementIn, Today, UploadResult, User, Vacancy, VacancySummary } from './types'
 
 export class ApiError extends Error {
   constructor(message: string, public status: number) { super(message) }
@@ -70,4 +70,13 @@ export const api = {
   audit: () => req<AuditEvent[]>('/audit?limit=200'),
   aiUsage: () => req<{ month: string; provider: string; model: string; analyses: number }[]>('/reports/ai-usage'),
   metrics: () => req<Metrics>('/reports/metrics'),
+  aiSettings: () => req<AISettings>('/ai/settings'),
+  saveAiSettings: (body: Pick<AISettings, 'preset' | 'roles' | 'prices' | 'monthly_budget' | 'user_daily_limit' | 'warn_percent'>) =>
+    req<AISettings>('/ai/settings', json('PUT', body)),
+  addAiProvider: (body: { name: string; base_url: string; api_key: string }) => req<AIProvider>('/ai/providers', json('POST', body)),
+  updateAiProvider: (id: string, body: { name: string; base_url: string; api_key: string }) => req<AIProvider>(`/ai/providers/${id}`, json('PUT', body)),
+  deleteAiProvider: (id: string) => req<void>(`/ai/providers/${id}`, { method: 'DELETE' }),
+  testAiProvider: (id: string, model: string) => req<{ ok: boolean; message: string }>(`/ai/providers/${id}/test`, json('POST', { model })),
+  aiBudget: () => req<AIBudget>('/ai/budget'),
+  aiUsageMonth: (month?: string) => req<AIUsage>(`/ai/usage${month ? `?month=${month}` : ''}`),
 }
