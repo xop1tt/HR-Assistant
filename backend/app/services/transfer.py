@@ -16,6 +16,7 @@ from urllib.parse import urlparse
 
 import httpx
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..models import Analysis, Candidate, Requirement, Vacancy
@@ -192,6 +193,8 @@ def import_batch(db: Session, org: str, user_id: str, body: dict) -> dict:
     if v is not None and v.organization_id != org:
         raise TransferError("Эта вакансия уже перенесена в другую организацию")
     if v is None:
+        # Под RLS вакансия другой организации не видна: столкновение id ловим на вставке.
+        savepoint = db.begin_nested()
         v = Vacancy(id=vid, organization_id=org, title=str(vd.get("title", ""))[:255] or "Без названия",
                     description=str(vd.get("description", "")), ai_summary=vd.get("ai_summary"),
                     created_at=_dt(vd.get("created_at")))
@@ -200,7 +203,12 @@ def import_batch(db: Session, org: str, user_id: str, body: dict) -> dict:
             db.add(Requirement(id=_id(r.get("id")) or uuid.uuid4().hex, organization_id=org, vacancy_id=vid, text=str(r["text"]),
                                kind=r.get("kind") if r.get("kind") in ("must", "nice") else "must",
                                weight=min(3, max(1, int(r.get("weight") or 1))), position=int(r.get("position") or 0)))
-        db.flush()
+        try:
+            db.flush()
+        except IntegrityError:
+            savepoint.rollback()
+            raise TransferError("Эта вакансия уже перенесена в другую организацию") from None
+        savepoint.commit()
     storage = get_storage()
     added = skipped = 0
     queued = []
@@ -213,7 +221,6 @@ def import_batch(db: Session, org: str, user_id: str, body: dict) -> dict:
             continue
         data = base64.b64decode(cd.get("file") or "")
         key = f"{org}/{vid}/{cid}"
-        storage.put(key, data, cd.get("content_type") or "")
         fields = {f: cd.get(f) for f in CANDIDATE_FIELDS if f != "id"}
         for f in ("decided_at", "consent_at", "created_at"):
             fields[f] = _dt(fields[f])
@@ -221,12 +228,19 @@ def import_batch(db: Session, org: str, user_id: str, body: dict) -> dict:
         unfinished = fields.get("status") in ("uploaded", "processing")
         cand = Candidate(id=cid, organization_id=org, vacancy_id=vid, storage_key=key,
                          decided_by=user_id if fields.get("decision") else None, **fields)
+        savepoint = db.begin_nested()
         db.add(cand)
         for ad in cd.get("analyses", []):
             af = {f: ad.get(f) for f in ANALYSIS_FIELDS}
             af["created_at"] = _dt(af["created_at"])
             db.add(Analysis(organization_id=org, candidate_id=cid, **af))
-        db.flush()
+        try:
+            db.flush()
+        except IntegrityError:
+            savepoint.rollback()
+            raise TransferError("Этот кандидат уже перенесён в другую организацию") from None
+        savepoint.commit()
+        storage.put(key, data, cd.get("content_type") or "")
         if unfinished:
             cand.status = "uploaded"
             queued.append(jobs.enqueue(db, org, "analyze_candidate", {"candidate_id": cid, "user_id": user_id}))
