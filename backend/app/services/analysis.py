@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from ..ai import prompts
 from ..ai.base import LLMRequest
-from ..ai.router import AIRouter
+from ..ai.router import AIRouter, RouterError
 from ..ai.schemas import CandidateAnalysis, ExtractedRequirements, RequirementCheck
 from ..config import get_settings
 from ..models import Analysis, Candidate
@@ -21,7 +21,35 @@ STATUS_VALUE = {"yes": 1.0, "claimed": 0.75, "unknown": 0.5, "no": 0.0}
 
 @lru_cache
 def get_router() -> AIRouter:
+    """Маршрутизатор из конфига сервера: для организаций без своих настроек ИИ."""
     return AIRouter.from_config(get_settings().ai_config_path)
+
+
+def router_for(db: Session | None, org: str | None) -> AIRouter:
+    from . import ai_settings
+
+    if db is not None and org:
+        r = ai_settings.org_router(db, org)
+        if r is not None:
+            return r
+    return get_router()
+
+
+def _run(db: Session | None, org: str | None, router: AIRouter, role: str, request: LLMRequest, schema,
+         user_id: str | None = None, candidate_id: str | None = None):
+    """Вызов модели с учётом расхода: токены пишутся и при успехе, и при сбое."""
+    from . import ai_settings
+
+    try:
+        res = router.run(role, request, schema)
+    except RouterError as exc:
+        if db is not None and org and exc.calls:
+            ai_settings.record_usage(db, org, exc.calls, request.task, user_id, candidate_id)
+            db.commit()
+        raise
+    if db is not None and org:
+        ai_settings.record_usage(db, org, res.calls, request.task, user_id, candidate_id)
+    return res
 
 
 def requirements_hash(requirements) -> str:
@@ -33,13 +61,14 @@ def requirements_hash(requirements) -> str:
     return hashlib.sha256(json.dumps(data, ensure_ascii=False).encode()).hexdigest()
 
 
-def extract_requirements(description: str, router: AIRouter | None = None) -> ExtractedRequirements:
-    router = router or get_router()
+def extract_requirements(description: str, router: AIRouter | None = None, db: Session | None = None,
+                         org: str | None = None, user_id: str | None = None) -> ExtractedRequirements:
+    router = router or router_for(db, org)
     req = LLMRequest(
         task="extract_requirements", system=prompts.EXTRACT_SYSTEM,
         user=prompts.extract_user(description), payload={"description": description},
     )
-    return router.run("fast", req, ExtractedRequirements).data
+    return _run(db, org, router, "fast", req, ExtractedRequirements, user_id=user_id).data
 
 
 def score(requirements: list[dict], checks: dict[str, str]) -> tuple[int, str]:
@@ -81,8 +110,9 @@ def normalize_checks(result: CandidateAnalysis, requirements: list[dict]) -> Can
     return result
 
 
-def analyze_candidate(db: Session, candidate: Candidate, router: AIRouter | None = None) -> Analysis:
-    router = router or get_router()
+def analyze_candidate(db: Session, candidate: Candidate, router: AIRouter | None = None,
+                      user_id: str | None = None) -> Analysis:
+    router = router or router_for(db, candidate.organization_id)
     vacancy = candidate.vacancy
     requirements = [{"id": r.id, "text": r.text, "kind": r.kind} for r in vacancy.requirements]
     request = LLMRequest(
@@ -91,7 +121,8 @@ def analyze_candidate(db: Session, candidate: Candidate, router: AIRouter | None
         user=prompts.analyze_user(vacancy.title, requirements, candidate.anonymized_text),
         payload={"requirements": requirements, "resume_text": candidate.anonymized_text},
     )
-    res = router.run("strong", request, CandidateAnalysis)
+    res = _run(db, candidate.organization_id, router, "strong", request, CandidateAnalysis,
+               user_id=user_id, candidate_id=candidate.id)
     data = normalize_checks(res.data, requirements)
     value, rec = score(requirements, {c.requirement_id: c.status for c in data.requirements})
     analysis = Analysis(
@@ -108,15 +139,23 @@ def analyze_candidate(db: Session, candidate: Candidate, router: AIRouter | None
 def run_analysis_job(org_id: str, payload: dict) -> None:
     """Обработчик задачи analyze_candidate. Ошибка пробрасывается: очередь повторит задачу."""
     from ..db import close_session, open_session
+    from . import ai_settings
 
     db = open_session(org_id)
     try:
         cand = db.get(Candidate, payload["candidate_id"])
         if cand is None or cand.organization_id != org_id:
             return
+        try:
+            ai_settings.ensure_budget(db, org_id)
+        except ai_settings.LimitError as exc:
+            # Повтор не поможет до нового месяца или увеличения бюджета: сразу показываем причину.
+            cand.status, cand.error = "error", str(exc)
+            db.commit()
+            return
         cand.status, cand.error = "processing", ""
         db.commit()
-        analyze_candidate(db, cand)
+        analyze_candidate(db, cand, user_id=payload.get("user_id"))
         cand.status = "done"
         db.commit()
     finally:

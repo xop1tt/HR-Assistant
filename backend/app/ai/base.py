@@ -3,7 +3,14 @@ from typing import Any, Protocol
 
 
 class ProviderError(Exception):
-    """Сбой провайдера: сеть, лимиты, невалидный ответ. Роутер переключится на резерв."""
+    """Сбой провайдера: сеть, лимиты, невалидный ответ. Роутер переключится на резерв.
+
+    kind — категория для показа пользователю: auth, not_found, rate_limit, key, other.
+    """
+
+    def __init__(self, message: str = "", kind: str = "other"):
+        super().__init__(message)
+        self.kind = kind
 
 
 @dataclass
@@ -23,6 +30,9 @@ class LLMResponse:
     content: str  # JSON-строка
     provider: str
     model: str
+    # Токены из ответа API (поле usage). Мок считает их приблизительно.
+    tokens_in: int = 0
+    tokens_out: int = 0
 
 
 class Provider(Protocol):

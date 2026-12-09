@@ -32,6 +32,7 @@ export function Rail({ user, route, vacancyId, go, onNewVacancy, onChangePasswor
       {link('plus', 'Новая вакансия', false, onNewVacancy)}
       {link('chart', 'Отчёты', route.page === 'reports', () => go({ page: 'reports' }))}
       {user.role === 'admin' && link('org', 'Пользователи', route.page === 'users', () => go({ page: 'users' }))}
+      {user.role === 'admin' && link('chip', 'Настройки ИИ', route.page === 'ai', () => go({ page: 'ai' }))}
       <span className="rail-sp" />
       {link(collapsed ? 'expand' : 'collapse', 'Свернуть меню', false, toggle)}
       <div className="rail-user" onKeyDown={(e) => { if (e.key === 'Escape') setMenuOpen(false) }}>

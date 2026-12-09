@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -154,4 +154,49 @@ class AuditEvent(Base):
     object_type: Mapped[str] = mapped_column(String(32), default="")
     object_id: Mapped[str] = mapped_column(String(64), default="")
     details: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+
+
+class AIProvider(Base):
+    """Подключение организации к OpenAI-совместимому API. Ключ хранится только зашифрованным."""
+    __tablename__ = "ai_providers"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    name: Mapped[str] = mapped_column(String(64))
+    base_url: Mapped[str] = mapped_column(String(512))
+    api_key_enc: Mapped[str] = mapped_column(Text, default="")
+    # Последние 4 символа ключа: чтобы администратор узнал ключ, не видя его целиком.
+    key_hint: Mapped[str] = mapped_column(String(8), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class AISettings(Base):
+    """Настройки ИИ организации: модели по ролям, пресет, цены, бюджет и лимиты. Одна строка на организацию."""
+    __tablename__ = "ai_settings"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True, unique=True)
+    preset: Mapped[str] = mapped_column(String(16), default="balanced")  # economy | balanced | quality
+    # {"fast": {"provider_id": "...", "model": "..."}, "strong": {...}, "fallback": {...}}
+    roles: Mapped[dict] = mapped_column(JSON, default=dict)
+    # {"model": {"in": руб за 1 млн входных токенов, "out": руб за 1 млн выходных}}
+    prices: Mapped[dict] = mapped_column(JSON, default=dict)
+    monthly_budget: Mapped[int] = mapped_column(Integer, default=0)  # рубли в месяц, 0 — без ограничения
+    user_daily_limit: Mapped[int] = mapped_column(Integer, default=0)  # анализов на пользователя в сутки, 0 — без ограничения
+    warn_percent: Mapped[int] = mapped_column(Integer, default=80)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+class AIUsage(Base):
+    """Один вызов модели: токены и стоимость по ценам организации на момент вызова."""
+    __tablename__ = "ai_usage"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    user_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    candidate_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    task: Mapped[str] = mapped_column(String(32))
+    provider: Mapped[str] = mapped_column(String(64))
+    model: Mapped[str] = mapped_column(String(128))
+    tokens_in: Mapped[int] = mapped_column(Integer, default=0)
+    tokens_out: Mapped[int] = mapped_column(Integer, default=0)
+    cost: Mapped[float] = mapped_column(Float, default=0.0)  # рубли
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)

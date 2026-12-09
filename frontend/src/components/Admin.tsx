@@ -12,6 +12,8 @@ const ACTIONS: Record<string, string> = {
   'vacancy.reanalyze': 'Повторный анализ', 'vacancy.export': 'Экспорт матрицы', 'candidate.upload': 'Загружены резюме',
   'candidate.download': 'Скачан файл резюме', 'candidate.decision': 'Решение по кандидату', 'candidate.consent': 'Согласие кандидата',
   'candidate.export': 'Выгрузка данных кандидата', 'candidate.delete': 'Удалён кандидат', 'candidate.reanalyze': 'Повторный анализ',
+  'ai.settings': 'Изменены настройки ИИ', 'ai.provider_add': 'Добавлен провайдер ИИ', 'ai.provider_update': 'Изменён провайдер ИИ',
+  'ai.provider_delete': 'Удалён провайдер ИИ',
 }
 
 export function Reports({ me, onClose }: { me: User; onClose: () => void }) {

@@ -9,6 +9,8 @@ regexes = [
   '''hra-(app-)?dev-only''',
   '''(owner|app)-dev''',
   '''@example\.com''',
+  # Заведомо фиктивный ключ провайдера ИИ в backend/tests/test_ai_settings.py.
+  '''sk-test-0123456789abcd''',
 ]
 paths = [
   '''frontend/package-lock\.json''',

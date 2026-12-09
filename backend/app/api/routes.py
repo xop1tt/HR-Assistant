@@ -12,6 +12,7 @@ from ..ai.base import ProviderError
 from ..audit import audit
 from ..config import get_settings
 from ..models import Candidate, Requirement, Vacancy
+from ..services import ai_settings
 from ..services import analysis as analysis_service
 from ..services.anonymize import anonymize
 from ..services.extraction import ExtractionError, extract_text
@@ -68,7 +69,23 @@ def _set_requirements(v: Vacancy, items: list[s.RequirementIn]) -> None:
 
 @router.get("/ai/status")
 def ai_status(c: Ctx = Depends(ctx)):
-    return {"roles": analysis_service.get_router().describe()}
+    own = ai_settings.org_roles(c.db, c.org)
+    if own:
+        return {"source": "organization", "roles": {r: {"provider": p.name, "model": m} for r, (p, m) in own.items()}}
+    return {"source": "server", "roles": analysis_service.get_router().describe()}
+
+
+def _limit(c: Ctx, wanted: int) -> int:
+    """Сколько анализов можно запустить: 409, если исчерпан бюджет организации."""
+    try:
+        return ai_settings.allowed_analyses(c.db, c.org, c.user.id, wanted)
+    except ai_settings.LimitError as exc:
+        raise HTTPException(409, str(exc))
+
+
+def _limit_message(c: Ctx) -> str:
+    st = ai_settings.get_settings_row(c.db, c.org)
+    return ai_settings.LIMIT_MESSAGE.format(n=st.user_daily_limit if st else 0)
 
 
 @router.get("/vacancies", response_model=list[s.VacancySummary])
@@ -86,8 +103,10 @@ def list_vacancies(c: Ctx = Depends(ctx)):
 
 @router.post("/vacancies/extract-requirements", response_model=s.ExtractOut)
 def extract_requirements(body: s.ExtractIn, c: Ctx = Depends(ctx)):
+    _limit(c, 0)
     try:
-        data = analysis_service.extract_requirements(body.description)
+        data = analysis_service.extract_requirements(body.description, db=c.db, org=c.org, user_id=c.user.id)
+        c.db.commit()
     except ProviderError:
         raise HTTPException(502, "Модель недоступна, попробуйте позже или добавьте требования вручную")
     return s.ExtractOut(requirements=[s.RequirementIn(text=r.text, kind=r.kind) for r in data.requirements])
@@ -145,6 +164,7 @@ async def upload_candidates(vacancy_id: str, background: BackgroundTasks, files:
         raise HTTPException(400, "Сначала добавьте требования к вакансии")
     settings = get_settings()
     limit = settings.max_upload_mb * 1024 * 1024
+    allowed = _limit(c, MAX_FILES)
     storage = get_storage()
     created, errors, queued = [], [], []
     items: list[tuple[str, bytes, str]] = []
@@ -166,6 +186,9 @@ async def upload_candidates(vacancy_id: str, background: BackgroundTasks, files:
     if len(files) > MAX_FILES or len(items) > MAX_FILES:
         errors.append(s.UploadError(file_name="…", error=f"За раз можно загрузить не больше {MAX_FILES} резюме"))
     for name, data, content_type in items[:MAX_FILES]:
+        if len(created) >= allowed:
+            errors.append(s.UploadError(file_name=name, error=_limit_message(c)))
+            continue
         if len(data) > limit:
             errors.append(s.UploadError(file_name=name, error=f"Файл больше {settings.max_upload_mb} МБ"))
             continue
@@ -183,7 +206,7 @@ async def upload_candidates(vacancy_id: str, background: BackgroundTasks, files:
         c.db.add(cand)
         c.db.flush()
         created.append(cand)
-        queued.append(jobs.enqueue(c.db, c.org, "analyze_candidate", {"candidate_id": cand.id}))
+        queued.append(jobs.enqueue(c.db, c.org, "analyze_candidate", {"candidate_id": cand.id, "user_id": c.user.id}))
     audit(c.db, c.org, c.user.id, "candidate.upload", "vacancy", v.id, count=len(created))
     c.db.commit()
     jobs.dispatch(background, queued)
@@ -239,8 +262,10 @@ def candidate_file(candidate_id: str, c: Ctx = Depends(ctx)):
 @router.post("/candidates/{candidate_id}/reanalyze", response_model=s.CandidateOut)
 def reanalyze(candidate_id: str, background: BackgroundTasks, c: Ctx = Depends(ctx)):
     cand = _candidate(c.db, c.org, candidate_id)
+    if _limit(c, 1) < 1:
+        raise HTTPException(429, _limit_message(c))
     cand.status, cand.error = "uploaded", ""
-    job = jobs.enqueue(c.db, c.org, "analyze_candidate", {"candidate_id": cand.id})
+    job = jobs.enqueue(c.db, c.org, "analyze_candidate", {"candidate_id": cand.id, "user_id": c.user.id})
     audit(c.db, c.org, c.user.id, "candidate.reanalyze", "candidate", cand.id)
     c.db.commit()
     jobs.dispatch(background, [job])
@@ -312,13 +337,16 @@ def export_candidate(candidate_id: str, c: Ctx = Depends(ctx)):
 def reanalyze_vacancy(vacancy_id: str, background: BackgroundTasks, only_stale: bool = True, c: Ctx = Depends(ctx)):
     """Повторный анализ после правки требований: по умолчанию только устаревшие."""
     v = _vacancy(c.db, c.org, vacancy_id)
+    allowed = _limit(c, len(v.candidates))
     queued, touched = [], []
     for cand in v.candidates:
         out = _cand_out(cand)
         if cand.status in ("uploaded", "processing") or (only_stale and not out.stale and cand.status != "error"):
             continue
+        if len(touched) >= allowed:
+            break
         cand.status, cand.error = "uploaded", ""
-        queued.append(jobs.enqueue(c.db, c.org, "analyze_candidate", {"candidate_id": cand.id}))
+        queued.append(jobs.enqueue(c.db, c.org, "analyze_candidate", {"candidate_id": cand.id, "user_id": c.user.id}))
         touched.append(cand)
     audit(c.db, c.org, c.user.id, "vacancy.reanalyze", "vacancy", v.id, count=len(touched))
     c.db.commit()

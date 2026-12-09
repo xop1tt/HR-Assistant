@@ -197,4 +197,7 @@ class MockProvider:
             data = analyze(request.payload)
         else:
             raise ProviderError(f"mock: неизвестная задача {request.task}")
-        return LLMResponse(content=json.dumps(data, ensure_ascii=False), provider=self.name, model=self.model)
+        content = json.dumps(data, ensure_ascii=False)
+        # Примерно 4 символа на токен: этого хватает, чтобы учёт расхода работал и на моке.
+        return LLMResponse(content=content, provider=self.name, model=self.model,
+                           tokens_in=(len(request.system) + len(request.user)) // 4, tokens_out=len(content) // 4)
