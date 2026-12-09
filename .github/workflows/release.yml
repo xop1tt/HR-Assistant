@@ -94,7 +94,9 @@ jobs:
         include:
           - { os: ubuntu-22.04, name: linux_x86_64, args: "--bundles appimage,deb" }
           - { os: windows-latest, name: windows_x86_64, args: "--bundles nsis" }
-          - { os: macos-latest, name: macos_universal, args: "--bundles dmg --target universal-apple-darwin" }
+          # Intel-раннер: у GitHub не хватает Mac на arm64, и такие задачи по 15 минут ждут в
+          # очереди и снимаются. Универсальная сборка (Intel и Apple Silicon) от раннера не зависит.
+          - { os: macos-15-intel, name: macos_universal, args: "--bundles dmg --target universal-apple-darwin" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults: { run: { shell: bash, working-directory: desktop } }
