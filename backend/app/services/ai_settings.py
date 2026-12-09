@@ -71,7 +71,7 @@ def _provider(p: AIProvider, model: str) -> OpenAICompatibleProvider:
     try:
         key = keystore.decrypt(p.api_key_enc) if p.api_key_enc else None
     except keystore.SecretError as exc:
-        raise ProviderError(f"{p.name}: {exc}") from exc
+        raise ProviderError(f"{p.name}: {exc}", kind="key") from exc
     return OpenAICompatibleProvider(name=p.name, base_url=p.base_url, model=model, api_key=key)
 
 

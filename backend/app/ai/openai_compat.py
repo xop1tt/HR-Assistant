@@ -49,7 +49,9 @@ class OpenAICompatibleProvider:
             tokens_in, tokens_out = int(usage.get("prompt_tokens") or 0), int(usage.get("completion_tokens") or 0)
         except httpx.HTTPStatusError as exc:
             # Тело ответа не пересказываем: в нём может быть что угодно с чужого адреса.
-            raise ProviderError(f"{self.name}: HTTP {exc.response.status_code}") from exc
+            code = exc.response.status_code
+            kind = {401: "auth", 403: "auth", 404: "not_found", 429: "rate_limit"}.get(code, "other")
+            raise ProviderError(f"{self.name}: HTTP {code}", kind=kind) from exc
         except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError) as exc:
             raise ProviderError(f"{self.name}: {exc.__class__.__name__}") from exc
         return LLMResponse(content=content, provider=self.name, model=self.model,

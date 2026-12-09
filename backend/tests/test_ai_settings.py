@@ -167,3 +167,15 @@ def test_settings_admin_only(client, app):
         assert rec.get("/api/ai/budget").status_code == 200
     finally:
         rec.__exit__(None, None, None)
+
+
+def test_provider_test_reports_fixed_message(client, monkeypatch, secret):
+    p = client.post("/api/ai/providers", json={"name": "Cloud", "base_url": "https://api.example.com/v1", "api_key": KEY}).json()
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        req = httpx.Request("POST", url)
+        return httpx.Response(401, request=req, text="internal details")
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    r = client.post(f"/api/ai/providers/{p['id']}/test", json={"model": "m"}).json()
+    assert r["ok"] is False and "ключ" in r["message"] and "internal" not in r["message"]

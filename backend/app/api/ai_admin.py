@@ -1,4 +1,5 @@
 """Настройки ИИ организации (владелец): провайдеры и ключи, модели по ролям, цены, бюджет, лимиты, расход."""
+import logging
 from collections import defaultdict
 from datetime import datetime, timezone
 
@@ -16,6 +17,7 @@ from ..services import ai_settings as svc
 from ..services import analysis as analysis_service
 from .deps import Ctx, admin_ctx, ctx
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/ai")
 
 
@@ -200,6 +202,16 @@ def delete_provider(provider_id: str, c: Ctx = Depends(admin_ctx)):
     return Response(status_code=204)
 
 
+# Пользователю показываем только готовые формулировки: текст исключения может содержать лишнее.
+TEST_FAILURES = {
+    "auth": "Провайдер отклонил ключ (401/403). Проверьте ключ и права сервисного аккаунта.",
+    "not_found": "Адрес API или модель не найдены (404). Проверьте адрес и название модели.",
+    "rate_limit": "Провайдер ограничил частоту запросов (429). Попробуйте позже.",
+    "key": "Сохранённый ключ не расшифровывается: возможно, на сервере сменился HRA_SECRET_KEY. Введите ключ заново.",
+    "other": "Провайдер недоступен или ответил ошибкой. Проверьте адрес API и сеть сервера.",
+}
+
+
 class TestIn(BaseModel):
     model: str = Field(min_length=1, max_length=128)
 
@@ -212,7 +224,8 @@ def test_provider(provider_id: str, body: TestIn, c: Ctx = Depends(admin_ctx)):
     try:
         resp = svc._provider(p, body.model.strip()).complete_json(req)
     except ProviderError as exc:
-        return {"ok": False, "message": str(exc)}
+        log.info("AI provider test failed: %s", exc)
+        return {"ok": False, "message": TEST_FAILURES.get(exc.kind, TEST_FAILURES["other"])}
     svc.record_usage(c.db, c.org, [resp], "test", c.user.id)
     c.db.commit()
     return {"ok": True, "message": f"Модель ответила, токенов: {resp.tokens_in + resp.tokens_out}"}
