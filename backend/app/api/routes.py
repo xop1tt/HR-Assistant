@@ -273,16 +273,38 @@ def candidate_file(candidate_id: str, c: Ctx = Depends(ctx)):
 
 
 @router.post("/candidates/{candidate_id}/reanalyze", response_model=s.CandidateOut)
-def reanalyze(candidate_id: str, background: BackgroundTasks, c: Ctx = Depends(ctx)):
+def reanalyze(candidate_id: str, background: BackgroundTasks, full: bool = False, c: Ctx = Depends(ctx)):
+    """full=true — полный отчёт сильной моделью для кандидата, которого двухэтапный анализ оценил только быстрой."""
     cand = _candidate(c.db, c.org, candidate_id)
     if _limit(c, 1) < 1:
         raise HTTPException(429, _limit_message(c))
     cand.status, cand.error = "uploaded", ""
-    job = jobs.enqueue(c.db, c.org, "analyze_candidate", {"candidate_id": cand.id, "user_id": c.user.id, "fresh": True})
-    audit(c.db, c.org, c.user.id, "candidate.reanalyze", "candidate", cand.id)
+    job = jobs.enqueue(c.db, c.org, "analyze_candidate", {"candidate_id": cand.id, "user_id": c.user.id, "fresh": True, "full": full})
+    audit(c.db, c.org, c.user.id, "candidate.reanalyze", "candidate", cand.id, full=full)
     c.db.commit()
     jobs.dispatch(background, [job])
     return _cand_out(cand)
+
+
+@router.post("/candidates/{candidate_id}/second-opinion", response_model=s.CandidateDetail)
+def second_opinion(candidate_id: str, c: Ctx = Depends(ctx)):
+    """Отчёт другой модели по тому же резюме: где модели расходятся в статусах требований."""
+    cand = _candidate(c.db, c.org, candidate_id)
+    if _limit(c, 1) < 1:
+        raise HTTPException(429, _limit_message(c))
+    try:
+        analysis_service.second_opinion(c.db, cand, c.user.id)
+    except analysis_service.SecondOpinionError as exc:
+        raise HTTPException(409, str(exc))
+    except ProviderError as exc:
+        c.db.commit()  # расход токенов уже записан
+        if exc.kind == "policy":
+            raise HTTPException(409, str(exc))
+        raise HTTPException(502, "Вторая модель недоступна или ответила некорректно, попробуйте позже")
+    audit(c.db, c.org, c.user.id, "candidate.second_opinion", "candidate", cand.id)
+    c.db.commit()
+    c.db.refresh(cand)
+    return get_candidate(candidate_id, c)
 
 
 @router.put("/candidates/{candidate_id}/decision", response_model=s.CandidateOut)

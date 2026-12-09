@@ -23,8 +23,9 @@ from ..models import AIProvider, AISettings, AIUsage, Job
 log = logging.getLogger(__name__)
 
 # economy — обе задачи на быстрой модели; balanced — быстрая для требований, сильная для отчёта;
-# quality — обе задачи на сильной модели.
-PRESETS = ("economy", "balanced", "quality")
+# quality — обе задачи на сильной модели; screening — схема Б: быстрая модель оценивает всех,
+# сильная пишет отчёт только тем, кого быстрая не отсеяла («не подходит»).
+PRESETS = ("economy", "balanced", "quality", "screening")
 
 
 class LimitError(Exception):

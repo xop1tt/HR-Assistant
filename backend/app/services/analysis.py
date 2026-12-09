@@ -1,5 +1,7 @@
 """Анализ кандидата: обезличенный текст + требования → провайдер-слой → отчёт."""
 import logging
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from functools import lru_cache
 
 from sqlalchemy import select
@@ -126,44 +128,122 @@ def cached_analysis(db: Session, org: str, key: str) -> Analysis | None:
                      .order_by(Analysis.created_at.desc()).limit(1))
 
 
-def analyze_candidate(db: Session, candidate: Candidate, router: AIRouter | None = None,
-                      user_id: str | None = None, fresh: bool = False) -> Analysis:
-    """fresh=True — явный повторный анализ: модель вызывается заново, даже если такой вход уже был."""
-    router = router or router_for(db, candidate.organization_id)
+@dataclass
+class Report:
+    """Отчёт одной модели по кандидату, ещё не сохранённый."""
+    result: dict
+    score: int
+    recommendation: str
+    provider: str
+    model: str
+    prompt_version: str
+    input_hash: str
+    cached: bool = False
+
+
+def _request(candidate: Candidate) -> tuple[list[dict], LLMRequest]:
     vacancy = candidate.vacancy
     requirements = [{"id": r.id, "text": r.text, "kind": r.kind} for r in vacancy.requirements]
-    request = LLMRequest(
+    return requirements, LLMRequest(
         task="analyze_candidate",
         system=prompts.ANALYZE_SYSTEM,
         user=prompts.analyze_user(vacancy.title, requirements, candidate.anonymized_text),
         payload={"requirements": requirements, "resume_text": candidate.anonymized_text},
     )
-    key = input_hash(router, "strong", request)
+
+
+def model_report(db: Session, candidate: Candidate, router: AIRouter, role: str, user_id: str | None = None,
+                 fresh: bool = False) -> Report:
+    """Отчёт модели роли role. Тот же вход уже был — отчёт берётся из прошлого анализа без вызова модели
+    (кроме fresh=True — явного повторного анализа)."""
+    requirements, request = _request(candidate)
+    key = input_hash(router, role, request)
     prev = None if fresh else cached_analysis(db, candidate.organization_id, key)
     if prev is not None:
-        # Тот же текст, те же требования, та же модель: отчёт берётся из прошлого анализа без вызова модели.
-        analysis = Analysis(
-            organization_id=candidate.organization_id, candidate_id=candidate.id,
-            result={**prev.result, "meta": {**(prev.result or {}).get("meta", {}), "cached": True}},
-            score=prev.score, recommendation=prev.recommendation, provider=prev.provider, model=prev.model,
-            prompt_version=prev.prompt_version, requirements_hash=requirements_hash(vacancy.requirements),
-            input_hash=key,
-        )
-        db.add(analysis)
-        return analysis
-    res = _run(db, candidate.organization_id, router, "strong", request, CandidateAnalysis,
+        result = {k: v for k, v in (prev.result or {}).items() if k not in ("meta", "second_opinion")}
+        return Report(result=result, score=prev.score, recommendation=prev.recommendation, provider=prev.provider,
+                      model=prev.model, prompt_version=prev.prompt_version, input_hash=key, cached=True)
+    res = _run(db, candidate.organization_id, router, role, request, CandidateAnalysis,
                user_id=user_id, candidate_id=candidate.id)
     data = normalize_checks(res.data, requirements)
     value, rec = score(requirements, {c.requirement_id: c.status for c in data.requirements})
+    return Report(result={**data.model_dump(), "_fallback": res.fallback}, score=value, recommendation=rec,
+                  provider=res.provider, model=res.model, prompt_version=prompts.PROMPT_VERSION, input_hash=key)
+
+
+def screening_enabled(db: Session | None, org: str, router: AIRouter) -> bool:
+    """Двухэтапный анализ включён и у быстрой и сильной ролей разные модели (иначе второй этап — повтор)."""
+    from . import ai_settings
+
+    st = ai_settings.get_settings_row(db, org) if db is not None else None
+    if st is None or st.preset != "screening":
+        return False
+    fast, strong = router.roles.get("fast"), router.roles.get("strong")
+    return fast is not None and strong is not None and (fast.name, fast.model) != (strong.name, strong.model)
+
+
+def _store(db: Session, candidate: Candidate, rep: Report, meta: dict) -> Analysis:
+    result = dict(rep.result)
+    fallback = bool(result.pop("_fallback", False))
+    # meta — служебные сведения о запуске: резервная модель, кэш, этап двухэтапного анализа.
+    meta = {"fallback": fallback, **meta}
+    if rep.cached:
+        meta["cached"] = True
     analysis = Analysis(
-        organization_id=candidate.organization_id, candidate_id=candidate.id,
-        # meta — служебные сведения о запуске: ответил ли резервный провайдер.
-        result={**data.model_dump(), "meta": {"fallback": res.fallback}}, score=value, recommendation=rec,
-        provider=res.provider, model=res.model, prompt_version=prompts.PROMPT_VERSION,
-        requirements_hash=requirements_hash(vacancy.requirements), input_hash=key,
+        organization_id=candidate.organization_id, candidate_id=candidate.id, result={**result, "meta": meta},
+        score=rep.score, recommendation=rep.recommendation, provider=rep.provider, model=rep.model,
+        prompt_version=rep.prompt_version, requirements_hash=requirements_hash(candidate.vacancy.requirements),
+        input_hash=rep.input_hash,
     )
     db.add(analysis)
     return analysis
+
+
+def analyze_candidate(db: Session, candidate: Candidate, router: AIRouter | None = None,
+                      user_id: str | None = None, fresh: bool = False, full: bool = False) -> Analysis:
+    """fresh=True — модель вызывается заново, даже если такой вход уже был.
+    full=True — сразу полный отчёт сильной моделью, даже при двухэтапном анализе."""
+    org = candidate.organization_id
+    router = router or router_for(db, org)
+    if full or not screening_enabled(db, org, router):
+        return _store(db, candidate, model_report(db, candidate, router, "strong", user_id, fresh), {"stage": "full"})
+    # Схема Б: быстрая модель оценивает всех, сильная пишет отчёт только тем, кто прошёл отсев.
+    screen = model_report(db, candidate, router, "fast", user_id, fresh)
+    if screen.recommendation == "bad":
+        return _store(db, candidate, screen, {"stage": "screen"})
+    full_rep = model_report(db, candidate, router, "strong", user_id, fresh)
+    return _store(db, candidate, full_rep, {"stage": "full", "screen": {
+        "score": screen.score, "recommendation": screen.recommendation, "model": screen.model}})
+
+
+class SecondOpinionError(Exception):
+    """Второе мнение получить нельзя: текст показывается пользователю."""
+
+
+def second_opinion(db: Session, candidate: Candidate, user_id: str | None = None) -> dict:
+    """Отчёт другой модели по тому же резюме и сравнение статусов требований с основным анализом.
+    Сохраняется в result["second_opinion"] последнего анализа; основная оценка не меняется."""
+    a = candidate.latest_analysis
+    if a is None:
+        raise SecondOpinionError("Сначала нужен основной анализ")
+    router = router_for(db, candidate.organization_id)
+    role = next((r for r in ("fallback", "strong", "fast") if (p := router.roles.get(r)) is not None
+                 and (p.name, p.model) != (a.provider, a.model)), None)
+    if role is None:
+        raise SecondOpinionError("Для второго мнения нужна другая модель: назначьте резервную модель в настройках ИИ")
+    rep = model_report(db, candidate, router, role, user_id)
+    main = {c["requirement_id"]: c["status"] for c in (a.result or {}).get("requirements", [])}
+    other = {c["requirement_id"]: c for c in rep.result.get("requirements", [])}
+    diffs = [{"requirement_id": rid, "main": st, "other": other[rid]["status"], "comment": other[rid].get("comment", ""),
+              "evidence": other[rid].get("evidence", "")}
+             for rid, st in main.items() if rid in other and other[rid]["status"] != st]
+    opinion = {
+        "provider": rep.provider, "model": rep.model, "score": rep.score, "recommendation": rep.recommendation,
+        "summary": rep.result.get("summary", ""), "diffs": diffs, "agree": rep.recommendation == a.recommendation,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    a.result = {**a.result, "second_opinion": opinion}  # новый dict: JSON-колонка видит изменение
+    return opinion
 
 
 def run_analysis_job(org_id: str, payload: dict) -> None:
@@ -186,7 +266,8 @@ def run_analysis_job(org_id: str, payload: dict) -> None:
         cand.status, cand.error = "processing", ""
         db.commit()
         try:
-            analyze_candidate(db, cand, user_id=payload.get("user_id"), fresh=bool(payload.get("fresh")))
+            analyze_candidate(db, cand, user_id=payload.get("user_id"), fresh=bool(payload.get("fresh")),
+                              full=bool(payload.get("full")))
         except ProviderError as exc:
             if exc.kind != "policy":
                 raise

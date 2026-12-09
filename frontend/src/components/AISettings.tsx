@@ -12,6 +12,7 @@ const PRESETS: { id: AIPreset; label: string; hint: string }[] = [
   { id: 'economy', label: 'Экономия', hint: 'обе задачи на быстрой модели' },
   { id: 'balanced', label: 'Баланс', hint: 'требования на быстрой, отчёт на сильной' },
   { id: 'quality', label: 'Качество', hint: 'обе задачи на сильной модели' },
+  { id: 'screening', label: 'Отсев + отчёт', hint: 'быстрая оценивает всех, сильная пишет отчёт только подходящим' },
 ]
 const TASKS: Record<string, string> = {
   analyze_candidate: 'Отчёт по кандидату', extract_requirements: 'Требования из текста', test: 'Проверка связи',

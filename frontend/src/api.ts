@@ -50,7 +50,8 @@ export const api = {
     return req<UploadResult>(`/vacancies/${vacancyId}/candidates`, { method: 'POST', body: fd })
   },
   candidate: (id: string) => req<CandidateDetail>(`/candidates/${id}`),
-  reanalyze: (id: string) => req<Candidate>(`/candidates/${id}/reanalyze`, { method: 'POST' }),
+  reanalyze: (id: string, full = false) => req<Candidate>(`/candidates/${id}/reanalyze${full ? '?full=true' : ''}`, { method: 'POST' }),
+  secondOpinion: (id: string) => req<CandidateDetail>(`/candidates/${id}/second-opinion`, { method: 'POST' }),
   decide: (id: string, decision: Decision | null, why?: { reason: RejectReason; comment: string }) =>
     req<Candidate>(`/candidates/${id}/decision`, json('PUT', { decision, ...why })),
   matrix: (vacancyId: string) => req<Matrix>(`/vacancies/${vacancyId}/matrix`),
