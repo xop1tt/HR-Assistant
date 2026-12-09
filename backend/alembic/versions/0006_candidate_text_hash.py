@@ -26,11 +26,17 @@ def upgrade() -> None:
         batch_op.add_column(sa.Column("text_hash", sa.String(length=64), server_default="", nullable=False))
         batch_op.create_index(batch_op.f("ix_candidates_text_hash"), ["text_hash"], unique=False)
     conn = op.get_bind()
+    pg = conn.dialect.name == "postgresql"
+    if pg:
+        # FORCE RLS скрывает строки и от владельца таблицы, пока не задана организация: на время заполнения снимаем.
+        op.execute("ALTER TABLE candidates NO FORCE ROW LEVEL SECURITY")
     cand = sa.table("candidates", sa.column("id", sa.String), sa.column("raw_text", sa.Text),
                     sa.column("text_hash", sa.String))
     rows = conn.execute(sa.select(cand.c.id, cand.c.raw_text)).fetchall()
     for cid, text in rows:
         conn.execute(cand.update().where(cand.c.id == cid).values(text_hash=_fingerprint(text)))
+    if pg:
+        op.execute("ALTER TABLE candidates FORCE ROW LEVEL SECURITY")
 
 
 def downgrade() -> None:
