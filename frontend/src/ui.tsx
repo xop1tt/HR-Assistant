@@ -11,7 +11,7 @@ export const DECISION: Record<Decision, string> = {
 }
 
 export const STATUS_LABEL: Record<Status, string> = {
-  yes: 'Выполнено', no: 'Не выполнено', unknown: 'Не проверить по резюме', pending: 'Анализ не готов',
+  yes: 'Подтверждено', no: 'Не соответствует', unknown: 'Нет данных в резюме', pending: 'Анализ не готов',
 }
 
 export const KIND_LABEL = { must: 'Обязательное', nice: 'Желательное' } as const
@@ -21,13 +21,8 @@ export function StatusIcon({ status }: { status: Status }) {
   if (status === 'yes') return <svg {...common}><path d="M3.5 8.5l3 3 6-7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
   if (status === 'no') return <svg {...common}><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
   if (status === 'pending') return <svg {...common}><circle cx="8" cy="8" r="2" fill="currentColor" /></svg>
-  return (
-    <svg {...common}>
-      <circle cx="8" cy="8" r="6.25" stroke="currentColor" strokeWidth="1.5" />
-      <path d="M6.4 6.4a1.7 1.7 0 113 1.1c-.6.5-1.4.8-1.4 1.7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-      <circle cx="8" cy="11.5" r="0.9" fill="currentColor" />
-    </svg>
-  )
+  // «Нет данных» — нейтральная черта: отсутствие сведений не равно отсутствию навыка.
+  return <svg {...common}><path d="M4 8h8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
 }
 
 export function ScoreBar({ score }: { score: number }) {

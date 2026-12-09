@@ -33,6 +33,12 @@ def test_full_flow(client, fixture_text, fixture_bytes):
     assert detail["analysis"]["provider"] == "mock"
     assert len(detail["analysis"]["result"]["requirements"]) == 6
     assert detail["removed_personal_data"]["email"] == 1
+    # Цитаты-основания найдены в обезличенном тексте и указывают на него.
+    checks = {x["requirement_id"]: x for x in detail["analysis"]["result"]["requirements"]}
+    assert detail["evidence_spans"]
+    for rid, (start, end) in detail["evidence_spans"].items():
+        assert checks[rid]["status"] != "unknown"
+        assert 0 <= start < end <= len(detail["anonymized_text"])
 
     m = client.get(f"/api/vacancies/{v['id']}/matrix").json()
     assert len(m["requirements"]) == 6 and len(m["rows"]) == 2

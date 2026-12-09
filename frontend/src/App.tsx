@@ -61,8 +61,13 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
   const [error, setError] = useState('')
   const [uploading, setUploading] = useState(false)
   const [evOpen, setEvOpen] = useState(() => readFlag(EV_KEY, window.innerWidth >= 1280))
+  const [activeReq, setActiveReq] = useState<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
 
+  const activate = (id: string | null) => {
+    setActiveReq(id)
+    if (id && !evOpen) { setEvOpen(true); saveFlag(EV_KEY, true) }
+  }
   const toggleEv = () => setEvOpen((v) => { saveFlag(EV_KEY, !v); return !v })
 
   const loadVacancies = useCallback(async () => {
@@ -84,6 +89,7 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
     loadVacancy(vacancyId).catch((e) => setError(e.message))
   }, [vacancyId, loadVacancy])
   useEffect(() => {
+    setActiveReq(null)
     if (!candId) { setDetail(null); return }
     loadDetail(candId).catch((e) => setError(e.message))
   }, [candId, loadDetail])
@@ -214,6 +220,7 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
               <button className="btn-link small" onClick={toggleEv}><span className="row"><Icon name="panel" />Показать резюме</span></button>
             </div>}
             <Report key={detail.id} cand={detail} requirements={vacancy.requirements} onChanged={refresh}
+              active={activeReq} onActivate={activate}
               onDeleted={async () => { if (vacancyId) { go({ page: 'vacancies', vacancyId }, true); await loadVacancy(vacancyId) } }}
               onClose={() => vacancyId && go({ page: 'vacancies', vacancyId })} />
           </> : vacancy ? (
@@ -225,7 +232,8 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
         </div>
       </main>
 
-      {showEvidence && detail && <EvidencePane cand={detail} onClose={toggleEv} />}
+      {showEvidence && detail && vacancy && <EvidencePane cand={detail} order={vacancy.requirements.map((r) => r.id)}
+        active={activeReq} onActivate={setActiveReq} onClose={toggleEv} />}
 
       {route.page === 'users' && user.role === 'admin' && <Users me={user} onClose={closeModal} />}
       {route.page === 'reports' && <Reports me={user} onClose={closeModal} />}

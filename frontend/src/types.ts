@@ -30,6 +30,7 @@ export interface CandidateDetail extends Candidate {
     provider: string; model: string; prompt_version: string; created_at: string } | null
   anonymized_text: string
   removed_personal_data: Record<string, number>
+  evidence_spans: Record<string, [number, number]>
 }
 
 export interface Matrix {
