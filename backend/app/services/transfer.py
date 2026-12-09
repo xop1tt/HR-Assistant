@@ -8,7 +8,9 @@
 import base64
 import ipaddress
 import logging
+import re
 import threading
+import uuid
 from datetime import datetime
 from urllib.parse import urlparse
 
@@ -169,13 +171,22 @@ def _dt(v):
     return datetime.fromisoformat(v) if isinstance(v, str) and v else v
 
 
+_ID = re.compile(r"[0-9a-f]{32}")
+
+
+def _id(value) -> str | None:
+    """Идентификатор из чужих данных: только формат uuid4().hex. Из него строится путь к файлу."""
+    value = str(value or "")
+    return value if _ID.fullmatch(value) else None
+
+
 def import_batch(db: Session, org: str, user_id: str, body: dict) -> dict:
     """Принять порцию: вакансию (если её ещё нет) и кандидатов, которых ещё нет. Возвращает счётчики."""
     from .. import jobs
 
     vd = body.get("vacancy") or {}
-    vid = str(vd.get("id", ""))
-    if not vid or len(vid) > 32:
+    vid = _id(vd.get("id"))
+    if vid is None:
         raise TransferError("Нет идентификатора вакансии")
     v = db.get(Vacancy, vid)
     if v is not None and v.organization_id != org:
@@ -186,7 +197,7 @@ def import_batch(db: Session, org: str, user_id: str, body: dict) -> dict:
                     created_at=_dt(vd.get("created_at")))
         db.add(v)
         for r in vd.get("requirements", []):
-            db.add(Requirement(id=str(r["id"])[:32], organization_id=org, vacancy_id=vid, text=str(r["text"]),
+            db.add(Requirement(id=_id(r.get("id")) or uuid.uuid4().hex, organization_id=org, vacancy_id=vid, text=str(r["text"]),
                                kind=r.get("kind") if r.get("kind") in ("must", "nice") else "must",
                                weight=min(3, max(1, int(r.get("weight") or 1))), position=int(r.get("position") or 0)))
         db.flush()
@@ -194,8 +205,10 @@ def import_batch(db: Session, org: str, user_id: str, body: dict) -> dict:
     added = skipped = 0
     queued = []
     for cd in body.get("candidates", []):
-        cid = str(cd.get("id", ""))[:32]
-        if not cid or db.get(Candidate, cid) is not None:
+        cid = _id(cd.get("id"))
+        if cid is None:
+            raise TransferError("Неверный идентификатор кандидата")
+        if db.get(Candidate, cid) is not None:
             skipped += 1
             continue
         data = base64.b64decode(cd.get("file") or "")

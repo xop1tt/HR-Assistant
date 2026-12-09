@@ -93,3 +93,12 @@ def test_transfer_endpoints_by_mode(client):
     r = client.post("/api/transfer", json={"server_url": "https://x.ru", "email": "a@b.ru", "password": "p"})
     assert r.status_code == 403
     assert client.post("/api/admin/import", json={"vacancy": {}}).status_code == 422
+
+
+def test_import_rejects_ids_that_are_not_uuid(client):
+    # Из идентификаторов строится путь к файлу: «../» не должен уводить в чужую папку.
+    vid = "a" * 32
+    bad = {"vacancy": {"id": vid, "title": "P"},
+           "candidates": [{"id": "../../other/x", "file": "", "status": "done"}]}
+    assert client.post("/api/admin/import", json=bad).status_code == 422
+    assert client.post("/api/admin/import", json={"vacancy": {"id": "../x"}}).status_code == 422
