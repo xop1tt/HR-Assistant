@@ -173,6 +173,10 @@ pub struct AppState {
     config_path: PathBuf,
     checking: AtomicBool,
     install_item: Mutex<Option<MenuItem<Wry>>>,
+    /// Почему не удалось открыть сервер (пусто, если всё в порядке).
+    server_error: Mutex<String>,
+    /// Идёт проверка подключения к серверу.
+    connecting: AtomicBool,
 }
 
 #[derive(Clone, Serialize)]
@@ -188,6 +192,8 @@ struct StateOut {
     downloaded: u64,
     total: Option<u64>,
     ready_version: Option<String>,
+    server_error: String,
+    connecting: bool,
 }
 
 fn download_prefix() -> String {
@@ -278,13 +284,72 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn http_client(app: &AppHandle) -> Result<reqwest::Client, String> {
-    // Только HTTPS, в том числе при переадресации GitHub на хранилище файлов.
-    let https_only = !cfg!(debug_assertions);
+fn ensure_crypto() {
     // ring помечен устаревшим только из-за отсутствия постквантовых алгоритмов; aws-lc
     // требует cmake и усложняет сборку под три системы.
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default(); // уже установлен — не ошибка
+}
+
+/// Текст ошибки reqwest вместе с причинами (сертификат, отказ в соединении, DNS и т. п.).
+fn describe(e: &reqwest::Error) -> String {
+    let mut parts = vec![e.to_string()];
+    let mut src = std::error::Error::source(e);
+    while let Some(s) = src {
+        let t = s.to_string();
+        if !parts.iter().any(|p| p.contains(&t)) {
+            parts.push(t);
+        }
+        src = s.source();
+    }
+    parts.join(": ")
+}
+
+/// Отвечает ли сервер по адресу из настроек. Без этой проверки при недоступном сервере
+/// или неверном сертификате главное окно остаётся просто белым.
+async fn probe_server(app: &AppHandle, url: &str) -> Result<(), String> {
+    ensure_crypto();
+    let client = reqwest::Client::builder()
+        .user_agent(format!("HR-Assistant-Desktop/{}", app.package_info().version))
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(20))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let resp = client.get(url).send().await.map_err(|e| describe(&e))?;
+    let status = resp.status();
+    if status.is_server_error() || status == reqwest::StatusCode::NOT_FOUND {
+        return Err(format!("сервер ответил {status}"));
+    }
+    Ok(())
+}
+
+/// Открыть сервер в главном окне, если он отвечает; иначе — окно настроек с причиной.
+async fn connect(app: AppHandle, url: String) {
+    let st = app.state::<AppState>();
+    if st.connecting.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    st.server_error.lock().unwrap().clear();
+    emit_state(&app);
+    let result = match probe_server(&app, &url).await {
+        Ok(()) => open_main(&app, &url).map_err(|e| e.to_string()),
+        Err(e) => Err(e),
+    };
+    if let Err(e) = result {
+        *st.server_error.lock().unwrap() = format!("Не удалось открыть {url}: {e}");
+        if let Some(w) = app.get_webview_window(MAIN) {
+            let _ = w.hide();
+        }
+        let _ = open_settings(&app);
+    }
+    st.connecting.store(false, Ordering::SeqCst);
+    emit_state(&app);
+}
+
+fn http_client(app: &AppHandle) -> Result<reqwest::Client, String> {
+    // Только HTTPS, в том числе при переадресации GitHub на хранилище файлов.
+    let https_only = !cfg!(debug_assertions);
+    ensure_crypto();
     reqwest::Client::builder()
         .user_agent(format!("HR-Assistant-Desktop/{}", app.package_info().version))
         .https_only(https_only)
@@ -390,6 +455,8 @@ fn snapshot(app: &AppHandle, st: &AppState) -> StateOut {
         downloaded: u.downloaded,
         total: u.total,
         ready_version: u.pending.as_ref().map(|p| p.version.clone()),
+        server_error: st.server_error.lock().unwrap().clone(),
+        connecting: st.connecting.load(Ordering::SeqCst),
     }
 }
 
@@ -405,8 +472,8 @@ fn emit_state(app: &AppHandle) {
         });
     }
     #[cfg(debug_assertions)]
-    eprintln!("update-state: {:?} available={:?} ready={:?} error={:?}", out.phase,
-              out.available.as_ref().map(|a| &a.version), out.ready_version, out.error);
+    eprintln!("update-state: {:?} available={:?} ready={:?} error={:?} server_error={:?}", out.phase,
+              out.available.as_ref().map(|a| &a.version), out.ready_version, out.error, out.server_error);
     let _ = app.emit("update-state", out);
 }
 
@@ -609,8 +676,10 @@ fn save_settings(app: AppHandle, state: State<'_, AppState>, settings: Settings)
             u.phase = Phase::Idle;
         }
     }
-    if !new.server_url.is_empty() && new.server_url != old.server_url {
-        open_main(&app, &new.server_url).map_err(|e| e.to_string())?;
+    // Подключаемся заново при новом адресе или если прошлая попытка не удалась.
+    let retry = !state.server_error.lock().unwrap().is_empty();
+    if !new.server_url.is_empty() && (new.server_url != old.server_url || retry) {
+        tauri::async_runtime::spawn(connect(app.clone(), new.server_url.clone()));
     }
     if new.channel != old.channel || (new.auto_download && !old.auto_download) {
         tauri::async_runtime::spawn(check(app.clone(), false));
@@ -697,6 +766,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuItem<Wry>)> {
     let install = MenuItem::with_id(app, "install", "Нет готовых обновлений", false, None::<&str>)?;
     let check = MenuItem::with_id(app, "check", "Проверить обновления", true, None::<&str>)?;
     let reload = MenuItem::with_id(app, "reload", "Обновить страницу", true, Some("CmdOrCtrl+R"))?;
+    let browser = MenuItem::with_id(app, "browser", "Открыть сервер в браузере", true, None::<&str>)?;
     let app_menu = Submenu::with_items(
         app,
         "HR Assistant",
@@ -724,7 +794,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuItem<Wry>)> {
             &PredefinedMenuItem::select_all(app, Some("Выделить всё"))?,
         ],
     )?;
-    let view = Submenu::with_items(app, "Вид", true, &[&reload])?;
+    let view = Submenu::with_items(app, "Вид", true, &[&reload, &browser])?;
     Ok((Menu::with_items(app, &[&app_menu, &edit, &view])?, install))
 }
 
@@ -753,11 +823,13 @@ pub fn run() {
                 config_path,
                 checking: AtomicBool::new(false),
                 install_item: Mutex::new(Some(install_item)),
+                server_error: Mutex::new(String::new()),
+                connecting: AtomicBool::new(false),
             });
             if settings.server_url.is_empty() {
                 open_settings(&handle)?; // первый запуск: спросить адрес сервера
-            } else if open_main(&handle, &settings.server_url).is_err() {
-                open_settings(&handle)?;
+            } else {
+                tauri::async_runtime::spawn(connect(handle.clone(), settings.server_url.clone()));
             }
             // Фоновая проверка канала: через 20 с после запуска и дальше раз в 6 часов.
             tauri::async_runtime::spawn(async move {
@@ -780,6 +852,14 @@ pub fn run() {
             "install" => {
                 let st = app.state::<AppState>();
                 let _ = install(app, &st);
+            }
+            "browser" => {
+                let url = app.state::<AppState>().settings.lock().unwrap().server_url.clone();
+                if url.is_empty() {
+                    let _ = open_settings(app);
+                } else {
+                    let _ = app.opener().open_url(url, None::<&str>);
+                }
             }
             "reload" => {
                 if let Some(w) = app.get_webview_window(MAIN) {

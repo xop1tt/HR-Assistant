@@ -15,8 +15,10 @@
       <p class="muted small">Адрес, по которому открывается AI-ассистент рекрутера, например https://hr.example.ru</p>
       <form id="server-form" class="row">
         <input id="server-url" type="url" placeholder="https://" required autocomplete="url" aria-label="Адрес сервера" />
-        <button class="btn primary" type="submit">Подключиться</button>
+        <button id="connect" class="btn primary" type="submit">Подключиться</button>
       </form>
+      <p id="connecting" class="muted small" hidden>Подключаемся к серверу…</p>
+      <p id="server-error" class="error small" role="alert" hidden></p>
     </section>
 
     <section class="stack-s" aria-labelledby="upd-title">
