@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, setUnauthorizedHandler } from './api'
-import { AuthScreen, ChangePassword } from './components/Auth'
+import { AuthScreen, ChangePassword, InviteScreen } from './components/Auth'
 import { Users } from './components/Users'
 import { AISettings, BudgetNotice } from './components/AISettings'
 import { SettingsPage } from './components/Settings'
@@ -34,6 +34,8 @@ export default function App() {
   }, [])
 
   if (user === undefined) return <div className="empty">Загрузка…</div>
+  const inviteToken = /^#\/invite\/([\w-]+)/.exec(location.hash)?.[1]
+  if (user === null && inviteToken) return <InviteScreen token={inviteToken} onSignedIn={setUser} />
   if (user === null) return <AuthScreen onSignedIn={setUser} />
   if (user.must_change_password || changing) {
     return <ChangePassword forced={user.must_change_password}

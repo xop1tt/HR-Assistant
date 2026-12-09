@@ -10,8 +10,8 @@ from sqlalchemy.orm import Session
 from ..audit import audit
 from ..config import get_settings
 from ..db import set_org
-from ..models import AuthSession, Organization, User
-from ..security import hash_password, login_limiter, new_token, password_problem, verify_password
+from ..models import AuthSession, Invite, Organization, User
+from ..security import hash_password, login_limiter, new_token, password_problem, token_hash, verify_password
 from .deps import COOKIE, Ctx, admin_ctx, ctx, current_session, get_db
 
 router = APIRouter(prefix="/api")
@@ -247,3 +247,120 @@ def update_user(user_id: str, body: UserPatchIn, c: Ctx = Depends(admin_ctx)):
     audit(c.db, c.org, c.user.id, "user.update", "user", u.id, **changes)
     c.db.commit()
     return user_out(c.db, u)
+
+
+# ---------- Приглашения по ссылке ----------
+
+INVITE_DAYS = 7
+
+
+class InviteCreateIn(BaseModel):
+    role: str = Field(default="recruiter", pattern="^(admin|recruiter)$")
+    email: EmailStr | None = None
+    days: int = Field(default=INVITE_DAYS, ge=1, le=30)
+
+
+class InviteOut(BaseModel):
+    id: str
+    role: str
+    email: str
+    created_at: datetime
+    expires_at: datetime
+    # Только в ответе на создание: потом токен не восстановить, в базе лишь его хэш.
+    token: str | None = None
+
+
+class InviteInfo(BaseModel):
+    organization_name: str
+    role: str
+    email: str
+    expires_at: datetime
+
+
+class InviteAcceptIn(BaseModel):
+    name: str = Field(default="", max_length=255)
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=256)
+
+
+def _aware(d: datetime) -> datetime:
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+def _invite_out(i: Invite, token: str | None = None) -> InviteOut:
+    return InviteOut(id=i.id[:12], role=i.role, email=i.email, created_at=i.created_at, expires_at=i.expires_at, token=token)
+
+
+def _active_invite(db: Session, token: str) -> Invite:
+    i = db.get(Invite, token_hash(token)) if token else None
+    if i is None or i.revoked or i.used_at is not None or _aware(i.expires_at) < datetime.now(timezone.utc):
+        raise HTTPException(404, "Приглашение не найдено, уже использовано или истекло. Попросите владельца прислать новое.")
+    return i
+
+
+@router.post("/users/invites", response_model=InviteOut, status_code=201)
+def create_invite(body: InviteCreateIn, c: Ctx = Depends(admin_ctx)):
+    if get_settings().local_mode:
+        raise HTTPException(403, "Сотрудники появятся после подключения к серверу")
+    email = (body.email or "").lower()
+    if email and c.db.scalar(select(User).where(func.lower(User.email) == email)):
+        raise HTTPException(409, "Пользователь с таким email уже есть")
+    token, digest = new_token()
+    i = Invite(id=digest, organization_id=c.org, role=body.role, email=email, created_by=c.user.id,
+               expires_at=datetime.now(timezone.utc) + timedelta(days=body.days), used_by="")
+    c.db.add(i)
+    audit(c.db, c.org, c.user.id, "user.invite", "invite", digest[:12], role=body.role, email=email, days=body.days)
+    c.db.commit()
+    return _invite_out(i, token)
+
+
+@router.get("/users/invites", response_model=list[InviteOut])
+def list_invites(c: Ctx = Depends(admin_ctx)):
+    now = datetime.now(timezone.utc)
+    rows = c.db.scalars(select(Invite).where(Invite.organization_id == c.org, Invite.used_at.is_(None),
+                                             Invite.revoked.is_(False)).order_by(Invite.created_at.desc()))
+    return [_invite_out(i) for i in rows if _aware(i.expires_at) >= now]
+
+
+@router.delete("/users/invites/{invite_id}", status_code=204)
+def revoke_invite(invite_id: str, c: Ctx = Depends(admin_ctx)):
+    """invite_id — первые 12 знаков хэша, как в списке."""
+    if len(invite_id) != 12 or not invite_id.isalnum():
+        raise HTTPException(404, "Приглашение не найдено")
+    i = c.db.scalar(select(Invite).where(Invite.organization_id == c.org, Invite.id.startswith(invite_id)))
+    if i is None:
+        raise HTTPException(404, "Приглашение не найдено")
+    i.revoked = True
+    audit(c.db, c.org, c.user.id, "user.invite_revoke", "invite", invite_id)
+    c.db.commit()
+    return Response(status_code=204)
+
+
+@router.get("/auth/invite/{token}", response_model=InviteInfo)
+def invite_info(token: str, db: Session = Depends(get_db)):
+    _local_only()
+    i = _active_invite(db, token)
+    org = db.get(Organization, i.organization_id)
+    return InviteInfo(organization_name=org.name if org else "", role=i.role, email=i.email, expires_at=i.expires_at)
+
+
+@router.post("/auth/invite/{token}", response_model=UserOut, status_code=201)
+def accept_invite(token: str, body: InviteAcceptIn, response: Response, db: Session = Depends(get_db)):
+    _local_only()
+    i = _active_invite(db, token)
+    email = body.email.lower()
+    if i.email and email != i.email:
+        raise HTTPException(403, "Приглашение выписано на другой email")
+    _check_password(body.password)
+    if db.scalar(select(User).where(func.lower(User.email) == email)):
+        raise HTTPException(409, "Пользователь с таким email уже есть: войдите под ним")
+    user = User(organization_id=i.organization_id, email=email, name=body.name.strip(), role=i.role,
+                password_hash=hash_password(body.password))
+    db.add(user)
+    db.flush()
+    i.used_at, i.used_by = datetime.now(timezone.utc), user.id
+    set_org(db, i.organization_id)
+    audit(db, i.organization_id, user.id, "user.invite_accept", "user", user.id, role=i.role)
+    _start_session(db, response, user)
+    db.commit()
+    return user_out(db, user)

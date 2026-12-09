@@ -116,3 +116,53 @@ export function ChangePassword({ forced, onDone, onCancel }: { forced?: boolean;
     </div>
   )
 }
+
+// Принятие приглашения по ссылке #/invite/<токен>: имя, email и свой пароль — и сразу вход.
+export function InviteScreen({ token, onSignedIn }: { token: string; onSignedIn: (u: User) => void }) {
+  const [info, setInfo] = useState<{ organization_name: string; role: string; email: string } | null>(null)
+  const [missing, setMissing] = useState('')
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    api.inviteInfo(token).then((i) => { setInfo(i); setEmail(i.email) }).catch((e) => setMissing((e as Error).message))
+  }, [token])
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setBusy(true); setError('')
+    try {
+      const u = await api.acceptInvite(token, { name, email, password })
+      location.hash = '#/'
+      onSignedIn(u)
+    } catch (err) { setError((err as Error).message) } finally { setBusy(false) }
+  }
+  return (
+    <div className="auth">
+      {missing
+        ? <div className="auth-card stack"><div className="brand">AI-ассистент рекрутера</div><h1>Приглашение недействительно</h1>
+            <p className="muted">{missing}</p>
+            <button className="btn-link" onClick={() => { location.hash = '#/'; location.reload() }}>Ко входу</button></div>
+        : <form className="auth-card stack" onSubmit={submit}>
+            <div>
+              <div className="brand">AI-ассистент рекрутера</div>
+              <h1>{info ? `Приглашение: ${info.organization_name}` : 'Приглашение…'}</h1>
+              {info && <p className="muted">Роль: {info.role === 'admin' ? 'владелец' : 'рекрутер'}. Задайте имя и пароль — и сразу начнёте работать.</p>}
+            </div>
+            <label className="field">Ваше имя
+              <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
+            </label>
+            <label className="field">Email
+              <input type="email" required readOnly={!!info?.email} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" />
+            </label>
+            <label className="field">Пароль
+              <input type="password" required minLength={10} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
+            </label>
+            <p className="muted small">Не короче 10 символов, буквы и цифры.</p>
+            {error && <p className="error-box" role="alert">{error}</p>}
+            <button className="btn primary" disabled={busy || !info}>{busy ? 'Подождите…' : 'Присоединиться'}</button>
+          </form>}
+    </div>
+  )
+}
