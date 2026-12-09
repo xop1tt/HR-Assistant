@@ -214,7 +214,7 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
             </ul>
           </div>
         </>}
-        <input ref={fileInput} type="file" multiple accept=".pdf,.docx,.txt,.zip" hidden onChange={(e) => { upload(e.target.files); e.target.value = '' }} />
+        <input ref={fileInput} type="file" multiple accept=".pdf,.docx,.doc,.rtf,.odt,.txt,.zip" hidden onChange={(e) => { upload(e.target.files); e.target.value = '' }} />
       </aside>
 
       <main className="main">

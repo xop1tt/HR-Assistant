@@ -101,3 +101,21 @@ def test_audit_is_written(client, fixture_text):
 
 def test_ai_status(client):
     assert client.get("/api/ai/status").json()["roles"]["strong"]["provider"] == "mock"
+
+
+def test_duplicate_resume_is_not_uploaded_twice(client, fixture_text, fixture_bytes):
+    v = _create_vacancy(client, fixture_text)
+    good = fixture_bytes("resume_good.txt")
+    same_other_format = good.decode("utf-8").upper().replace("\n", "  \n").encode("cp1251")
+    up = client.post(f"/api/vacancies/{v['id']}/candidates", files=[
+        ("files", ("korolev.txt", good, "text/plain")),
+        ("files", ("korolev-copy.txt", same_other_format, "text/plain")),
+    ]).json()
+    assert len(up["candidates"]) == 1
+    assert up["errors"][0]["file_name"] == "korolev-copy.txt" and "уже загружено" in up["errors"][0]["error"]
+    again = client.post(f"/api/vacancies/{v['id']}/candidates", files=[("files", ("k.txt", good, "text/plain"))]).json()
+    assert again["candidates"] == [] and "уже загружено" in again["errors"][0]["error"]
+    # В другую вакансию то же резюме загружается: это другой отбор.
+    v2 = _create_vacancy(client, fixture_text)
+    other = client.post(f"/api/vacancies/{v2['id']}/candidates", files=[("files", ("k.txt", good, "text/plain"))]).json()
+    assert len(other["candidates"]) == 1

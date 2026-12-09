@@ -1,10 +1,10 @@
-"""Извлечение текста из резюме: PDF, DOCX, TXT."""
+"""Извлечение текста из резюме: PDF, DOCX, DOC, RTF, ODT, TXT."""
 import io
 import re
 
 from ..config import get_settings
 
-SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".txt"}
+SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".doc", ".rtf", ".odt", ".txt"}
 
 
 class ExtractionError(Exception):
@@ -96,10 +96,28 @@ def extract_text(data: bytes, file_name: str) -> str:
         text = _from_docx(data)
     elif ext == ".txt":
         text = _from_txt(data)
+    elif ext in (".rtf", ".odt", ".doc"):
+        from . import docformats
+
+        convert = {".rtf": docformats.rtf_to_text, ".odt": docformats.odt_to_text, ".doc": docformats.doc_to_text}[ext]
+        try:
+            text = convert(data)
+        except docformats.DocFormatError as exc:
+            raise ExtractionError(str(exc)) from exc
     else:
-        raise ExtractionError(f"Формат {ext or 'без расширения'} не поддерживается. Нужен PDF, DOCX или TXT.")
+        raise ExtractionError(f"Формат {ext or 'без расширения'} не поддерживается. "
+                              "Нужен PDF, DOCX, DOC, RTF, ODT или TXT.")
     text = normalize(text)
     if not text:
         hint = "" if ocr_available() else " Возможно, это скан, а распознавание (OCR) на сервере не настроено."
         raise ExtractionError("В файле не найден текст." + hint)
     return text
+
+
+def text_fingerprint(text: str) -> str:
+    """Отпечаток резюме для поиска дубликатов: регистр, пробелы и знаки препинания не важны,
+    поэтому одно резюме в PDF и DOCX обычно даёт один отпечаток."""
+    import hashlib
+
+    words = re.findall(r"\w+", text.lower().replace("ё", "е"))
+    return hashlib.sha256(" ".join(words).encode()).hexdigest()

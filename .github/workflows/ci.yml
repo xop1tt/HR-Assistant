@@ -26,7 +26,7 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: pytest -q
       - name: Аудит зависимостей Python
-        run: pip install pip-audit && pip-audit -r requirements.txt --strict
+        run: pip install pip-audit && pip-audit -r requirements.txt -r requirements-ner.txt --strict
 
   backend-postgres:
     # Тот же набор тестов на PostgreSQL: проверяет миграции и политики RLS.

@@ -24,3 +24,24 @@ def test_no_false_name_on_heading():
     res = anonymize("Резюме\nPython разработчик\nОпыт 3 года")
     assert res.name == ""
     assert "Python" in res.text
+
+
+def test_address_is_masked():
+    from app.services.anonymize import anonymize
+
+    out = anonymize("Опыт: 5 лет\nАдрес: Москва, Ленинский проспект, 10\nЖиву: ул. Ленина, д. 5, кв. 12, работаю удалённо").text
+    assert "Ленинский" not in out and "Ленина" not in out and "кв. 12" not in out
+    assert "Опыт: 5 лет" in out and "работаю удалённо" in out
+
+
+def test_ner_masks_names_anywhere():
+    import pytest
+
+    from app.services import anonymize as a
+
+    if not a.ner_available():
+        pytest.skip("Natasha не установлена (requirements-ner.txt)")
+    text = "Python-разработчик\nОпыт 5 лет. Рекомендация: руководитель отдела Анна Сергеевна Смирнова.\nFastAPI, PostgreSQL."
+    out = a.anonymize(text).text
+    assert "Смирнова" not in out and "Анна" not in out
+    assert "FastAPI, PostgreSQL" in out and "Python-разработчик" in out

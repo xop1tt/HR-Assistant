@@ -64,6 +64,8 @@ class Candidate(Base):
     display_name: Mapped[str] = mapped_column(String(255), default="")
     raw_text: Mapped[str] = mapped_column(Text, default="")
     anonymized_text: Mapped[str] = mapped_column(Text, default="")
+    # Отпечаток текста резюме (extraction.text_fingerprint): одно резюме в вакансию дважды не попадёт.
+    text_hash: Mapped[str] = mapped_column(String(64), default="", server_default="", index=True)
     status: Mapped[str] = mapped_column(String(16), default="uploaded")  # uploaded|processing|done|error
     error: Mapped[str] = mapped_column(Text, default="")
     decision: Mapped[str | None] = mapped_column(String(16), nullable=True)  # invite|reserve|reject
