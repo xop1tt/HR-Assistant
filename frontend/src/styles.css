@@ -440,3 +440,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 /* Сводка ИИ по пулу */
 .pool-leaders { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
 .pool-leaders button { font-weight: 700; }
+
+/* Состояние системы */
+.system-card { border-top: 1px solid var(--line); padding-top: 12px; }
+.system-card h2 { margin: 0; }
+.system-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }

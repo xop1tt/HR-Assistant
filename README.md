@@ -146,6 +146,7 @@ HRA_DB_APP_ROLE=hra_app pytest
 | `HRA_AI_CONFIG_PATH` | нет (мок) | конфиг провайдеров ИИ сервера (для организаций без своих настроек) |
 | `HRA_SECRET_KEY` | нет | шифрует ключи API из «Настроек ИИ»; без него свои ключи не сохраняются |
 | `HRA_AI_ALLOW_PRIVATE_HOSTS` | `false` | разрешить провайдеров ИИ по http и во внутренней сети (свой vLLM) |
+| `HRA_METRICS_TOKEN` | пусто (выключено) | токен для `/api/metrics` в формате Prometheus, см. [docs/QUALITY.md](docs/QUALITY.md) |
 | `HRA_MAX_UPLOAD_MB` | 10 | лимит размера файла |
 | `HRA_NER_ENABLED` | `true` | искать имена моделью Natasha, если она установлена |
 | `HRA_LOCAL_MODE`, `HRA_LOCAL_TOKEN` | `false` | локальный движок настольной программы: один пользователь, вход по токену программы (задаёт программа) |

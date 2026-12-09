@@ -149,3 +149,12 @@ export interface VacancyPoolSummary { summary: PoolSummary | null; stale: boolea
 
 export interface Invite { id: string; role: 'admin' | 'recruiter'; email: string; created_at: string; expires_at: string; token: string | null }
 export interface InviteInfo { organization_name: string; role: 'admin' | 'recruiter'; email: string; expires_at: string }
+
+export interface SystemStatus {
+  version: string; uptime_seconds: number; mode: 'local' | 'server'; jobs_mode: string; database: string
+  queue: { queued: number; running: number; failed_24h: number; oldest_queued_seconds: number }
+  candidates: { processing: number; error: number; done: number }
+  ai_24h: { calls: number; tokens_in: number; tokens_out: number; cost: number }
+  providers: { name: string; status: 'ok' | 'down' | 'unknown'; error: string; checked_at: string | null }[]
+  router: Record<string, Record<string, number>>; metrics_enabled: boolean
+}
