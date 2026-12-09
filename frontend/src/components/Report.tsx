@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import type { CandidateDetail, Decision, RejectReason, Requirement, RequirementCheck } from '../types'
-import { DECISION, REC, STATUS_LABEL, StatusIcon } from '../ui'
+import { DECISION, REC, STATUS_LABEL, StatusIcon, useOwner } from '../ui'
 import { CandidateHistory } from './CandidateHistory'
 import { Icon } from './Icon'
 import { RejectDialog } from './RejectDialog'
@@ -22,6 +22,7 @@ export function Report({ cand, requirements, active, onActivate, onChanged, onDe
   active: string | null; onActivate: (requirementId: string | null) => void
   onChanged: () => void; onDeleted: () => void; onClose?: () => void
 }) {
+  const owner = useOwner()
   const [ownTab, setOwnTab] = useState<Tab>('dossier')
   const tab = tabProp ?? ownTab
   const setTab = (t: Tab) => { setOwnTab(t); onTabChange?.(t) }
@@ -251,7 +252,7 @@ export function Report({ cand, requirements, active, onActivate, onChanged, onDe
           </label>
           <button className="btn-link small" disabled={busy} onClick={reanalyze}>Перезапустить анализ</button>
           <button className="btn-link small" onClick={() => window.print()}>Печать или PDF</button>
-          <a className="btn-link small" href={api.exportUrl(cand.id)}>Выгрузить данные кандидата</a>
+          {owner && <a className="btn-link small" href={api.exportUrl(cand.id)}>Выгрузить данные кандидата</a>}
           <button className="btn-link small danger-link" disabled={busy} onClick={withdraw}>Согласие отозвано: удалить данные</button>
         </div>
       </footer>
