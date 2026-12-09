@@ -301,3 +301,30 @@ ul.plain li { display: flex; gap: 6px; align-items: flex-start; color: var(--war
   .cmp-row { min-width: 0 !important; break-inside: avoid; }
   .quote.clamp { -webkit-line-clamp: unset; }
 }
+
+/* ---------- Разбор по одному (этап 5) ---------- */
+.triage { display: flex; flex-direction: column; gap: 14px; }
+.triage-bar { position: sticky; top: -24px; z-index: 3; display: flex; align-items: center; gap: 16px; margin: -24px -28px 0; padding: 12px 28px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.triage-pos { font-size: 15px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.triage-pos b { font-size: 20px; font-family: var(--serif); }
+.triage-prog { flex: 1; display: flex; gap: 3px; min-width: 0; }
+.tp { flex: 1; height: 6px; border-radius: 3px; background: var(--line2); min-width: 3px; }
+.tp.d-invite { background: var(--good); } .tp.d-reserve { background: var(--warn); } .tp.d-reject { background: var(--bad); }
+.tp.cur { outline: 2px solid var(--accent); outline-offset: 1px; }
+.icon-btn.on { border-color: var(--accent); color: var(--accent); }
+.icon-btn:disabled { opacity: .4; cursor: default; }
+.keys-help, .keys-hint { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.keys-help { padding: 12px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); font-size: 13px; color: var(--ink2); }
+.keys-hint { padding-top: 4px; }
+kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border: 1px solid var(--line2); border-bottom-width: 2px; border-radius: 5px; background: var(--soft); font: 600 12px/1.4 Inter, system-ui, sans-serif; color: var(--ink); text-align: center; }
+.triage-note { padding: 8px 12px; border-radius: 8px; background: var(--soft); color: var(--ink2); }
+.triage-end { max-width: 520px; margin: 12vh auto 0; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+.triage-end .ic { width: 40px; height: 40px; color: var(--accent); }
+.triage-end h1 { font-family: var(--serif); font-size: 26px; }
+.triage-end p { margin: 0; }
+.wizard-card.narrow { width: min(480px, 100%); }
+.reasons { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.reason { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line2); border-radius: 8px; cursor: pointer; }
+.reason:hover { background: var(--soft); }
+.reason.on { border-color: var(--bad); background: var(--bad-bg); }
+.reason input { accent-color: var(--bad); }

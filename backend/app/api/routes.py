@@ -254,8 +254,11 @@ def set_decision(candidate_id: str, body: s.DecisionIn, c: Ctx = Depends(ctx)):
     cand.decided_at = datetime.now(timezone.utc) if body.decision else None
     cand.decided_by = c.user.id if body.decision else None
     a = cand.latest_analysis
+    extra = {}
+    if body.decision == "reject" and body.reason:
+        extra = {"reason": body.reason, **({"comment": body.comment.strip()} if body.comment.strip() else {})}
     audit(c.db, c.org, c.user.id, "candidate.decision", "candidate", cand.id, decision=body.decision,
-          ai_recommendation=a.recommendation if a else None)
+          ai_recommendation=a.recommendation if a else None, **extra)
     c.db.commit()
     return _cand_out(cand)
 

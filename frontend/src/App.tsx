@@ -8,6 +8,7 @@ import { CandidateList } from './components/CandidateList'
 import { Compare } from './components/Compare'
 import { CompareView } from './components/CompareView'
 import { ListFilters } from './components/ListFilters'
+import { Triage } from './components/Triage'
 import { DEFAULT_FILTERS, type Filters } from './listing'
 import { Report } from './components/Report'
 import { Wizard } from './components/Wizard'
@@ -49,10 +50,12 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
   const [route, go] = useRoute()
   // Последний маршрут рабочего места: к нему возвращаемся после «Пользователей» и «Отчётов».
   const lastWork = useRef<Route>({ page: 'vacancies' })
-  if (route.page === 'vacancies' || route.page === 'compare') lastWork.current = route
-  const work = route.page === 'vacancies' || route.page === 'compare' ? route : lastWork.current
+  const isWork = route.page === 'vacancies' || route.page === 'compare' || route.page === 'triage'
+  if (isWork) lastWork.current = route
+  const work = isWork ? route : lastWork.current
   const vacancyId = 'vacancyId' in work ? work.vacancyId ?? null : null
-  const candId = work.page === 'vacancies' ? work.candidateId ?? null : null
+  const candId = work.page === 'vacancies' || work.page === 'triage' ? work.candidateId ?? null : null
+  const triaging = work.page === 'triage'
   const comparing = work.page === 'compare'
   const compareIds = work.page === 'compare' && work.ids ? work.ids : null
 
@@ -213,7 +216,12 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
       <main className="main">
         {error && <div className="banner" role="alert">{error}<button className="btn-link" onClick={() => setError('')}>Скрыть</button></div>}
         <div className="main-body">
-          {comparing && vacancyId && compareIds ? (
+          {triaging && vacancyId ? (
+            vacancy && vacancy.id === vacancyId
+              ? <Triage key={vacancyId} vacancy={vacancy} candidates={candidates} filters={filters} detail={detail} candId={candId}
+                  go={go} onChanged={refresh} toggleEv={toggleEv} active={activeReq} onActivate={activate} />
+              : <div className="empty">Загрузка…</div>
+          ) : comparing && vacancyId && compareIds ? (
             vacancy ? <CompareView ids={compareIds} requirements={vacancy.requirements} vacancyTitle={vacancy.title}
               xlsxUrl={api.matrixXlsxUrl(vacancyId, compareIds)} onOpen={openCandidate}
               onRemove={(id) => { const rest = compareIds.filter((x) => x !== id); setSelected(rest); go({ page: 'compare', vacancyId, ids: rest.length >= 2 ? rest : undefined }) }}
@@ -240,7 +248,8 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
           </> : vacancy ? (
             <VacancyOverview vacancy={vacancy} candidates={candidates} uploading={uploading}
               onUpload={pickFiles} onEdit={() => setEditOpen(true)} onDuplicate={duplicate} onDelete={removeVacancy}
-              onReanalyze={reanalyzeStale} onCompare={() => go({ page: 'compare', vacancyId: vacancy.id })} />
+              onReanalyze={reanalyzeStale} onCompare={() => go({ page: 'compare', vacancyId: vacancy.id })}
+              onTriage={() => go({ page: 'triage', vacancyId: vacancy.id })} />
           ) : vacancyId ? <div className="empty">Загрузка…</div>
             : <VacancyCards vacancies={vacancies} onOpen={openVacancy} onNew={() => setWizard(true)} />}
         </div>

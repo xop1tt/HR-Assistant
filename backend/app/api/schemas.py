@@ -103,8 +103,15 @@ class ConsentIn(BaseModel):
     consent: Literal["unknown", "given", "withdrawn"]
 
 
+# Причины отказа — фиксированный список: без защищённых характеристик (пол, возраст, семья и т. п.).
+RejectReason = Literal["requirements", "experience", "conditions", "declined", "other"]
+
+
 class DecisionIn(BaseModel):
     decision: Decision | None
+    # Только для отказа: причина и короткий комментарий попадают в журнал действий.
+    reason: RejectReason | None = None
+    comment: str = Field(default="", max_length=300)
 
 
 class UploadError(BaseModel):

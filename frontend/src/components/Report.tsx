@@ -1,22 +1,30 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
-import type { CandidateDetail, Decision, Requirement, RequirementCheck } from '../types'
+import type { CandidateDetail, Decision, RejectReason, Requirement, RequirementCheck } from '../types'
 import { DECISION, REC, STATUS_LABEL, StatusIcon } from '../ui'
 import { Icon } from './Icon'
+import { RejectDialog } from './RejectDialog'
 
-type Tab = 'dossier' | 'q'
+export type Tab = 'dossier' | 'q'
 type Item = { req: Requirement; check: RequirementCheck | undefined; n: number }
 
 const STATUS_CLS = { yes: 'g-yes', claimed: 'g-cl', no: 'g-no', unknown: 'g-unk' } as const
 
 // Досье кандидата: сводка ИИ, основания по каждому требованию со сносками на резюме,
 // противоречия, вопросы и решение рекрутера отдельно от рекомендации.
-export function Report({ cand, requirements, active, onActivate, onChanged, onDeleted, onClose }: {
+export function Report({ cand, requirements, active, onActivate, onChanged, onDeleted, onClose, tab: tabProp, onTabChange, onDecide }: {
   cand: CandidateDetail; requirements: Requirement[]
+  // Вкладку можно вести снаружи (режим разбора переключает её клавишей I).
+  tab?: Tab; onTabChange?: (t: Tab) => void
+  // Своя обработка решения (режим разбора: переход к следующему кандидату).
+  onDecide?: (d: Decision | null) => void
   active: string | null; onActivate: (requirementId: string | null) => void
   onChanged: () => void; onDeleted: () => void; onClose?: () => void
 }) {
-  const [tab, setTab] = useState<Tab>('dossier')
+  const [ownTab, setOwnTab] = useState<Tab>('dossier')
+  const tab = tabProp ?? ownTab
+  const setTab = (t: Tab) => { setOwnTab(t); onTabChange?.(t) }
+  const [rejecting, setRejecting] = useState(false)
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
   const [printing, setPrinting] = useState(false)
@@ -39,7 +47,15 @@ export function Report({ cand, requirements, active, onActivate, onChanged, onDe
     setBusy(true)
     try { await fn() } finally { setBusy(false) }
   }
-  const decide = (d: Decision | null) => run(async () => { await api.decide(cand.id, d); onChanged() })
+  const decide = (d: Decision | null) => {
+    if (onDecide) return onDecide(d)
+    if (d === 'reject') return setRejecting(true)
+    return run(async () => { await api.decide(cand.id, d); onChanged() })
+  }
+  const reject = (reason: RejectReason, comment: string) => {
+    setRejecting(false)
+    run(async () => { await api.decide(cand.id, 'reject', { reason, comment }); onChanged() })
+  }
   const setConsent = (consent: 'unknown' | 'given') => run(async () => { await api.setConsent(cand.id, consent); onChanged() })
   const reanalyze = () => run(async () => { await api.reanalyze(cand.id); onChanged() })
   const withdraw = async () => {
@@ -214,6 +230,8 @@ export function Report({ cand, requirements, active, onActivate, onChanged, onDe
               <button className="btn danger" disabled={busy} onClick={() => decide('reject')}>Отказ</button>
             </div>}
       </section>
+
+      {rejecting && <RejectDialog name={cand.display_name} onConfirm={reject} onCancel={() => setRejecting(false)} />}
 
       <footer className="d-foot">
         <p className="muted small row" style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}><Icon name="lock" /><span>

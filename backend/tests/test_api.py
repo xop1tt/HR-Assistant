@@ -47,6 +47,15 @@ def test_full_flow(client, fixture_text, fixture_bytes):
     d = client.put(f"/api/candidates/{best['id']}/decision", json={"decision": "invite"}).json()
     assert d["decision"] == "invite" and d["decided_at"]
     assert client.put(f"/api/candidates/{best['id']}/decision", json={"decision": "hire"}).status_code == 422
+    # Отказ с причиной: причина из фиксированного списка, комментарий в журнале.
+    worst = cands[1]
+    r = client.put(f"/api/candidates/{worst['id']}/decision",
+                   json={"decision": "reject", "reason": "experience", "comment": " мало опыта с FastAPI "})
+    assert r.status_code == 200 and r.json()["decision"] == "reject"
+    assert client.put(f"/api/candidates/{worst['id']}/decision",
+                      json={"decision": "reject", "reason": "возраст"}).status_code == 422
+    ev = [e for e in client.get("/api/audit").json() if e["action"] == "candidate.decision" and e["object_id"] == worst["id"]]
+    assert ev and ev[0]["details"]["reason"] == "experience" and ev[0]["details"]["comment"] == "мало опыта с FastAPI"
 
     assert client.post(f"/api/candidates/{best['id']}/reanalyze").status_code == 200
     detail2 = client.get(f"/api/candidates/{best['id']}").json()

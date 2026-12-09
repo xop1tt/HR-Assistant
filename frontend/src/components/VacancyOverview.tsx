@@ -2,9 +2,9 @@ import type { Candidate, Vacancy, VacancySummary } from '../types'
 import { Icon } from './Icon'
 
 // Сводка вакансии в рабочей области: что уже есть, требования и действия.
-export function VacancyOverview({ vacancy, candidates, uploading, onUpload, onEdit, onDuplicate, onDelete, onReanalyze, onCompare }: {
+export function VacancyOverview({ vacancy, candidates, uploading, onUpload, onEdit, onDuplicate, onDelete, onReanalyze, onCompare, onTriage }: {
   vacancy: Vacancy; candidates: Candidate[]; uploading: boolean
-  onUpload: () => void; onEdit: () => void; onDuplicate: () => void; onDelete: () => void; onReanalyze: () => void; onCompare: () => void
+  onUpload: () => void; onEdit: () => void; onDuplicate: () => void; onDelete: () => void; onReanalyze: () => void; onCompare: () => void; onTriage: () => void
 }) {
   const done = candidates.filter((c) => c.status === 'done')
   const count = (r: string) => done.filter((c) => c.recommendation === r).length
@@ -23,6 +23,8 @@ export function VacancyOverview({ vacancy, candidates, uploading, onUpload, onEd
           <span className="muted small">Создана {new Date(vacancy.created_at).toLocaleDateString('ru-RU')}</span>
         </div>
         <div className="row">
+          <button className="btn" onClick={onTriage} disabled={!candidates.some((c) => c.status === 'done' && !c.decision)}
+            title="Кандидаты без решения по одному, с клавишами"><span className="row"><Icon name="triage" />Разбор по одному</span></button>
           <button className="btn" onClick={onCompare} disabled={!candidates.length}><span className="row"><Icon name="cols" />Сравнение</span></button>
           <button className="btn primary" onClick={onUpload} disabled={uploading}><span className="row"><Icon name="upload" />{uploading ? 'Загружаем…' : 'Загрузить резюме'}</span></button>
         </div>
