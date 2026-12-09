@@ -42,7 +42,7 @@ def test_full_flow(client, fixture_text, fixture_bytes):
 
     m = client.get(f"/api/vacancies/{v['id']}/matrix").json()
     assert len(m["requirements"]) == 6 and len(m["rows"]) == 2
-    assert {c["status"] for c in m["rows"][0]["cells"]} <= {"yes", "no", "unknown"}
+    assert {c["status"] for c in m["rows"][0]["cells"]} <= {"yes", "claimed", "no", "unknown"}
 
     d = client.put(f"/api/candidates/{best['id']}/decision", json={"decision": "invite"}).json()
     assert d["decision"] == "invite" and d["decided_at"]

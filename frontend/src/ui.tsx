@@ -11,7 +11,7 @@ export const DECISION: Record<Decision, string> = {
 }
 
 export const STATUS_LABEL: Record<Status, string> = {
-  yes: 'Подтверждено', no: 'Не соответствует', unknown: 'Нет данных в резюме', pending: 'Анализ не готов',
+  yes: 'Подтверждено', claimed: 'Заявлено', no: 'Не соответствует', unknown: 'Нет данных в резюме', pending: 'Анализ не готов',
 }
 
 export const KIND_LABEL = { must: 'Обязательное', nice: 'Желательное' } as const
@@ -20,6 +20,8 @@ export function StatusIcon({ status }: { status: Status }) {
   const common = { width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true } as const
   if (status === 'yes') return <svg {...common}><path d="M3.5 8.5l3 3 6-7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
   if (status === 'no') return <svg {...common}><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
+  // «Заявлено» — пустой кружок: навык назван, но не подтверждён фактами.
+  if (status === 'claimed') return <svg {...common}><circle cx="8" cy="8" r="4.5" stroke="currentColor" strokeWidth="2" /></svg>
   if (status === 'pending') return <svg {...common}><circle cx="8" cy="8" r="2" fill="currentColor" /></svg>
   // «Нет данных» — нейтральная черта: отсутствие сведений не равно отсутствию навыка.
   return <svg {...common}><path d="M4 8h8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>

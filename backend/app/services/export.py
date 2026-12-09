@@ -4,7 +4,7 @@ import io
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 
-STATUS = {"yes": ("Да", "E5F3EC"), "no": ("Нет", "FBE7E2"), "unknown": ("Нет данных", "F3F4F6"), "pending": ("…", "FFFFFF")}
+STATUS = {"yes": ("Да", "E5F3EC"), "claimed": ("Заявлено", "FDF3DC"), "no": ("Нет", "FBE7E2"), "unknown": ("Нет данных", "F3F4F6"), "pending": ("…", "FFFFFF")}
 REC = {"good": "рекомендован", "mid": "под вопросом", "bad": "не рекомендован"}
 DECISION = {"invite": "интервью", "reserve": "резерв", "reject": "отказ"}
 

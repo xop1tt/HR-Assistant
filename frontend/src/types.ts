@@ -1,5 +1,5 @@
 export type Kind = 'must' | 'nice'
-export type Status = 'yes' | 'no' | 'unknown' | 'pending'
+export type Status = 'yes' | 'claimed' | 'no' | 'unknown' | 'pending'
 export type Recommendation = 'good' | 'mid' | 'bad'
 export type Decision = 'invite' | 'reserve' | 'reject'
 
@@ -21,9 +21,13 @@ export interface Candidate {
 }
 
 export interface RequirementCheck { requirement_id: string; status: Exclude<Status, 'pending'>; evidence: string; comment: string }
+// Противоречие: суть, фрагмент резюме и почему это стоит уточнить.
+export interface Contradiction { title: string; quote: string; explanation: string }
+// Вопрос к интервью: зачем его задавать, какое требование проверяет и как звучит хороший ответ.
+export interface InterviewQuestion { text: string; reason: string; requirement_id: string | null; good_answer: string }
 export interface AnalysisResult {
   summary: string; requirements: RequirementCheck[]; strengths: string[]; weaknesses: string[]
-  interview_questions: string[]; contradictions: string[]
+  interview_questions: InterviewQuestion[]; contradictions: Contradiction[]
 }
 export interface CandidateDetail extends Candidate {
   analysis: { id: string; score: number; recommendation: Recommendation; result: AnalysisResult

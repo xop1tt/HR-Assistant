@@ -40,7 +40,7 @@ export function Compare({ matrix, onOpen }: { matrix: Matrix | null; onOpen: (ca
         </tbody>
       </table>
       <div className="legend small">
-        {(['yes', 'no', 'unknown'] as const).map((s) => (
+        {(['yes', 'claimed', 'unknown', 'no'] as const).map((s) => (
           <span key={s} className={`s-${s}`}><StatusIcon status={s} /> {STATUS_LABEL[s]}</span>
         ))}
       </div>

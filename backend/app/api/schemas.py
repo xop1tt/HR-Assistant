@@ -1,7 +1,9 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from ..ai.schemas import upgrade_result
 
 Decision = Literal["invite", "reserve", "reject"]
 
@@ -65,6 +67,12 @@ class AnalysisOut(BaseModel):
     model: str
     prompt_version: str
     created_at: datetime
+
+    @field_validator("result")
+    @classmethod
+    def _upgrade(cls, v: dict) -> dict:
+        # Старые результаты (промпт до 2.0) отдаются в формате v2.
+        return upgrade_result(v)
 
 
 class CandidateOut(BaseModel):

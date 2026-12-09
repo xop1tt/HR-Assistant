@@ -33,7 +33,9 @@ def test_mock_analysis_statuses(fixture_text):
     good = router.run("strong", _req(anonymize(fixture_text("resume_good.txt")).text), CandidateAnalysis).data
     st = {c.requirement_id: c.status for c in good.requirements}
     assert st == {"r1": "yes", "r2": "yes", "r3": "unknown"}  # нет данных ≠ «нет»
-    assert any("пересекаются" in x for x in good.contradictions)
+    assert any("пересекаются" in x.title and x.quote and x.explanation for x in good.contradictions)
+    assert all(q.reason and q.good_answer for q in good.interview_questions)
+    assert {q.requirement_id for q in good.interview_questions} == {"r3"}
 
     junior = router.run("strong", _req(anonymize(fixture_text("resume_junior.txt")).text), CandidateAnalysis).data
     assert {c.requirement_id: c.status for c in junior.requirements}["r1"] == "no"
@@ -44,6 +46,42 @@ def test_score_rules():
     assert score(REQS, {"r1": "yes", "r2": "yes", "r3": "unknown"}) == (90, "good")
     assert score(REQS, {"r1": "no", "r2": "yes", "r3": "yes"})[1] == "bad"  # провал обязательного
     assert score(REQS, {"r1": "unknown", "r2": "unknown", "r3": "unknown"}) == (50, "mid")
+    # «Заявлено» весит 0.75: между подтверждённым и «нет данных», и не считается провалом.
+    assert score(REQS, {"r1": "claimed", "r2": "claimed", "r3": "claimed"}) == (75, "good")
+    assert score(REQS, {"r1": "yes", "r2": "claimed", "r3": "unknown"}) == (80, "good")
+    assert score(REQS, {"r1": "claimed", "r2": "unknown", "r3": "no"}) == (50, "mid")
+
+
+def test_mock_marks_bare_mentions_as_claimed():
+    reqs = [{"id": "k", "text": "Kafka", "kind": "nice"}, {"id": "p", "text": "PostgreSQL", "kind": "must"}]
+    text = "Навыки: Kafka, Redis, RabbitMQ.\nУскорил отчёты в 10 раз на PostgreSQL."
+    router = AIRouter({"fast": MockProvider(), "strong": MockProvider()})
+    req = LLMRequest(task="analyze_candidate", system="", user="", payload={"requirements": reqs, "resume_text": text})
+    res = router.run("strong", req, CandidateAnalysis).data
+    assert {c.requirement_id: c.status for c in res.requirements} == {"k": "claimed", "p": "yes"}
+    assert any(q.requirement_id == "k" for q in res.interview_questions)
+
+
+def test_v1_results_are_upgraded():
+    from app.ai.schemas import upgrade_result
+
+    v1 = {"summary": "s", "requirements": [{"requirement_id": "r1", "status": "yes", "evidence": "x"}],
+          "interview_questions": ["Почему ушли?"], "contradictions": ["Даты пересекаются"]}
+    up = upgrade_result(v1)
+    assert up["interview_questions"] == [{"text": "Почему ушли?", "reason": "", "requirement_id": None, "good_answer": ""}]
+    assert up["contradictions"] == [{"title": "Даты пересекаются", "quote": "", "explanation": ""}]
+    assert up["strengths"] == [] and up["requirements"] == v1["requirements"]
+    # Валидатор модели тоже принимает старый формат.
+    a = CandidateAnalysis.model_validate(v1)
+    assert a.contradictions[0].title == "Даты пересекаются" and a.interview_questions[0].text == "Почему ушли?"
+
+
+def test_unknown_question_requirement_is_dropped():
+    from app.services.analysis import normalize_checks
+
+    a = CandidateAnalysis.model_validate({"summary": "", "requirements": [],
+                                          "interview_questions": [{"text": "?", "requirement_id": "zzz"}]})
+    assert normalize_checks(a, REQS).interview_questions[0].requirement_id is None
 
 
 class Broken:

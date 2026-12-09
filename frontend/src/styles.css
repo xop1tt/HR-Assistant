@@ -7,6 +7,7 @@
   --warn: #E0B04A; --warn-bg: #2C2617; --warn-tag: #3A301A;
   --bad: #EF6B6B; --bad-bg: #2E1D1B; --bad-tag: #42241F;
   --unk: #B3B8C0; --unk-bg: #262420;
+  --info: #8DB8E8; --info-bg: #1B232D; --info-tag: #23344A;
   --overlay: rgba(0, 0, 0, .6); --shadow: 0 12px 32px rgba(0, 0, 0, .45);
   --serif: 'Source Serif 4', 'Source Serif Pro', Georgia, 'Times New Roman', serif;
   color-scheme: dark;
@@ -72,7 +73,7 @@ a { color: var(--accent); }
 .p-warn { background: var(--warn-bg); } .p-warn h3 { color: var(--warn); }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip { font-size: 13px; font-weight: 600; padding: 4px 10px; border-radius: 8px; }
-.g-yes { --g-bg: var(--good-bg); --g-fg: var(--good); } .g-no { --g-bg: var(--bad-bg); --g-fg: var(--bad); } .g-unk { --g-bg: var(--unk-bg); --g-fg: var(--unk); }
+.g-yes { --g-bg: var(--good-bg); --g-fg: var(--good); } .g-no { --g-bg: var(--bad-bg); --g-fg: var(--bad); } .g-unk { --g-bg: var(--unk-bg); --g-fg: var(--unk); } .g-cl { --g-bg: var(--info-bg); --g-fg: var(--info); }
 .chip, .req-item { background: var(--g-bg); }
 .chip, .fg, .req-item .icon { color: var(--g-fg); }
 .req-item { display: flex; gap: 10px; padding: 10px 12px; border-radius: 8px; }
@@ -93,8 +94,8 @@ a { color: var(--accent); }
 .matrix .sticky { position: sticky; left: 0; background: var(--card); z-index: 1; min-width: 200px; }
 .matrix thead .sticky { background: var(--soft); }
 .matrix .cell { text-align: center; }
-.s-yes { color: var(--good); } .s-no { color: var(--bad); } .s-unknown { color: var(--unk); } .s-pending { color: var(--line2); }
-.cell.s-yes { background: var(--good-bg); } .cell.s-no { background: var(--bad-bg); } .cell.s-unknown { background: var(--unk-bg); }
+.s-yes { color: var(--good); } .s-no { color: var(--bad); } .s-unknown { color: var(--unk); } .s-claimed { color: var(--info); } .s-pending { color: var(--line2); }
+.cell.s-yes { background: var(--good-bg); } .cell.s-no { background: var(--bad-bg); } .cell.s-unknown { background: var(--unk-bg); } .cell.s-claimed { background: var(--info-bg); }
 .legend { display: flex; flex-wrap: wrap; gap: 16px; padding: 12px 16px; }
 .legend span { display: inline-flex; gap: 6px; align-items: center; }
 
@@ -234,6 +235,17 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
 mark.ev { color: inherit; background: var(--warn-tag); border-radius: 3px; padding: 0 2px; cursor: pointer; }
 mark.ev-yes { background: var(--good-tag); }
 mark.ev-no { background: var(--bad-tag); }
+mark.ev-claimed { background: var(--info-tag); }
+.contr .quote { color: var(--ink2); }
+.contr-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.contr-body p, .qa p { margin: 0; }
+.qa { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+.qa-text { font-family: var(--serif); font-size: 16px; color: var(--ink); }
+.qa-meta { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 4px 12px; font-size: 13px; }
+.qa-meta dt { color: var(--muted); } .qa-meta dd { margin: 0; color: var(--ink2); }
+.qa-req { align-self: flex-start; padding: 0; }
+.qlist { list-style: none; padding-left: 0; }
+@media (max-width: 700px) { .qa-meta { grid-template-columns: 1fr; } }
 mark.ev.on { outline: 2px solid var(--accent); outline-offset: 1px; }
 mark.ev sup { font-family: Inter, system-ui, sans-serif; font-size: 10px; color: var(--accent); margin-left: 2px; }
 @media (max-width: 700px) { .basis { grid-template-columns: 1fr; gap: 6px; } }

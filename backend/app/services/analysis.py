@@ -14,8 +14,9 @@ from ..models import Analysis, Candidate
 log = logging.getLogger(__name__)
 
 WEIGHTS = {"must": 2.0, "nice": 1.0}
-# «Не проверить» даёт половину веса: отсутствие данных не равно отсутствию навыка.
-STATUS_VALUE = {"yes": 1.0, "unknown": 0.5, "no": 0.0}
+# «Нет данных» даёт половину веса: отсутствие данных не равно отсутствию навыка.
+# «Заявлено» (упомянуто без подтверждения) — 0.75: выше, чем нет данных, ниже подтверждённого.
+STATUS_VALUE = {"yes": 1.0, "claimed": 0.75, "unknown": 0.5, "no": 0.0}
 
 
 @lru_cache
@@ -62,6 +63,9 @@ def normalize_checks(result: CandidateAnalysis, requirements: list[dict]) -> Can
     """Ровно одна проверка на требование; лишние id отбрасываются, недостающие — unknown."""
     known = {r["id"] for r in requirements}
     by_id = {}
+    for q in result.interview_questions:
+        if q.requirement_id not in known:
+            q.requirement_id = None
     for c in result.requirements:
         if c.requirement_id in known and c.requirement_id not in by_id:
             if c.status == "unknown":
