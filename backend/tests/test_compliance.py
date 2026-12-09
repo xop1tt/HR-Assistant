@@ -9,7 +9,7 @@ REQS = [{"text": "Python от 3 лет", "kind": "must"}, {"text": "FastAPI ил
 
 def _setup(client, fixture_bytes, n=1):
     v = client.post("/api/vacancies", json={"title": "Python", "requirements": REQS}).json()
-    files = [("files", (f"r{i}.txt", fixture_bytes("resume_good.txt"), "text/plain")) for i in range(n)]
+    files = [("files", (f"r{i}.txt", fixture_bytes("resume_good.txt") + f"\nРезюме №{i}".encode(), "text/plain")) for i in range(n)]
     cands = client.post(f"/api/vacancies/{v['id']}/candidates", files=files).json()["candidates"]
     return v, cands
 

@@ -17,9 +17,9 @@ export function FileDrop({ files, onChange }: { files: File[]; onChange: (files:
         onDrop={(e) => { e.preventDefault(); setOver(false); add(e.dataTransfer.files) }}
       >
         <p className="b">Перетащите файлы резюме сюда</p>
-        <p className="muted small">PDF, DOCX или TXT, до 10 МБ каждый</p>
+        <p className="muted small">PDF, DOCX, DOC, RTF, ODT или TXT, до 10 МБ каждый</p>
         <button type="button" className="btn" onClick={() => input.current?.click()}>Выбрать файлы</button>
-        <input ref={input} type="file" multiple accept=".pdf,.docx,.txt" hidden onChange={(e) => { add(e.target.files); e.target.value = '' }} />
+        <input ref={input} type="file" multiple accept=".pdf,.docx,.doc,.rtf,.odt,.txt" hidden onChange={(e) => { add(e.target.files); e.target.value = '' }} />
       </div>
       {files.length > 0 && (
         <ul className="file-list">

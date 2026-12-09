@@ -15,7 +15,7 @@ from ..models import Candidate, Requirement, Vacancy
 from ..services import ai_settings
 from ..services import analysis as analysis_service
 from ..services.anonymize import anonymize
-from ..services.extraction import ExtractionError, extract_text
+from ..services.extraction import ExtractionError, extract_text, text_fingerprint
 from ..services.retention import delete_candidate_data
 from ..services.quotes import locate_all
 from ..services.zipupload import MAX_FILES, ZIP_MAX_BYTES, ZipError, safe_name as _safe_name, unpack_zip
@@ -168,6 +168,7 @@ async def upload_candidates(vacancy_id: str, background: BackgroundTasks, files:
     allowed = _limit(c, MAX_FILES)
     storage = get_storage()
     created, errors, queued = [], [], []
+    seen: dict[str, Candidate] = {}
     items: list[tuple[str, bytes, str]] = []
     for f in files[:MAX_FILES]:
         name = _safe_name(f.filename or "resume")
@@ -198,14 +199,23 @@ async def upload_candidates(vacancy_id: str, background: BackgroundTasks, files:
         except ExtractionError as exc:
             errors.append(s.UploadError(file_name=name, error=str(exc)))
             continue
+        fp = text_fingerprint(text)
+        dup = seen.get(fp) or c.db.scalar(select(Candidate).where(
+            Candidate.organization_id == c.org, Candidate.vacancy_id == v.id, Candidate.text_hash == fp))
+        if dup is not None:
+            # Повторная загрузка не стоит ни места, ни запроса к ИИ: кандидат уже есть.
+            who = dup.display_name or dup.file_name
+            errors.append(s.UploadError(file_name=name, error=f"Это резюме уже загружено ({who})"))
+            continue
         anon = anonymize(text)
         key = f"{c.org}/{v.id}/{uuid.uuid4().hex}"
         storage.put(key, data, content_type)
         cand = Candidate(organization_id=c.org, vacancy_id=v.id, file_name=name, content_type=content_type,
                          storage_key=key, display_name=anon.name or name.rsplit(".", 1)[0],
-                         raw_text=text, anonymized_text=anon.text, status="uploaded")
+                         raw_text=text, anonymized_text=anon.text, text_hash=fp, status="uploaded")
         c.db.add(cand)
         c.db.flush()
+        seen[fp] = cand
         created.append(cand)
         queued.append(jobs.enqueue(c.db, c.org, "analyze_candidate", {"candidate_id": cand.id, "user_id": c.user.id}))
     audit(c.db, c.org, c.user.id, "candidate.upload", "vacancy", v.id, count=len(created))

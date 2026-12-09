@@ -22,7 +22,7 @@ def _vacancy(client):
 
 
 def _upload(client, vid, fixture_bytes, n=1):
-    files = [("files", (f"r{i}.txt", fixture_bytes("resume_good.txt"), "text/plain")) for i in range(n)]
+    files = [("files", (f"r{i}.txt", fixture_bytes("resume_good.txt") + f"\nРезюме №{i}".encode(), "text/plain")) for i in range(n)]
     return client.post(f"/api/vacancies/{vid}/candidates", files=files)
 
 

@@ -42,7 +42,7 @@ export function VacancyOverview({ vacancy, candidates, uploading, onUpload, onEd
       {candidates.length === 0 ? (
         <div className="card stack-s" style={{ alignItems: 'flex-start' }}>
           <h3>Кандидатов пока нет</h3>
-          <p className="muted" style={{ margin: 0 }}>Загрузите резюме в PDF, DOCX, TXT или ZIP-архивом. Сканы распознаются автоматически.</p>
+          <p className="muted" style={{ margin: 0 }}>Загрузите резюме в PDF, DOCX, DOC, RTF, ODT, TXT или ZIP-архивом. Сканы распознаются автоматически.</p>
           <button className="btn primary" onClick={onUpload} disabled={uploading}>Загрузить резюме</button>
         </div>
       ) : (

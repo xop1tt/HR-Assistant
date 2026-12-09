@@ -9,7 +9,9 @@ MAX_FILES = 100
 ZIP_MAX_BYTES = 100 * 1024 * 1024  # сам архив
 ZIP_MAX_UNPACKED = 200 * 1024 * 1024  # всё содержимое после распаковки
 CONTENT_TYPES = {".pdf": "application/pdf", ".txt": "text/plain",
-                 ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
+                 ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                 ".doc": "application/msword", ".rtf": "application/rtf",
+                 ".odt": "application/vnd.oasis.opendocument.text"}
 
 
 class ZipError(Exception):
@@ -53,5 +55,5 @@ def unpack_zip(data: bytes) -> list[tuple[str, bytes, str]]:
                 continue
             out.append((name, content, CONTENT_TYPES[ext]))
     if not out:
-        raise ZipError("В архиве нет файлов PDF, DOCX или TXT")
+        raise ZipError("В архиве нет резюме в PDF, DOCX, DOC, RTF, ODT или TXT")
     return out

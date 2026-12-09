@@ -59,8 +59,88 @@ def test_docx_with_table():
 
 def test_unsupported_and_empty():
     with pytest.raises(ExtractionError):
-        extract_text(b"data", "cv.rtf")
+        extract_text(b"data", "cv.rtf")  # не RTF внутри
+    with pytest.raises(ExtractionError):
+        extract_text(b"data", "cv.pages")
     with pytest.raises(ExtractionError):
         extract_text(b"   \n", "cv.txt")
     with pytest.raises(ExtractionError):
         extract_text(b"not a pdf", "cv.pdf")
+
+
+RTF = (rb"{\rtf1\ansi\ansicpg1251\deff0{\fonttbl{\f0 Times New Roman;}}{\colortbl;\red0\green0\blue0;}"
+       rb"{\*\generator Word;}{\info{\author HR}}"
+       rb"\f0\fs24 \'c8\'e2\'e0\'ed \'cf\'e5\'f2\'f0\'ee\'e2\par "
+       rb"Python \'97 5 \'eb\'e5\'f2\tab FastAPI\par "
+       rb"\uc1\u1054?\u1087?\u1099?\u1090? PostgreSQL\par }")
+
+
+def test_rtf_cp1251_and_unicode():
+    text = extract_text(RTF, "cv.rtf")
+    assert "Иван Петров" in text
+    assert "Python — 5 лет" in text and "FastAPI" in text
+    assert "Опыт PostgreSQL" in text
+    assert "Times New Roman" not in text and "HR" not in text and "Word" not in text
+
+
+def make_odt(paragraphs: list[str]) -> bytes:
+    import zipfile
+
+    t = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"
+    tb = "urn:oasis:names:tc:opendocument:xmlns:table:1.0"
+    body = "".join(f"<text:p>{p}</text:p>" for p in paragraphs)
+    xml = (f'<?xml version="1.0" encoding="UTF-8"?><office:document-content '
+           f'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="{t}" xmlns:table="{tb}">'
+           f'<office:body><office:text><text:h>Резюме</text:h>{body}'
+           f'<text:p>Навыки:<text:s text:c="2"/><text:span>SQL</text:span><text:tab/>Git</text:p>'
+           f'<table:table><table:table-row><table:table-cell><text:p>Язык</text:p></table:table-cell>'
+           f'<table:table-cell><text:p>Python</text:p></table:table-cell></table:table-row></table:table>'
+           f'</office:text></office:body></office:document-content>')
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("mimetype", "application/vnd.oasis.opendocument.text")
+        z.writestr("content.xml", xml)
+    return buf.getvalue()
+
+
+def test_odt_paragraphs_spans_and_tables():
+    text = extract_text(make_odt(["Иван Петров", "FastAPI 3 года"]), "cv.odt")
+    assert "Резюме" in text and "FastAPI 3 года" in text
+    assert "Навыки: SQL" in text and "Git" in text
+    assert "Язык | Python" in text
+
+
+def test_odt_not_a_zip():
+    with pytest.raises(ExtractionError):
+        extract_text(b"plain", "cv.odt")
+
+
+def test_doc_without_libreoffice(monkeypatch):
+    from app.services import docformats
+
+    monkeypatch.setattr(docformats, "libreoffice", lambda: None)
+    with pytest.raises(ExtractionError, match="DOCX"):
+        extract_text(b"\xd0\xcf\x11\xe0", "cv.doc")
+
+
+def test_fingerprint_ignores_case_spaces_and_punctuation():
+    from app.services.extraction import text_fingerprint
+
+    a = text_fingerprint("Иван Петров\nPython, 5 лет.")
+    assert a == text_fingerprint("  иван   петров  python 5 лет ")
+    assert a != text_fingerprint("Иван Петров Python 6 лет")
+
+
+def test_doc_through_libreoffice(tmp_path):
+    import subprocess
+
+    from app.services import docformats
+
+    office = docformats.libreoffice()
+    if office is None:
+        pytest.skip("LibreOffice не установлен")
+    (tmp_path / "r.txt").write_text("Иван Петров\nPython 5 лет, FastAPI\n", encoding="utf-8")
+    subprocess.run([office, f"-env:UserInstallation={(tmp_path / 'p').as_uri()}", "--headless", "--convert-to", "doc",
+                    "--outdir", str(tmp_path), str(tmp_path / "r.txt")], check=True, capture_output=True, timeout=120)
+    text = extract_text((tmp_path / "r.doc").read_bytes(), "cv.DOC")
+    assert "Python 5 лет, FastAPI" in text

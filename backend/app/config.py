@@ -39,6 +39,8 @@ class Settings(BaseSettings):
     ocr_enabled: bool = True
     ocr_languages: str = "rus+eng"
     ocr_max_pages: int = 10
+    # Поиск имён людей моделью Natasha при обезличивании (если пакет установлен: requirements-ner.txt).
+    ner_enabled: bool = True
 
     # Конфиг провайдеров ИИ. Без файла все роли обслуживает мок-модель.
     ai_config_path: Path | None = None
