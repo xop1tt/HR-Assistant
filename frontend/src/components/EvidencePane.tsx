@@ -22,6 +22,7 @@ export function EvidencePane({ cand, order, active, onActivate, onClose }: {
 
   const removed = Object.entries(cand.removed_personal_data ?? {}).filter(([, n]) => n > 0)
   const text = cand.anonymized_text ?? ''
+  const activeCheck = cand.analysis?.result.requirements.find((c) => c.requirement_id === active)
   const statuses = new Map((cand.analysis?.result.requirements ?? []).map((c) => [c.requirement_id, c.status]))
   const marks: Mark[] = Object.entries(cand.evidence_spans ?? {})
     .map(([id, [start, end]]) => ({ id, start, end, status: statuses.get(id) ?? 'unknown', n: order.indexOf(id) + 1 }))
@@ -65,7 +66,9 @@ export function EvidencePane({ cand, order, active, onActivate, onClose }: {
       <div className="scroll stack-s">
         <div className="small muted row" style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}><Icon name="lock" />Этот текст получила модель. Исходный файл хранится на сервере компании.</div>
         {removed.length > 0 && <div className="pii">{removed.map(([k, n]) => <span key={k}>{PII_LABEL[k] ?? k}: {n}</span>)}</div>}
-        {active && !act && <div className="small tag-mid-fg">Эту цитату не удалось найти в тексте резюме дословно.</div>}
+        {active && !act && (activeCheck && activeCheck.status !== 'unknown' && activeCheck.evidence
+          ? <div className="small tag-mid-fg">Эту цитату не удалось найти в тексте резюме дословно.</div>
+          : <div className="small muted">По этому требованию в резюме нет данных, поэтому цитаты нет.</div>)}
         {text
           ? <div className="cv-text">{parts}</div>
           : <p className="muted">{cand.status === 'error' ? 'Текст не извлечён.' : 'Текст ещё не готов.'}</p>}

@@ -7,7 +7,7 @@ import { Icon } from './Icon'
 type Tab = 'dossier' | 'q'
 type Item = { req: Requirement; check: RequirementCheck | undefined; n: number }
 
-const STATUS_CLS = { yes: 'g-yes', no: 'g-no', unknown: 'g-unk' } as const
+const STATUS_CLS = { yes: 'g-yes', claimed: 'g-cl', no: 'g-no', unknown: 'g-unk' } as const
 
 // Досье кандидата: сводка ИИ, основания по каждому требованию со сносками на резюме,
 // противоречия, вопросы и решение рекрутера отдельно от рекомендации.
@@ -27,6 +27,12 @@ export function Report({ cand, requirements, active, onActivate, onChanged, onDe
     window.addEventListener('afterprint', after)
     return () => { window.removeEventListener('beforeprint', before); window.removeEventListener('afterprint', after) }
   }, [])
+  // Переход к основанию (например, из вопроса к интервью): строка требования видна в досье.
+  useEffect(() => {
+    if (!active) return
+    const row = document.querySelector('.dossier .basis.on')
+    row?.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  }, [active, tab])
   const a = cand.analysis
 
   const run = async (fn: () => Promise<unknown>) => {
@@ -68,7 +74,7 @@ export function Report({ cand, requirements, active, onActivate, onChanged, onDe
 
   const copyQuestions = async () => {
     try {
-      await navigator.clipboard.writeText(r.interview_questions.map((q, i) => `${i + 1}. ${q}`).join('\n'))
+      await navigator.clipboard.writeText(r.interview_questions.map((q, i) => `${i + 1}. ${q.text}${q.reason ? `\n   Зачем: ${q.reason}` : ''}${q.good_answer ? `\n   Хороший ответ: ${q.good_answer}` : ''}`).join('\n'))
       setCopied(true)
       setTimeout(() => setCopied(false), 1500)
     } catch { /* буфер обмена недоступен */ }
@@ -91,6 +97,7 @@ export function Report({ cand, requirements, active, onActivate, onChanged, onDe
           </div>
           {status !== 'unknown' && check?.evidence && <div className="quote">«{check.evidence}»{!found && <span className="muted small"> · не найдено в тексте</span>}</div>}
           {status === 'unknown' && <div className="muted small">В резюме не упоминается. Это не значит, что навыка нет: уточните на интервью.</div>}
+          {status === 'claimed' && !check?.comment && <div className="muted small">Навык назван, но не подкреплён проектом, сроком или результатом. Уточните на интервью.</div>}
           {check?.comment && <div className="muted small">{check.comment}</div>}
         </div>
       </li>
@@ -120,7 +127,7 @@ export function Report({ cand, requirements, active, onActivate, onChanged, onDe
 
       <p className="d-summary">{r.summary}</p>
       <div className="chips">
-        {(['yes', 'unknown', 'no'] as const).map((s) => <span key={s} className={`chip ${STATUS_CLS[s]}`}>{STATUS_LABEL[s]}: {count(s)}</span>)}
+        {(['yes', 'claimed', 'unknown', 'no'] as const).map((s) => <span key={s} className={`chip ${STATUS_CLS[s]}`}>{STATUS_LABEL[s]}: {count(s)}</span>)}
         {r.contradictions.length > 0 && <span className="chip g-ct">Противоречия: {r.contradictions.length}</span>}
       </div>
 
@@ -144,7 +151,15 @@ export function Report({ cand, requirements, active, onActivate, onChanged, onDe
         {r.contradictions.length > 0 && (
           <section className="stack-s">
             <h3>Противоречия и сомнительные места</h3>
-            {r.contradictions.map((x, i) => <div key={i} className="contr"><Icon name="alert" /><span>{x}</span></div>)}
+            {r.contradictions.map((x, i) => (
+              <div key={i} className="contr"><Icon name="alert" />
+                <div className="contr-body">
+                  <span className="b">{x.title}</span>
+                  {x.quote && <div className="quote">«{x.quote}»</div>}
+                  {x.explanation && <p className="small">{x.explanation}</p>}
+                </div>
+              </div>
+            ))}
           </section>
         )}
 
@@ -159,7 +174,25 @@ export function Report({ cand, requirements, active, onActivate, onChanged, onDe
       {(tab === 'q' || printing) && <section className="stack-s">
         {printing && <h3>Вопросы к интервью</h3>}
         {r.interview_questions.length
-          ? <ol className="questions">{r.interview_questions.map((q, i) => <li key={i}>{q}</li>)}</ol>
+          ? <ol className="questions qlist">{r.interview_questions.map((q, i) => {
+              const linked = q.requirement_id ? items.find((x) => x.req.id === q.requirement_id) : undefined
+              return (
+                <li key={i} className="qa">
+                  <p className="qa-text">{i + 1}. {q.text}</p>
+                  {(q.reason || q.good_answer || linked) && <dl className="qa-meta">
+                    {q.reason && <><dt>Зачем спросить</dt><dd>{q.reason}</dd></>}
+                    {linked && <><dt>Проверяет</dt><dd>
+                      <button className="btn-link qa-req" title="Открыть основание в досье"
+                        onClick={() => { setTab('dossier'); onActivate(linked.req.id) }}>
+                        {linked.n}. {linked.req.text}
+                      </button>
+                      <span className={`st ${STATUS_CLS[linked.check?.status ?? 'unknown']}`} style={{ marginLeft: 8 }}>{STATUS_LABEL[linked.check?.status ?? 'unknown']}</span>
+                    </dd></>}
+                    {q.good_answer && <><dt>Хороший ответ</dt><dd>{q.good_answer}</dd></>}
+                  </dl>}
+                </li>
+              )
+            })}</ol>
           : <p className="muted">Вопросов нет.</p>}
         {r.interview_questions.length > 0 && <div className="no-print"><button className="btn" onClick={copyQuestions}>{copied ? 'Скопировано' : 'Скопировать вопросы'}</button></div>}
       </section>}
