@@ -338,12 +338,18 @@ def duplicate_vacancy(vacancy_id: str, c: Ctx = Depends(ctx)):
 
 
 @router.get("/vacancies/{vacancy_id}/matrix.xlsx")
-def matrix_xlsx(vacancy_id: str, c: Ctx = Depends(ctx)):
+def matrix_xlsx(vacancy_id: str, ids: str | None = None, c: Ctx = Depends(ctx)):
+    """Матрица в XLSX. ids — через запятую: только эти кандидаты и в этом порядке (экран сравнения)."""
     from ..services.export import matrix_workbook
 
     data = matrix(vacancy_id, c)
+    picked = [x for x in (ids or "").split(",") if x][:50]
+    if picked:
+        by_id = {r.candidate.id: r for r in data.rows}
+        data.rows = [by_id[x] for x in dict.fromkeys(picked) if x in by_id]
     content = matrix_workbook(_vacancy(c.db, c.org, vacancy_id).title, data)
-    audit(c.db, c.org, c.user.id, "vacancy.export", "vacancy", vacancy_id, format="xlsx")
+    audit(c.db, c.org, c.user.id, "vacancy.export", "vacancy", vacancy_id, format="xlsx",
+          **({"candidates": len(data.rows)} if picked else {}))
     c.db.commit()
     return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote('matrix.xlsx')}"})

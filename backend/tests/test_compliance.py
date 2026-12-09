@@ -93,6 +93,17 @@ def test_matrix_xlsx(client, fixture_bytes):
     assert ws["A1"].value == "Python" and ws["A4"].value == "Алексей Королёв" and ws["E4"].value == "Да"
 
 
+def test_matrix_xlsx_only_selected(client, fixture_bytes):
+    from openpyxl import load_workbook
+
+    v, cands = _setup(client, fixture_bytes, n=3)
+    ids = [cands[2]["id"], cands[0]["id"], "чужой-id"]
+    r = client.get(f"/api/vacancies/{v['id']}/matrix.xlsx", params={"ids": ",".join(ids)})
+    ws = load_workbook(io.BytesIO(r.content)).active
+    # Только отмеченные кандидаты, лишние id игнорируются.
+    assert ws.max_row == 5
+
+
 def test_xlsx_formula_injection_escaped():
     from app.services.export import _cell_text
 

@@ -1,0 +1,39 @@
+import type { Candidate, Decision } from './types'
+
+// Общие фильтры и сортировка списка кандидатов: одинаково работают в списке слева и в матрице.
+export type Sort = 'score' | 'name' | 'date'
+export interface Filters { q: string; decision: 'all' | 'none' | Decision; sort: Sort }
+export const DEFAULT_FILTERS: Filters = { q: '', decision: 'all', sort: 'score' }
+
+export type Group = 'good' | 'mid' | 'bad' | 'pending' | 'error'
+export const GROUPS: { id: Group; label: string }[] = [
+  { id: 'good', label: 'Сильные' },
+  { id: 'mid', label: 'Под вопросом' },
+  { id: 'bad', label: 'Не проходят' },
+  { id: 'pending', label: 'Идёт анализ' },
+  { id: 'error', label: 'Ошибка анализа' },
+]
+
+export function groupOf(c: Candidate): Group {
+  if (c.status === 'error') return 'error'
+  if (c.status !== 'done' || !c.recommendation) return 'pending'
+  return c.recommendation
+}
+
+export function isFiltered(f: Filters): boolean {
+  return f.q.trim() !== '' || f.decision !== 'all'
+}
+
+export function applyFilters(list: Candidate[], f: Filters): Candidate[] {
+  const q = f.q.trim().toLowerCase()
+  const out = list.filter((c) => {
+    if (q && !c.display_name.toLowerCase().includes(q) && !c.file_name.toLowerCase().includes(q)) return false
+    if (f.decision === 'none') return !c.decision
+    if (f.decision !== 'all') return c.decision === f.decision
+    return true
+  })
+  const byName = (a: Candidate, b: Candidate) => a.display_name.localeCompare(b.display_name, 'ru')
+  if (f.sort === 'name') return out.sort(byName)
+  if (f.sort === 'date') return out.sort((a, b) => b.created_at.localeCompare(a.created_at))
+  return out.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || byName(a, b))
+}

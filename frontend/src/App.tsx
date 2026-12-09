@@ -4,7 +4,11 @@ import { AuthScreen, ChangePassword } from './components/Auth'
 import { Users } from './components/Users'
 import { Reports } from './components/Admin'
 import { RequirementsEditor } from './components/RequirementsEditor'
+import { CandidateList } from './components/CandidateList'
 import { Compare } from './components/Compare'
+import { CompareView } from './components/CompareView'
+import { ListFilters } from './components/ListFilters'
+import { DEFAULT_FILTERS, type Filters } from './listing'
 import { Report } from './components/Report'
 import { Wizard } from './components/Wizard'
 import { Rail } from './components/Rail'
@@ -12,8 +16,8 @@ import { EvidencePane } from './components/EvidencePane'
 import { VacancyOverview, VacancyCards } from './components/VacancyOverview'
 import { Icon } from './components/Icon'
 import type { Candidate, CandidateDetail, Matrix, User, Vacancy, VacancySummary } from './types'
-import { REC, ScoreBar } from './ui'
-import { useRoute, type Route } from './router'
+
+import { MAX_COMPARE, useRoute, type Route } from './router'
 
 export default function App() {
   const [user, setUser] = useState<User | null | undefined>(undefined)
@@ -50,6 +54,7 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
   const vacancyId = 'vacancyId' in work ? work.vacancyId ?? null : null
   const candId = work.page === 'vacancies' ? work.candidateId ?? null : null
   const comparing = work.page === 'compare'
+  const compareIds = work.page === 'compare' && work.ids ? work.ids : null
 
   const [editOpen, setEditOpen] = useState(false)
   const [vacancies, setVacancies] = useState<VacancySummary[]>([])
@@ -63,6 +68,15 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
   const [evOpen, setEvOpen] = useState(() => readFlag(EV_KEY, window.innerWidth >= 1280))
   const [activeReq, setActiveReq] = useState<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
+  const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS)
+  const [selected, setSelected] = useState<string[]>([])
+  const toggleSelect = (id: string) => setSelected((s) =>
+    s.includes(id) ? s.filter((x) => x !== id) : s.length >= MAX_COMPARE ? s : [...s, id])
+  const compareSelected = () => vacancyId && selected.length >= 2 && go({ page: 'compare', vacancyId, ids: selected })
+  // Отметки живут в пределах вакансии; при открытии ссылки на сравнение отмечаем его участников.
+  useEffect(() => { setSelected([]); setFilters(DEFAULT_FILTERS) }, [vacancyId])
+  const idsKey = compareIds?.join(',') ?? ''
+  useEffect(() => { if (idsKey) setSelected(idsKey.split(',')) }, [idsKey])
 
   const activate = (id: string | null) => {
     setActiveReq(id)
@@ -161,29 +175,19 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
             <span className="muted small">{candidates.length} кандидатов</span>
             <button className="btn wide" disabled={uploading} onClick={pickFiles}>{uploading ? 'Загружаем…' : 'Загрузить резюме'}</button>
           </div>
+          <ListFilters value={filters} onChange={setFilters} compact />
           <div className="scroll">
-            {candidates.length === 0 && <p className="muted pad-s">Резюме ещё не загружены.</p>}
-            <ul className="list">
-              {candidates.map((c) => (
-                <li key={c.id}>
-                  <button className={c.id === candId ? 'item on' : 'item'} aria-current={c.id === candId} onClick={() => openCandidate(c.id)}>
-                    <span className="row between">
-                      <span className="b">{c.display_name}</span>
-                      <span className="b">{c.score !== null ? c.score : ''}</span>
-                    </span>
-                    {c.score !== null && <ScoreBar score={c.score} />}
-                    <span className="small">
-                      {c.status === 'done' && c.recommendation && <span className={REC[c.recommendation].cls + '-fg'}>{REC[c.recommendation].label}</span>}
-                      {(c.status === 'uploaded' || c.status === 'processing') && <span className="muted">анализ…</span>}
-                      {c.status === 'error' && <span className="tag-bad-fg">ошибка анализа</span>}
-                      {c.decision && <span className="muted"> · решение принято</span>}
-                      {c.stale && <span className="tag-mid-fg"> · устарел</span>}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <CandidateList candidates={candidates} filters={filters} current={candId}
+              selected={selected} onToggle={toggleSelect} onOpen={openCandidate} />
           </div>
+          {selected.length > 0 && <div className="pick-bar">
+            <span className="small">Отмечено: {selected.length} из {MAX_COMPARE}</span>
+            <div className="row" style={{ flexWrap: 'nowrap' }}>
+              <button className="btn-link small" onClick={() => setSelected([])}>Сбросить</button>
+              <button className="btn primary" disabled={selected.length < 2} onClick={compareSelected}
+                title={selected.length < 2 ? 'Отметьте ещё хотя бы одного кандидата' : undefined}>Сравнить</button>
+            </div>
+          </div>}
         </> : <>
           <div className="pane-head">
             <h2>Вакансии</h2>
@@ -209,12 +213,22 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
       <main className="main">
         {error && <div className="banner" role="alert">{error}<button className="btn-link" onClick={() => setError('')}>Скрыть</button></div>}
         <div className="main-body">
-          {comparing && vacancyId ? <>
+          {comparing && vacancyId && compareIds ? (
+            vacancy ? <CompareView ids={compareIds} requirements={vacancy.requirements} vacancyTitle={vacancy.title}
+              xlsxUrl={api.matrixXlsxUrl(vacancyId, compareIds)} onOpen={openCandidate}
+              onRemove={(id) => { const rest = compareIds.filter((x) => x !== id); setSelected(rest); go({ page: 'compare', vacancyId, ids: rest.length >= 2 ? rest : undefined }) }}
+              onBack={() => go({ page: 'compare', vacancyId })} /> : <div className="empty">Загрузка…</div>
+          ) : comparing && vacancyId ? <>
             <div className="row between" style={{ marginBottom: 16 }}>
-              <h1 style={{ fontSize: 22 }}>Сравнение{vacancy ? `: ${vacancy.title}` : ''}</h1>
-              <a className="btn" href={api.matrixXlsxUrl(vacancyId)}>Скачать XLSX</a>
+              <h1 style={{ fontSize: 22 }}>Матрица{vacancy ? `: ${vacancy.title}` : ''}</h1>
+              <div className="row no-print">
+                <button className="btn primary" disabled={selected.length < 2} onClick={compareSelected}>
+                  Сравнить отмеченных{selected.length ? ` · ${selected.length}` : ''}</button>
+                <button className="btn" onClick={() => window.print()}>Печать или PDF</button>
+                <a className="btn" href={api.matrixXlsxUrl(vacancyId)}>Скачать XLSX</a>
+              </div>
             </div>
-            <Compare matrix={matrix} onOpen={openCandidate} />
+            <Compare matrix={matrix} filters={filters} selected={selected} onToggle={toggleSelect} onOpen={openCandidate} />
           </> : detail && vacancy ? <>
             {!evOpen && <div className="row no-print" style={{ justifyContent: 'flex-end', marginBottom: 8 }}>
               <button className="btn-link small" onClick={toggleEv}><span className="row"><Icon name="panel" />Показать резюме</span></button>

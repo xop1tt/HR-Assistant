@@ -4,18 +4,23 @@ import { useCallback, useEffect, useState } from 'react'
 // без отдельной библиотеки и без настройки сервера.
 export type Route =
   | { page: 'vacancies'; vacancyId?: string; candidateId?: string }
-  | { page: 'compare'; vacancyId: string }
+  // ids — 2–5 кандидатов для сравнения рядом; без ids показывается матрица всех кандидатов.
+  | { page: 'compare'; vacancyId: string; ids?: string[] }
   | { page: 'reports' }
   | { page: 'users' }
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/
+export const MAX_COMPARE = 5
 
 export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean)
   if (parts[0] === 'reports') return { page: 'reports' }
   if (parts[0] === 'users') return { page: 'users' }
   if (parts[0] === 'v' && parts[1] && ID.test(parts[1])) {
-    if (parts[2] === 'compare') return { page: 'compare', vacancyId: parts[1] }
+    if (parts[2] === 'compare') {
+      const ids = (parts[3] ?? '').split(',').filter((x) => ID.test(x)).slice(0, MAX_COMPARE)
+      return ids.length >= 2 ? { page: 'compare', vacancyId: parts[1], ids } : { page: 'compare', vacancyId: parts[1] }
+    }
     if (parts[2] === 'c' && parts[3] && ID.test(parts[3])) return { page: 'vacancies', vacancyId: parts[1], candidateId: parts[3] }
     return { page: 'vacancies', vacancyId: parts[1] }
   }
@@ -26,7 +31,7 @@ export function formatRoute(r: Route): string {
   switch (r.page) {
     case 'reports': return '#/reports'
     case 'users': return '#/users'
-    case 'compare': return `#/v/${r.vacancyId}/compare`
+    case 'compare': return r.ids?.length ? `#/v/${r.vacancyId}/compare/${r.ids.join(',')}` : `#/v/${r.vacancyId}/compare`
     default:
       if (!r.vacancyId) return '#/'
       return r.candidateId ? `#/v/${r.vacancyId}/c/${r.candidateId}` : `#/v/${r.vacancyId}`
