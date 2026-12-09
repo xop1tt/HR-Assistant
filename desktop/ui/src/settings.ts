@@ -15,6 +15,8 @@ interface State {
   downloaded: number
   total: number | null
   ready_version: string | null
+  server_error: string
+  connecting: boolean
 }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
@@ -27,6 +29,10 @@ function render(s: State) {
   $('app-version').textContent = s.app_version
   const url = $<HTMLInputElement>('server-url')
   if (document.activeElement !== url) url.value = s.settings.server_url
+  $('server-error').textContent = s.server_error
+  show($('server-error'), !!s.server_error)
+  show($('connecting'), s.connecting)
+  $<HTMLButtonElement>('connect').disabled = s.connecting
   show($('no-key'), !s.updates_supported)
 
   const updatesOn = s.updates_supported && !busy
