@@ -62,7 +62,7 @@ def _set_requirements(v: Vacancy, items: list[s.RequirementIn]) -> None:
         text = item.text.strip()
         reuse = existing.get(text)
         r = reuse.pop(0) if reuse else Requirement(organization_id=v.organization_id, text=text)
-        r.kind, r.position = item.kind, i
+        r.kind, r.position, r.weight = item.kind, i, item.weight
         new_list.append(r)
     v.requirements[:] = new_list
 
@@ -140,6 +140,9 @@ def update_vacancy(vacancy_id: str, body: s.VacancyPatch, c: Ctx = Depends(ctx))
         v.description = body.description
     if body.requirements is not None:
         _set_requirements(v, body.requirements)
+        c.db.flush()
+        # Важность влияет только на балл: он пересчитывается по сохранённым статусам, без модели.
+        analysis_service.rescore_vacancy(v)
     audit(c.db, c.org, c.user.id, "vacancy.update", "vacancy", v.id)
     c.db.commit()
     c.db.refresh(v)
@@ -389,13 +392,44 @@ def reanalyze_vacancy(vacancy_id: str, background: BackgroundTasks, only_stale: 
     return [_cand_out(x) for x in touched]
 
 
+def _summary_out(v: Vacancy) -> dict:
+    cur = v.ai_summary
+    pool = len(analysis_service._pool(v))
+    return {"summary": cur, "stale": bool(cur) and cur.get("basis") != analysis_service.summary_basis(v),
+            "pool": pool}
+
+
+@router.get("/vacancies/{vacancy_id}/summary")
+def get_vacancy_summary(vacancy_id: str, c: Ctx = Depends(ctx)):
+    """Сводка ИИ по пулу кандидатов; stale — после неё появились новые анализы или изменились требования."""
+    return _summary_out(_vacancy(c.db, c.org, vacancy_id))
+
+
+@router.post("/vacancies/{vacancy_id}/summary")
+def make_vacancy_summary(vacancy_id: str, c: Ctx = Depends(ctx)):
+    v = _vacancy(c.db, c.org, vacancy_id)
+    _limit(c, 0)  # бюджет организации; дневной лимит пользователя считает анализы резюме
+    try:
+        analysis_service.summarize_vacancy(c.db, v, c.user.id)
+    except analysis_service.SummaryError as exc:
+        raise HTTPException(409, str(exc))
+    except ProviderError as exc:
+        c.db.commit()
+        if exc.kind == "policy":
+            raise HTTPException(409, str(exc))
+        raise HTTPException(502, "Модель недоступна или ответила некорректно, попробуйте позже")
+    audit(c.db, c.org, c.user.id, "vacancy.summary", "vacancy", v.id)
+    c.db.commit()
+    return _summary_out(v)
+
+
 @router.post("/vacancies/{vacancy_id}/duplicate", response_model=s.VacancyOut, status_code=201)
 def duplicate_vacancy(vacancy_id: str, c: Ctx = Depends(ctx)):
     """Новая вакансия по образцу: те же описание и требования, без кандидатов."""
     src = _vacancy(c.db, c.org, vacancy_id)
     v = Vacancy(organization_id=c.org, title=f"{src.title} (копия)"[:255], description=src.description)
     c.db.add(v)
-    _set_requirements(v, [s.RequirementIn(text=r.text, kind=r.kind) for r in src.requirements])
+    _set_requirements(v, [s.RequirementIn(text=r.text, kind=r.kind, weight=r.weight or 1) for r in src.requirements])
     c.db.flush()
     audit(c.db, c.org, c.user.id, "vacancy.create", "vacancy", v.id, copied_from=src.id)
     c.db.commit()

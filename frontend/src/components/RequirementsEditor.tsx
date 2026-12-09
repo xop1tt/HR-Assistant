@@ -5,7 +5,7 @@ import { KIND_LABEL } from '../ui'
 
 export function RequirementsEditor({ vacancy, onClose, onSaved }: { vacancy: Vacancy; onClose: () => void; onSaved: () => void }) {
   const [title, setTitle] = useState(vacancy.title)
-  const [reqs, setReqs] = useState<RequirementIn[]>(vacancy.requirements.map(({ text, kind }) => ({ text, kind })))
+  const [reqs, setReqs] = useState<RequirementIn[]>(vacancy.requirements.map(({ text, kind, weight }) => ({ text, kind, weight: weight ?? 1 })))
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const update = (i: number, patch: Partial<RequirementIn>) => setReqs(reqs.map((r, j) => (j === i ? { ...r, ...patch } : r)))
@@ -31,7 +31,7 @@ export function RequirementsEditor({ vacancy, onClose, onSaved }: { vacancy: Vac
           <label className="field">Название
             <input value={title} onChange={(e) => setTitle(e.target.value)} />
           </label>
-          <p className="muted small">После сохранения уже проанализированные резюме будут отмечены как устаревшие. Их можно пересчитать одной кнопкой.</p>
+          <p className="muted small">Если изменить текст или тип требования, уже проанализированные резюме будут отмечены как устаревшие: их можно пересчитать одной кнопкой. Важность меняет только балл, он пересчитывается сразу и без обращения к модели.</p>
           {reqs.map((r, i) => (
             <div key={i} className="req-edit">
               <input aria-label={`Требование ${i + 1}`} value={r.text} onChange={(e) => update(i, { text: e.target.value })} />
@@ -39,10 +39,15 @@ export function RequirementsEditor({ vacancy, onClose, onSaved }: { vacancy: Vac
                 <option value="must">{KIND_LABEL.must}</option>
                 <option value="nice">{KIND_LABEL.nice}</option>
               </select>
+              <select aria-label="Важность требования" value={r.weight ?? 1} onChange={(e) => update(i, { weight: Number(e.target.value) })}>
+                <option value={1}>обычное</option>
+                <option value={2}>важное ×2</option>
+                <option value={3}>ключевое ×3</option>
+              </select>
               <button className="btn-link" onClick={() => setReqs(reqs.filter((_, j) => j !== i))}>Удалить</button>
             </div>
           ))}
-          <div><button className="btn" onClick={() => setReqs([...reqs, { text: '', kind: 'must' }])}>Добавить требование</button></div>
+          <div><button className="btn" onClick={() => setReqs([...reqs, { text: '', kind: 'must', weight: 1 }])}>Добавить требование</button></div>
           {error && <p className="error-box" role="alert">{error}</p>}
         </div>
         <footer className="wizard-foot">

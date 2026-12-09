@@ -113,7 +113,7 @@ a { color: var(--accent); }
 .field { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
 input:not([type]), input[type=text], textarea, select { font: inherit; font-weight: 400; padding: 9px 12px; border: 1px solid var(--line2); border-radius: 8px; background: var(--card); color: var(--ink); }
 textarea { resize: vertical; }
-.req-edit { display: grid; grid-template-columns: 1fr 160px auto; gap: 8px; align-items: center; }
+.req-edit { display: grid; grid-template-columns: 1fr 160px 170px auto; gap: 8px; align-items: center; }
 .drop { border: 2px dashed var(--line2); border-radius: 12px; padding: 28px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .drop p { margin: 0; }
 .drop.over { border-color: var(--accent); background: var(--accent-soft); }
@@ -436,3 +436,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .second { border: 1px solid var(--line, #333); border-radius: 10px; padding: 12px 14px; }
 .second h3 { margin: 0; }
 .second-diffs { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+
+/* Сводка ИИ по пулу */
+.pool-leaders { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+.pool-leaders button { font-weight: 700; }

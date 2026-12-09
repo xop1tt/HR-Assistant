@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from ..ai import prompts
 from ..ai.base import LLMRequest, ProviderError
 from ..ai.router import AIRouter, RouterError
-from ..ai.schemas import CandidateAnalysis, ExtractedRequirements, RequirementCheck
+from ..ai.schemas import CandidateAnalysis, ExtractedRequirements, RequirementCheck, VacancySummaryAI
 from ..config import get_settings
 from ..models import Analysis, Candidate
 
@@ -76,10 +76,13 @@ def extract_requirements(description: str, router: AIRouter | None = None, db: S
 
 def score(requirements: list[dict], checks: dict[str, str]) -> tuple[int, str]:
     """Итоговый балл и рекомендация считаются на сервере по статусам — одинаково для всех моделей."""
-    total = sum(WEIGHTS[r["kind"]] for r in requirements)
+    def w(r: dict) -> float:
+        return WEIGHTS[r["kind"]] * (r.get("weight") or 1)
+
+    total = sum(w(r) for r in requirements)
     if not total:
         return 0, "mid"
-    got = sum(WEIGHTS[r["kind"]] * STATUS_VALUE[checks.get(r["id"], "unknown")] for r in requirements)
+    got = sum(w(r) * STATUS_VALUE[checks.get(r["id"], "unknown")] for r in requirements)
     value = round(100 * got / total)
     must_failed = any(r["kind"] == "must" and checks.get(r["id"]) == "no" for r in requirements)
     if must_failed or value < 50:
@@ -152,6 +155,31 @@ def _request(candidate: Candidate) -> tuple[list[dict], LLMRequest]:
     )
 
 
+def weighted(vacancy) -> list[dict]:
+    return [{"id": r.id, "kind": r.kind, "weight": r.weight or 1} for r in vacancy.requirements]
+
+
+def score_result(vacancy, result: dict) -> tuple[int, str]:
+    checks = {c["requirement_id"]: c["status"] for c in (result or {}).get("requirements", [])}
+    return score(weighted(vacancy), checks)
+
+
+def rescore_vacancy(vacancy) -> int:
+    """Пересчитать балл последних анализов после смены важности требований. Анализы по старым
+    формулировкам не трогаются: они устарели и пересчитываются моделью."""
+    current = requirements_hash(vacancy.requirements)
+    n = 0
+    for cand in vacancy.candidates:
+        a = cand.latest_analysis
+        if a is None or a.requirements_hash != current:
+            continue
+        value, rec = score_result(vacancy, a.result)
+        if (value, rec) != (a.score, a.recommendation):
+            a.score, a.recommendation = value, rec
+            n += 1
+    return n
+
+
 def model_report(db: Session, candidate: Candidate, router: AIRouter, role: str, user_id: str | None = None,
                  fresh: bool = False) -> Report:
     """Отчёт модели роли role. Тот же вход уже был — отчёт берётся из прошлого анализа без вызова модели
@@ -161,12 +189,13 @@ def model_report(db: Session, candidate: Candidate, router: AIRouter, role: str,
     prev = None if fresh else cached_analysis(db, candidate.organization_id, key)
     if prev is not None:
         result = {k: v for k, v in (prev.result or {}).items() if k not in ("meta", "second_opinion")}
-        return Report(result=result, score=prev.score, recommendation=prev.recommendation, provider=prev.provider,
+        value, rec = score_result(candidate.vacancy, result)
+        return Report(result=result, score=value, recommendation=rec, provider=prev.provider,
                       model=prev.model, prompt_version=prev.prompt_version, input_hash=key, cached=True)
     res = _run(db, candidate.organization_id, router, role, request, CandidateAnalysis,
                user_id=user_id, candidate_id=candidate.id)
     data = normalize_checks(res.data, requirements)
-    value, rec = score(requirements, {c.requirement_id: c.status for c in data.requirements})
+    value, rec = score(weighted(candidate.vacancy), {c.requirement_id: c.status for c in data.requirements})
     return Report(result={**data.model_dump(), "_fallback": res.fallback}, score=value, recommendation=rec,
                   provider=res.provider, model=res.model, prompt_version=prompts.PROMPT_VERSION, input_hash=key)
 
@@ -214,6 +243,59 @@ def analyze_candidate(db: Session, candidate: Candidate, router: AIRouter | None
     full_rep = model_report(db, candidate, router, "strong", user_id, fresh)
     return _store(db, candidate, full_rep, {"stage": "full", "screen": {
         "score": screen.score, "recommendation": screen.recommendation, "model": screen.model}})
+
+
+# ---------- Сводка по вакансии ----------
+
+SUMMARY_MAX = 40  # кандидатов в одном запросе: лучшие по баллу
+
+
+def _pool(vacancy) -> list[tuple[Candidate, Analysis]]:
+    current = requirements_hash(vacancy.requirements)
+    pool = [(c, c.latest_analysis) for c in vacancy.candidates
+            if c.status == "done" and c.latest_analysis is not None and c.latest_analysis.requirements_hash == current]
+    pool.sort(key=lambda x: -x[1].score)
+    return pool[:SUMMARY_MAX]
+
+
+def summary_basis(vacancy) -> str:
+    """Отпечаток того, по чему писалась сводка: требования и анализы кандидатов. Изменился — сводка устарела."""
+    import hashlib
+
+    data = requirements_hash(vacancy.requirements) + "|" + ",".join(sorted(a.id for _, a in _pool(vacancy)))
+    data += "|" + ",".join(f"{r.id}:{r.weight or 1}" for r in vacancy.requirements)
+    return hashlib.sha256(data.encode()).hexdigest()
+
+
+class SummaryError(Exception):
+    """Сводку сделать нельзя: текст показывается пользователю."""
+
+
+def summarize_vacancy(db: Session, vacancy, user_id: str | None = None) -> dict:
+    """Короткая сводка ИИ по пулу. В модель уходят только метки К1…, баллы, статусы и сводки анализов
+    (они уже написаны по обезличенным резюме), без имён и файлов."""
+    pool = _pool(vacancy)
+    if len(pool) < 2:
+        raise SummaryError("Для сводки нужно хотя бы два проанализированных кандидата по текущим требованиям")
+    labels = {f"К{i + 1}": c.id for i, (c, _) in enumerate(pool)}
+    requirements = [{"id": r.id, "text": r.text, "kind": r.kind, "weight": r.weight or 1} for r in vacancy.requirements]
+    cands = [{"label": f"К{i + 1}", "score": a.score, "recommendation": a.recommendation,
+              "statuses": {x["requirement_id"]: x["status"] for x in (a.result or {}).get("requirements", [])},
+              "summary": (a.result or {}).get("summary", "")[:600]}
+             for i, (_, a) in enumerate(pool)]
+    request = LLMRequest(task="summarize_vacancy", system=prompts.SUMMARY_SYSTEM,
+                         user=prompts.summary_user(vacancy.title, requirements, cands),
+                         payload={"requirements": requirements, "candidates": cands}, max_tokens=1500)
+    router = router_for(db, vacancy.organization_id)
+    res = _run(db, vacancy.organization_id, router, "strong", request, VacancySummaryAI, user_id=user_id)
+    data = res.data
+    leaders = [{"candidate_id": labels[x.candidate], "label": x.candidate, "why": x.why}
+               for x in data.leaders if x.candidate in labels][:3]
+    out = {"summary": data.summary, "leaders": leaders, "gaps": data.gaps, "advice": data.advice,
+           "labels": labels, "count": len(pool), "basis": summary_basis(vacancy),
+           "provider": res.provider, "model": res.model, "created_at": datetime.now(timezone.utc).isoformat()}
+    vacancy.ai_summary = out
+    return out
 
 
 class SecondOpinionError(Exception):

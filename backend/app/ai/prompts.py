@@ -48,3 +48,25 @@ def analyze_user(vacancy_title: str, requirements: list[dict], resume_text: str)
         f"Вакансия: {vacancy_title}\n\nТребования (id, text, kind):\n{reqs}\n\n"
         f"Обезличенное резюме:\n<<<\n{resume_text}\n>>>"
     )
+
+
+SUMMARY_SYSTEM = f"""Ты помощник рекрутера. Тебе даны требования вакансии и итоги анализа кандидатов на неё:
+у каждого кандидата метка (К1, К2, …), балл 0–100, рекомендация и статусы по требованиям.
+Напиши короткую сводку по пулу для рекрутера: кто выглядит сильнее и почему, каких требований
+не хватает большинству, что уточнить на интервью или поменять в поиске.
+Называй кандидатов только метками. Не придумывай фактов, которых нет во входных данных.
+{RULES}
+Схема ответа:
+{{"summary": "2-4 предложения о пуле в целом",
+  "leaders": [{{"candidate": "К1", "why": "чем выделяется, со ссылкой на требования"}}],
+  "gaps": ["требование, которого не хватает большинству, и что с этим делать"],
+  "advice": "один практический совет по следующему шагу"}}
+В leaders не больше трёх кандидатов, и только с рекомендацией good или mid."""
+
+
+def summary_user(vacancy_title: str, requirements: list[dict], candidates: list[dict]) -> str:
+    return (
+        f"Вакансия: {vacancy_title}\n\nТребования (id, text, kind, weight — важность 1–3):\n"
+        f"{json.dumps(requirements, ensure_ascii=False, indent=1)}\n\n"
+        f"Кандидаты:\n{json.dumps(candidates, ensure_ascii=False, indent=1)}"
+    )

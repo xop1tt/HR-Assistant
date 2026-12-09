@@ -4,7 +4,8 @@ export type Recommendation = 'good' | 'mid' | 'bad'
 export type Decision = 'invite' | 'reserve' | 'reject'
 export type RejectReason = 'requirements' | 'experience' | 'conditions' | 'declined' | 'other'
 
-export interface RequirementIn { text: string; kind: Kind }
+// weight — важность внутри типа: 1 обычная, 2 повышенная, 3 ключевая.
+export interface RequirementIn { text: string; kind: Kind; weight?: number }
 export interface Requirement extends RequirementIn { id: string; position: number }
 
 export interface VacancySummary {
@@ -139,3 +140,9 @@ export interface Analytics {
   }
   retention: null | { days: number; due_7d: number | null }
 }
+
+export interface PoolSummary {
+  summary: string; leaders: { candidate_id: string; label: string; why: string }[]; gaps: string[]; advice: string
+  count: number; provider: string; model: string; created_at: string
+}
+export interface VacancyPoolSummary { summary: PoolSummary | null; stale: boolean; pool: number }

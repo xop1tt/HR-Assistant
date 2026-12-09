@@ -182,6 +182,26 @@ def analyze(payload: dict) -> dict:
     }
 
 
+def summarize_pool(payload: dict) -> dict:
+    """Детерминированная сводка по пулу: лидеры по баллу и требования, которых не хватает большинству."""
+    cands = payload["candidates"]
+    reqs = {r["id"]: r["text"] for r in payload["requirements"]}
+    ranked = sorted((c for c in cands if c["recommendation"] != "bad"), key=lambda c: -c["score"])[:3]
+    leaders = [{"candidate": c["label"], "why": "подтверждены: " + (", ".join(
+        reqs[r] for r, st in c["statuses"].items() if st == "yes" and r in reqs) or "нет подтверждённых требований")}
+        for c in ranked]
+    gaps = []
+    for rid, text in reqs.items():
+        weak = sum(1 for c in cands if c["statuses"].get(rid, "unknown") in ("unknown", "no"))
+        if cands and weak * 2 > len(cands):
+            gaps.append(f"{text}: не подтверждено у {weak} из {len(cands)} — уточните на интервью")
+    good = sum(1 for c in cands if c["recommendation"] == "good")
+    return {"summary": f"Проанализировано кандидатов: {len(cands)}, рекомендованы к интервью: {good}.",
+            "leaders": leaders, "gaps": gaps,
+            "advice": "Начните с лидеров; по пробелам задайте вопросы из досье." if leaders else
+                      "Подходящих кандидатов пока нет: проверьте, не слишком ли строгие обязательные требования."}
+
+
 class MockProvider:
     def __init__(self, name: str = "mock", model: str = "mock-keyword-v1", fail: bool = False):
         self.name = name
@@ -195,6 +215,8 @@ class MockProvider:
             data = {"requirements": extract_requirements(request.payload["description"])}
         elif request.task == "analyze_candidate":
             data = analyze(request.payload)
+        elif request.task == "summarize_vacancy":
+            data = summarize_pool(request.payload)
         else:
             raise ProviderError(f"mock: неизвестная задача {request.task}")
         content = json.dumps(data, ensure_ascii=False)

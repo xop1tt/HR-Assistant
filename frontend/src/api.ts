@@ -1,4 +1,4 @@
-import type { AIBudget, Analytics, AIProvider, AIProviderIn, AISettings, AIUsage, AnalysisVersion, AuditEvent, Candidate, CandidateDetail, Decision, HistoryEvent, Matrix, Metrics, QueueItem, RejectReason, RequirementIn, Today, UploadResult, User, Vacancy, VacancySummary } from './types'
+import type { AIBudget, Analytics, AIProvider, AIProviderIn, AISettings, AIUsage, AnalysisVersion, AuditEvent, Candidate, CandidateDetail, Decision, HistoryEvent, Matrix, Metrics, QueueItem, RejectReason, RequirementIn, Today, VacancyPoolSummary, UploadResult, User, Vacancy, VacancySummary } from './types'
 
 export class ApiError extends Error {
   constructor(message: string, public status: number) { super(message) }
@@ -64,6 +64,8 @@ export const api = {
   matrixXlsxUrl: (vacancyId: string, ids?: string[]) =>
     `/api/vacancies/${vacancyId}/matrix.xlsx${ids?.length ? `?ids=${ids.map(encodeURIComponent).join(',')}` : ''}`,
   setConsent: (id: string, consent: 'unknown' | 'given' | 'withdrawn') => req<Candidate | null>(`/candidates/${id}/consent`, json('PUT', { consent })),
+  vacancySummary: (id: string) => req<VacancyPoolSummary>(`/vacancies/${id}/summary`),
+  makeVacancySummary: (id: string) => req<VacancyPoolSummary>(`/vacancies/${id}/summary`, { method: 'POST' }),
   reanalyzeVacancy: (id: string) => req<Candidate[]>(`/vacancies/${id}/reanalyze`, { method: 'POST' }),
   duplicateVacancy: (id: string) => req<Vacancy>(`/vacancies/${id}/duplicate`, { method: 'POST' }),
   organization: () => req<{ id: string; name: string; retention_days: number }>('/organization'),
