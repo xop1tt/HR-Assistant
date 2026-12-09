@@ -16,6 +16,7 @@ from ..services import analysis as analysis_service
 from ..services.anonymize import anonymize
 from ..services.extraction import ExtractionError, extract_text
 from ..services.retention import delete_candidate_data
+from ..services.quotes import locate_all
 from ..services.zipupload import MAX_FILES, ZIP_MAX_BYTES, ZipError, safe_name as _safe_name, unpack_zip
 from ..storage import get_storage
 from . import schemas as s
@@ -218,7 +219,11 @@ def get_candidate(candidate_id: str, c: Ctx = Depends(ctx)):
     return s.CandidateDetail(**_cand_out(cand).model_dump(),
                              analysis=s.AnalysisOut.model_validate(a) if a else None,
                              anonymized_text=cand.anonymized_text,
-                             removed_personal_data=anonymize(cand.raw_text).removed)
+                             removed_personal_data=anonymize(cand.raw_text).removed,
+                             evidence_spans=locate_all(cand.anonymized_text, {
+                                 x["requirement_id"]: x.get("evidence", "")
+                                 for x in (a.result.get("requirements", []) if a else [])
+                                 if x.get("status") != "unknown"}))
 
 
 @router.get("/candidates/{candidate_id}/file")

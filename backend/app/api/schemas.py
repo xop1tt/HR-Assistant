@@ -87,6 +87,8 @@ class CandidateDetail(CandidateOut):
     analysis: AnalysisOut | None
     anonymized_text: str
     removed_personal_data: dict[str, int] = {}
+    # Положение цитаты-основания в anonymized_text по id требования: [начало, конец).
+    evidence_spans: dict[str, tuple[int, int]] = {}
 
 
 class ConsentIn(BaseModel):
