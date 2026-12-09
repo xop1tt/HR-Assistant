@@ -11,6 +11,7 @@ export type Route =
   | { page: 'reports' }
   | { page: 'users' }
   | { page: 'ai' }
+  | { page: 'settings' }
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/
 export const MAX_COMPARE = 5
@@ -20,6 +21,7 @@ export function parseRoute(hash: string): Route {
   if (parts[0] === 'reports') return { page: 'reports' }
   if (parts[0] === 'users') return { page: 'users' }
   if (parts[0] === 'ai') return { page: 'ai' }
+  if (parts[0] === 'settings') return { page: 'settings' }
   if (parts[0] === 'v' && parts[1] && ID.test(parts[1])) {
     if (parts[2] === 'triage') {
       return parts[3] && ID.test(parts[3]) ? { page: 'triage', vacancyId: parts[1], candidateId: parts[3] } : { page: 'triage', vacancyId: parts[1] }
@@ -39,6 +41,7 @@ export function formatRoute(r: Route): string {
     case 'reports': return '#/reports'
     case 'users': return '#/users'
     case 'ai': return '#/ai'
+    case 'settings': return '#/settings'
     case 'triage': return r.candidateId ? `#/v/${r.vacancyId}/triage/${r.candidateId}` : `#/v/${r.vacancyId}/triage`
     case 'compare': return r.ids?.length ? `#/v/${r.vacancyId}/compare/${r.ids.join(',')}` : `#/v/${r.vacancyId}/compare`
     default:

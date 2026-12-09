@@ -48,6 +48,8 @@ export interface UploadResult { candidates: Candidate[]; errors: { file_name: st
 export interface User {
   id: string; email: string; name: string; role: 'admin' | 'recruiter'; is_active: boolean
   must_change_password: boolean; organization_id: string; organization_name: string
+  // Локальный режим настольной программы: один пользователь, без входа и сотрудников.
+  local_mode?: boolean
 }
 
 export interface AuditEvent {

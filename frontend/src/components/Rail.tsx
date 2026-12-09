@@ -31,9 +31,10 @@ export function Rail({ user, route, vacancyId, go, onNewVacancy, onChangePasswor
       {link('cols', 'Сравнение', route.page === 'compare', () => vacancyId && go({ page: 'compare', vacancyId }), !vacancyId, 'Сначала выберите вакансию')}
       {link('plus', 'Новая вакансия', false, onNewVacancy)}
       {link('chart', 'Отчёты', route.page === 'reports', () => go({ page: 'reports' }))}
-      {user.role === 'admin' && link('org', 'Пользователи', route.page === 'users', () => go({ page: 'users' }))}
+      {user.role === 'admin' && !user.local_mode && link('org', 'Пользователи', route.page === 'users', () => go({ page: 'users' }))}
       {user.role === 'admin' && link('chip', 'Настройки ИИ', route.page === 'ai', () => go({ page: 'ai' }))}
       <span className="rail-sp" />
+      {link('gear', 'Настройки', route.page === 'settings', () => go({ page: 'settings' }))}
       {link(collapsed ? 'expand' : 'collapse', 'Свернуть меню', false, toggle)}
       <div className="rail-user" onKeyDown={(e) => { if (e.key === 'Escape') setMenuOpen(false) }}>
         <button className="rail-link" aria-haspopup="true" aria-expanded={menuOpen} title={collapsed ? user.name || user.email : undefined}
@@ -41,10 +42,10 @@ export function Rail({ user, route, vacancyId, go, onNewVacancy, onChangePasswor
           <Icon name="user" /><span className="label" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{user.name || user.email}</span>
         </button>
         {menuOpen && <div className="menu-list" onClick={() => setMenuOpen(false)}>
-          <div className="muted small pad-s">{user.organization_name} · {user.role === 'admin' ? 'владелец' : 'рекрутер'}</div>
-          <button className="menu-item" onClick={onChangePassword}>Сменить пароль</button>
+          <div className="muted small pad-s">{user.local_mode ? 'Работа на этом компьютере' : `${user.organization_name} · ${user.role === 'admin' ? 'владелец' : 'рекрутер'}`}</div>
+          {!user.local_mode && <button className="menu-item" onClick={onChangePassword}>Сменить пароль</button>}
           <a className="menu-item" href={SOURCE_URL} target="_blank" rel="noreferrer">Исходный код (AGPL-3.0)</a>
-          <button className="menu-item" onClick={onLogout}>Выйти</button>
+          {!user.local_mode && <button className="menu-item" onClick={onLogout}>Выйти</button>}
         </div>}
       </div>
     </nav>

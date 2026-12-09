@@ -1,6 +1,8 @@
+import hmac
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
@@ -24,6 +26,8 @@ class UserOut(BaseModel):
     must_change_password: bool
     organization_id: str
     organization_name: str = ""
+    # Локальный режим настольной программы: один пользователь, без входа и без сотрудников.
+    local_mode: bool = False
 
 
 class LoginIn(BaseModel):
@@ -60,7 +64,7 @@ def user_out(db: Session, u: User) -> UserOut:
     org = db.get(Organization, u.organization_id)
     return UserOut(id=u.id, email=u.email, name=u.name, role=u.role, is_active=u.is_active,
                    must_change_password=u.must_change_password, organization_id=u.organization_id,
-                   organization_name=org.name if org else "")
+                   organization_name=org.name if org else "", local_mode=get_settings().local_mode)
 
 
 def _start_session(db: Session, response: Response, user: User) -> None:
@@ -72,6 +76,32 @@ def _start_session(db: Session, response: Response, user: User) -> None:
                         secure=s.cookie_secure, samesite="strict", path="/api")
 
 
+LOCAL_EMAIL = "owner@local"
+
+
+def _local_owner(db: Session) -> User:
+    """Единственный пользователь локального режима; создаётся при первом запуске."""
+    user = db.scalar(select(User).where(User.email == LOCAL_EMAIL))
+    if user is not None:
+        return user
+    org = Organization(name="Мой компьютер")
+    db.add(org)
+    db.flush()
+    # Пароль не нужен: вход только по токену программы. Случайный хэш, чтобы им нельзя было войти.
+    user = User(organization_id=org.id, email=LOCAL_EMAIL, name="Владелец",
+                password_hash=hash_password(new_token()[0]), role="admin")
+    db.add(user)
+    db.flush()
+    set_org(db, org.id)
+    audit(db, org.id, user.id, "organization.create", "organization", org.id, local=True)
+    return user
+
+
+def _local_only() -> None:
+    if get_settings().local_mode:
+        raise HTTPException(403, "В локальном режиме вход не нужен")
+
+
 def _check_password(password: str) -> None:
     problem = password_problem(password)
     if problem:
@@ -80,12 +110,29 @@ def _check_password(password: str) -> None:
 
 @router.get("/auth/config")
 def auth_config(db: Session = Depends(get_db)):
+    s = get_settings()
     has_orgs = db.scalar(select(func.count()).select_from(User)) > 0
-    return {"signup_allowed": get_settings().allow_signup or not has_orgs, "first_run": not has_orgs}
+    return {"signup_allowed": not s.local_mode and (s.allow_signup or not has_orgs), "first_run": not has_orgs,
+            "local_mode": s.local_mode}
+
+
+@router.get("/auth/local", include_in_schema=False)
+def local_login(token: str, db: Session = Depends(get_db)):
+    """Вход настольной программы в свой локальный движок. Токен знает только программа,
+    он меняется при каждом запуске; в серверном режиме адрес не работает."""
+    s = get_settings()
+    if not s.local_mode or not s.local_token or not hmac.compare_digest(token, s.local_token):
+        raise HTTPException(404, "Not Found")
+    user = _local_owner(db)
+    response = RedirectResponse("/", status_code=303)
+    _start_session(db, response, user)
+    db.commit()
+    return response
 
 
 @router.post("/auth/register", response_model=UserOut, status_code=201)
 def register(body: RegisterIn, response: Response, db: Session = Depends(get_db)):
+    _local_only()
     first = db.scalar(select(func.count()).select_from(User)) == 0
     if not (first or get_settings().allow_signup):
         raise HTTPException(403, "Регистрация закрыта. Попросите администратора добавить вас.")
@@ -109,6 +156,7 @@ def register(body: RegisterIn, response: Response, db: Session = Depends(get_db)
 
 @router.post("/auth/login", response_model=UserOut)
 def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
+    _local_only()
     s = get_settings()
     email = body.email.lower()
     ip_key = f"ip:{request.client.host if request.client else '-'}"
@@ -169,6 +217,8 @@ def list_users(c: Ctx = Depends(admin_ctx)):
 
 @router.post("/users", response_model=UserOut, status_code=201)
 def create_user(body: UserCreateIn, c: Ctx = Depends(admin_ctx)):
+    if get_settings().local_mode:
+        raise HTTPException(403, "Сотрудники появятся после подключения к серверу")
     _check_password(body.temporary_password)
     email = body.email.lower()
     if c.db.scalar(select(User).where(func.lower(User.email) == email)):

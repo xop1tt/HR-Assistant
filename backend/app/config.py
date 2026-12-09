@@ -51,6 +51,13 @@ class Settings(BaseSettings):
     # В SaaS оставьте выключенным: иначе через настройки ИИ можно обращаться к внутренним адресам.
     ai_allow_private_hosts: bool = False
     max_upload_mb: int = 10
+
+    # Локальный режим настольной программы: один пользователь на своём компьютере, без сервера.
+    # Движок слушает только 127.0.0.1, вход — по одноразовому для запуска токену от программы.
+    local_mode: bool = False
+    local_token: str = ""
+    # Папка со сборкой фронтенда: движок сам раздаёт интерфейс (в проде это делает Caddy).
+    static_dir: Path | None = None
     cors_origins: list[str] = []
 
     # Вход. Регистрация новой организации: всегда разрешена для самой первой,
@@ -61,7 +68,7 @@ class Settings(BaseSettings):
     login_max_attempts: int = 5
     login_window_seconds: int = 900
 
-    @field_validator("ai_config_path", "s3_endpoint_url", mode="before")
+    @field_validator("ai_config_path", "s3_endpoint_url", "static_dir", mode="before")
     @classmethod
     def _empty_is_none(cls, v):
         # Пустая переменная окружения (например, из docker compose) — то же, что не задана.
