@@ -1,4 +1,4 @@
-import type { Candidate, CandidateDetail, Decision, Matrix, RequirementIn, UploadResult, User, Vacancy, VacancySummary, AuditEvent, Metrics } from './types'
+import type { AuditEvent, Candidate, CandidateDetail, Decision, Matrix, Metrics, RejectReason, RequirementIn, UploadResult, User, Vacancy, VacancySummary } from './types'
 
 export class ApiError extends Error {
   constructor(message: string, public status: number) { super(message) }
@@ -51,7 +51,8 @@ export const api = {
   },
   candidate: (id: string) => req<CandidateDetail>(`/candidates/${id}`),
   reanalyze: (id: string) => req<Candidate>(`/candidates/${id}/reanalyze`, { method: 'POST' }),
-  decide: (id: string, decision: Decision | null) => req<Candidate>(`/candidates/${id}/decision`, json('PUT', { decision })),
+  decide: (id: string, decision: Decision | null, why?: { reason: RejectReason; comment: string }) =>
+    req<Candidate>(`/candidates/${id}/decision`, json('PUT', { decision, ...why })),
   matrix: (vacancyId: string) => req<Matrix>(`/vacancies/${vacancyId}/matrix`),
   fileUrl: (id: string) => `/api/candidates/${id}/file`,
   exportUrl: (id: string) => `/api/candidates/${id}/export`,

@@ -27,6 +27,7 @@ export function Rail({ user, route, vacancyId, go, onNewVacancy, onChangePasswor
         <span className="txt">HR Assistant<span className="org">{user.organization_name}</span></span>
       </div>
       {link('brief', 'Вакансии', route.page === 'vacancies', () => go({ page: 'vacancies', vacancyId: vacancyId ?? undefined }))}
+      {link('triage', 'Разбор по одному', route.page === 'triage', () => vacancyId && go({ page: 'triage', vacancyId }), !vacancyId, 'Сначала выберите вакансию')}
       {link('cols', 'Сравнение', route.page === 'compare', () => vacancyId && go({ page: 'compare', vacancyId }), !vacancyId, 'Сначала выберите вакансию')}
       {link('plus', 'Новая вакансия', false, onNewVacancy)}
       {link('chart', 'Отчёты', route.page === 'reports', () => go({ page: 'reports' }))}

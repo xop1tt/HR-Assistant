@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import type { AuditEvent, Metrics, User } from '../types'
+import { REJECT_REASONS } from './RejectDialog'
+
+const REASON_LABEL: Record<string, string> = Object.fromEntries(REJECT_REASONS.map((r) => [r.id, r.label.toLowerCase()]))
 
 const ACTIONS: Record<string, string> = {
   'auth.login': 'Вход', 'auth.password_change': 'Смена пароля', 'organization.create': 'Создана организация',
@@ -89,7 +92,7 @@ export function Reports({ me, onClose }: { me: User; onClose: () => void }) {
                   <tr key={a.id}>
                     <td className="small">{new Date(a.created_at).toLocaleString('ru-RU')}</td>
                     <td className="small">{a.user_email}</td>
-                    <td className="small">{ACTIONS[a.action] ?? a.action}{typeof a.details.reason === 'string' ? ` (${a.details.reason})` : ''}</td>
+                    <td className="small">{ACTIONS[a.action] ?? a.action}{typeof a.details.reason === 'string' ? ` (${REASON_LABEL[a.details.reason] ?? a.details.reason}${typeof a.details.comment === 'string' ? `: ${a.details.comment}` : ''})` : ''}</td>
                   </tr>
                 ))}</tbody>
               </table>

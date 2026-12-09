@@ -15,6 +15,9 @@ const PATHS = {
   back: 'M15 6l-6 6 6 6',
   alert: 'M12 3l10 18H2zM12 10v4M12 17.5v.01',
   lock: 'M6 11h12v10H6zM8 11V7a4 4 0 018 0v4',
+  // Стопка карточек: разбор кандидатов по одному.
+  triage: 'M7 4h10v13H7zM4 8v12h12',
+  keyboard: 'M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M8 14h8',
 } as const
 
 export type IconName = keyof typeof PATHS

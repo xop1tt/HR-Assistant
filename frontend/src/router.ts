@@ -6,6 +6,8 @@ export type Route =
   | { page: 'vacancies'; vacancyId?: string; candidateId?: string }
   // ids — 2–5 кандидатов для сравнения рядом; без ids показывается матрица всех кандидатов.
   | { page: 'compare'; vacancyId: string; ids?: string[] }
+  // Разбор по одному: очередь кандидатов без решения, candidateId — текущий.
+  | { page: 'triage'; vacancyId: string; candidateId?: string }
   | { page: 'reports' }
   | { page: 'users' }
 
@@ -17,6 +19,9 @@ export function parseRoute(hash: string): Route {
   if (parts[0] === 'reports') return { page: 'reports' }
   if (parts[0] === 'users') return { page: 'users' }
   if (parts[0] === 'v' && parts[1] && ID.test(parts[1])) {
+    if (parts[2] === 'triage') {
+      return parts[3] && ID.test(parts[3]) ? { page: 'triage', vacancyId: parts[1], candidateId: parts[3] } : { page: 'triage', vacancyId: parts[1] }
+    }
     if (parts[2] === 'compare') {
       const ids = (parts[3] ?? '').split(',').filter((x) => ID.test(x)).slice(0, MAX_COMPARE)
       return ids.length >= 2 ? { page: 'compare', vacancyId: parts[1], ids } : { page: 'compare', vacancyId: parts[1] }
@@ -31,6 +36,7 @@ export function formatRoute(r: Route): string {
   switch (r.page) {
     case 'reports': return '#/reports'
     case 'users': return '#/users'
+    case 'triage': return r.candidateId ? `#/v/${r.vacancyId}/triage/${r.candidateId}` : `#/v/${r.vacancyId}/triage`
     case 'compare': return r.ids?.length ? `#/v/${r.vacancyId}/compare/${r.ids.join(',')}` : `#/v/${r.vacancyId}/compare`
     default:
       if (!r.vacancyId) return '#/'

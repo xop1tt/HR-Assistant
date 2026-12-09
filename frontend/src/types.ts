@@ -2,6 +2,7 @@ export type Kind = 'must' | 'nice'
 export type Status = 'yes' | 'claimed' | 'no' | 'unknown' | 'pending'
 export type Recommendation = 'good' | 'mid' | 'bad'
 export type Decision = 'invite' | 'reserve' | 'reject'
+export type RejectReason = 'requirements' | 'experience' | 'conditions' | 'declined' | 'other'
 
 export interface RequirementIn { text: string; kind: Kind }
 export interface Requirement extends RequirementIn { id: string; position: number }
