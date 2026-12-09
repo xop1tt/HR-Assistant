@@ -9,6 +9,7 @@ import json
 import logging
 import threading
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TypeVar
@@ -92,6 +93,16 @@ class Breaker:
 
 breaker = Breaker()
 
+# Счётчики маршрутизатора в пределах процесса для мониторинга (/api/metrics):
+# (провайдер, событие) → количество. События: ok, retry, fallback, invalid_json, error_<kind>.
+STATS: Counter = Counter()
+_stats_lock = threading.Lock()
+
+
+def _count(provider: str, event: str) -> None:
+    with _stats_lock:
+        STATS[(provider, event)] += 1
+
 
 class AIRouter:
     # Паузы перед повторами одного провайдера при временных ошибках (429, 5xx, таймаут, сеть).
@@ -141,18 +152,24 @@ class AIRouter:
                     calls.append(resp)
                     data = schema.model_validate(json.loads(_strip_fences(resp.content)))
                     breaker.ok(provider)
+                    _count(provider.name, "ok")
+                    if provider is not primary:
+                        _count(provider.name, "fallback")
                     return Result(data=data, provider=resp.provider, model=resp.model,
                                   fallback=provider is not primary, calls=calls)
                 except (json.JSONDecodeError, ValidationError) as exc:
                     errors.append(f"{provider.name}: невалидный ответ ({exc.__class__.__name__})")
                     log.warning("invalid JSON from %s (attempt %s)", provider.name, invalid + 1)
                     invalid += 1
+                    _count(provider.name, "invalid_json")
                     if invalid >= 2:  # одна повторная попытка на невалидный JSON
                         break
                 except ProviderError as exc:
                     errors.append(str(exc))
                     log.warning("provider error: %s", exc)
+                    _count(provider.name, f"error_{exc.kind}")
                     if exc.kind in TRANSIENT and retries:
+                        _count(provider.name, "retry")
                         time.sleep(retries.pop(0))
                         continue
                     if exc.kind in TRANSIENT:

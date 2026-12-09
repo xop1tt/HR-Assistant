@@ -56,6 +56,8 @@ class Settings(BaseSettings):
     # Движок слушает только 127.0.0.1, вход — по одноразовому для запуска токену от программы.
     local_mode: bool = False
     local_token: str = ""
+    # Токен для /api/metrics (Prometheus). Пусто — эндпоинт выключен.
+    metrics_token: str = ""
     # Папка со сборкой фронтенда: движок сам раздаёт интерфейс (в проде это делает Caddy).
     static_dir: Path | None = None
     cors_origins: list[str] = []

@@ -25,6 +25,8 @@ jobs:
       - run: sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-rus
       - run: pip install -r requirements-dev.txt
       - run: pytest -q
+      - name: Тест качества на эталонном наборе (мок, проверка конвейера)
+        run: python -m app.quality --runs 2 --out quality-report.json >> "$GITHUB_STEP_SUMMARY"
       - name: Аудит зависимостей Python
         run: pip install pip-audit && pip-audit -r requirements.txt -r requirements-ner.txt --strict
 

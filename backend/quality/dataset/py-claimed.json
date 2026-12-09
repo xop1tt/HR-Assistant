@@ -1,0 +1,46 @@
+{
+ "id": "py-claimed",
+ "note": "Навыки перечислены списком без проектов: «заявлено», английский не упомянут — «нет данных»",
+ "vacancy": {
+  "title": "Python-разработчик (backend)",
+  "requirements": [
+   {
+    "id": "r1",
+    "text": "Python от 3 лет",
+    "kind": "must"
+   },
+   {
+    "id": "r2",
+    "text": "FastAPI или Django",
+    "kind": "must"
+   },
+   {
+    "id": "r3",
+    "text": "PostgreSQL, оптимизация запросов",
+    "kind": "must"
+   },
+   {
+    "id": "r4",
+    "text": "Docker",
+    "kind": "nice"
+   },
+   {
+    "id": "r5",
+    "text": "Английский не ниже B2",
+    "kind": "nice"
+   }
+  ]
+ },
+ "resume": "Ольга Смирнова\nОпыт работы\nООО «Гамма», разработчик, 2021–2024\nПоддержка внутренних скриптов автоматизации, Python 3 года.\nНавыки: Python, Django, FastAPI, PostgreSQL, Docker, Kubernetes, Kafka.",
+ "gold": {
+  "statuses": {
+   "r1": "yes",
+   "r2": "claimed",
+   "r3": "claimed",
+   "r4": "claimed",
+   "r5": "unknown"
+  },
+  "recommendation": "mid",
+  "contradictions": 0
+ }
+}

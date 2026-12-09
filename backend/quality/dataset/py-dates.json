@@ -1,0 +1,46 @@
+{
+ "id": "py-dates",
+ "note": "Пересекающиеся периоды работы на полной ставке — ожидается противоречие",
+ "vacancy": {
+  "title": "Python-разработчик (backend)",
+  "requirements": [
+   {
+    "id": "r1",
+    "text": "Python от 3 лет",
+    "kind": "must"
+   },
+   {
+    "id": "r2",
+    "text": "FastAPI или Django",
+    "kind": "must"
+   },
+   {
+    "id": "r3",
+    "text": "PostgreSQL, оптимизация запросов",
+    "kind": "must"
+   },
+   {
+    "id": "r4",
+    "text": "Docker",
+    "kind": "nice"
+   },
+   {
+    "id": "r5",
+    "text": "Английский не ниже B2",
+    "kind": "nice"
+   }
+  ]
+ },
+ "resume": "Павел Орлов\nОпыт работы\nООО «Эпсилон», Python-разработчик, 2018–2022\nРазработка API на FastAPI, PostgreSQL, Docker.\nООО «Зета», ведущий Python-разработчик, 2020–2024\nРуководил командой из 5 человек, Django.",
+ "gold": {
+  "statuses": {
+   "r1": "yes",
+   "r2": "yes",
+   "r3": "claimed",
+   "r4": "claimed",
+   "r5": "unknown"
+  },
+  "recommendation": "mid",
+  "contradictions": 1
+ }
+}
