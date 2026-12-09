@@ -7,13 +7,15 @@
 """
 import json
 import logging
+import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TypeVar
 
 from pydantic import BaseModel, ValidationError
 
-from .base import LLMRequest, LLMResponse, Provider, ProviderError
+from .base import TRANSIENT, LLMRequest, LLMResponse, Provider, ProviderError
 from .mock import MockProvider
 from .openai_compat import OpenAICompatibleProvider
 
@@ -31,6 +33,7 @@ def build_provider(cfg: dict) -> Provider:
             name=cfg["name"], base_url=cfg["base_url"], model=cfg["model"],
             api_key_env=cfg.get("api_key_env"), timeout=cfg.get("timeout", 120.0),
             json_mode=cfg.get("json_mode", True), extra_headers=cfg.get("headers"),
+            max_concurrency=cfg.get("max_concurrency", 8),
         )
     raise ValueError(f"Неизвестный тип провайдера: {kind}")
 
@@ -54,9 +57,50 @@ class RouterError(ProviderError):
         self.calls = calls
 
 
+class Breaker:
+    """Провайдер с серией сбоев временно выводится из маршрутизации (в пределах процесса)."""
+
+    def __init__(self, threshold: int = 3, cooldown: float = 300.0):
+        self.threshold, self.cooldown = threshold, cooldown
+        self._fails: dict[str, int] = {}
+        self._until: dict[str, float] = {}
+        self._lock = threading.Lock()
+
+    @staticmethod
+    def key(p: Provider) -> str:
+        return f"{getattr(p, 'base_url', p.name)}|{p.model}"
+
+    def is_open(self, p: Provider) -> bool:
+        with self._lock:
+            return self._until.get(self.key(p), 0) > time.monotonic()
+
+    def failed(self, p: Provider) -> None:
+        k = self.key(p)
+        with self._lock:
+            self._fails[k] = self._fails.get(k, 0) + 1
+            if self._fails[k] >= self.threshold:
+                self._until[k] = time.monotonic() + self.cooldown
+                self._fails[k] = 0
+                log.warning("provider %s taken out of routing for %.0f s", k, self.cooldown)
+
+    def ok(self, p: Provider) -> None:
+        k = self.key(p)
+        with self._lock:
+            self._fails.pop(k, None)
+            self._until.pop(k, None)
+
+
+breaker = Breaker()
+
+
 class AIRouter:
-    def __init__(self, roles: dict[str, Provider]):
+    # Паузы перед повторами одного провайдера при временных ошибках (429, 5xx, таймаут, сеть).
+    retry_delays: tuple[float, ...] = (1.0, 4.0)
+
+    def __init__(self, roles: dict[str, Provider], unhealthy: set[int] | None = None):
         self.roles = roles
+        # id() провайдеров, которых проверка доступности считает лежащими: к ним идём только последними.
+        self.unhealthy = unhealthy or set()
 
     @classmethod
     def from_config(cls, path: Path | None) -> "AIRouter":
@@ -73,27 +117,46 @@ class AIRouter:
     def describe(self) -> dict:
         return {role: {"provider": p.name, "model": p.model} for role, p in self.roles.items()}
 
-    def run(self, role: str, request: LLMRequest, schema: type[T]) -> Result:
+    def chain(self, role: str) -> list[Provider]:
+        """Основной провайдер роли и резерв; выведенные из маршрутизации — в конец, но не выкидываются:
+        если других нет, лучше попытаться, чем сразу отказать."""
         chain: list[Provider] = [self.roles[role]]
         fb = self.roles.get("fallback")
         if fb is not None and fb is not chain[0]:
             chain.append(fb)
+        down = [p for p in chain if breaker.is_open(p) or id(p) in self.unhealthy]
+        return [p for p in chain if p not in down] + down
+
+    def run(self, role: str, request: LLMRequest, schema: type[T]) -> Result:
+        chain = self.chain(role)
+        primary = self.roles[role]
         errors = []
         calls: list[LLMResponse] = []
         for provider in chain:
-            for attempt in range(2):  # одна повторная попытка на невалидный JSON
+            retries = list(self.retry_delays)
+            invalid = 0
+            while True:
                 try:
                     resp = provider.complete_json(request)
                     calls.append(resp)
                     data = schema.model_validate(json.loads(_strip_fences(resp.content)))
+                    breaker.ok(provider)
                     return Result(data=data, provider=resp.provider, model=resp.model,
-                                  fallback=provider is not chain[0], calls=calls)
+                                  fallback=provider is not primary, calls=calls)
                 except (json.JSONDecodeError, ValidationError) as exc:
                     errors.append(f"{provider.name}: невалидный ответ ({exc.__class__.__name__})")
-                    log.warning("invalid JSON from %s (attempt %s)", provider.name, attempt + 1)
+                    log.warning("invalid JSON from %s (attempt %s)", provider.name, invalid + 1)
+                    invalid += 1
+                    if invalid >= 2:  # одна повторная попытка на невалидный JSON
+                        break
                 except ProviderError as exc:
                     errors.append(str(exc))
                     log.warning("provider error: %s", exc)
+                    if exc.kind in TRANSIENT and retries:
+                        time.sleep(retries.pop(0))
+                        continue
+                    if exc.kind in TRANSIENT:
+                        breaker.failed(provider)
                     break
         raise RouterError("; ".join(errors), calls)
 

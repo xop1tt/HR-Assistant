@@ -27,6 +27,7 @@ def _defaults() -> None:
 def _worker(stop: threading.Event) -> None:
     from .config import get_settings
     from .jobs import run_once
+    from .services import ai_health
     from .services.retention import purge_expired
 
     poll = get_settings().worker_poll_seconds
@@ -36,6 +37,7 @@ def _worker(stop: threading.Event) -> None:
             if time.monotonic() >= next_purge:
                 purge_expired()
                 next_purge = time.monotonic() + 3600
+            ai_health.maybe_check()
             if not run_once():
                 stop.wait(poll)
         except Exception:

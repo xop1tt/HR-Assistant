@@ -107,7 +107,9 @@ def extract_requirements(body: s.ExtractIn, c: Ctx = Depends(ctx)):
     try:
         data = analysis_service.extract_requirements(body.description, db=c.db, org=c.org, user_id=c.user.id)
         c.db.commit()
-    except ProviderError:
+    except ProviderError as exc:
+        if exc.kind == "policy":
+            raise HTTPException(409, str(exc))
         raise HTTPException(502, "Модель недоступна, попробуйте позже или добавьте требования вручную")
     return s.ExtractOut(requirements=[s.RequirementIn(text=r.text, kind=r.kind) for r in data.requirements])
 
@@ -276,7 +278,7 @@ def reanalyze(candidate_id: str, background: BackgroundTasks, c: Ctx = Depends(c
     if _limit(c, 1) < 1:
         raise HTTPException(429, _limit_message(c))
     cand.status, cand.error = "uploaded", ""
-    job = jobs.enqueue(c.db, c.org, "analyze_candidate", {"candidate_id": cand.id, "user_id": c.user.id})
+    job = jobs.enqueue(c.db, c.org, "analyze_candidate", {"candidate_id": cand.id, "user_id": c.user.id, "fresh": True})
     audit(c.db, c.org, c.user.id, "candidate.reanalyze", "candidate", cand.id)
     c.db.commit()
     jobs.dispatch(background, [job])

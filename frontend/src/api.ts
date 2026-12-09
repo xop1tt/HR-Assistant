@@ -1,4 +1,4 @@
-import type { AIBudget, Analytics, AIProvider, AISettings, AIUsage, AnalysisVersion, AuditEvent, Candidate, CandidateDetail, Decision, HistoryEvent, Matrix, Metrics, QueueItem, RejectReason, RequirementIn, Today, UploadResult, User, Vacancy, VacancySummary } from './types'
+import type { AIBudget, Analytics, AIProvider, AIProviderIn, AISettings, AIUsage, AnalysisVersion, AuditEvent, Candidate, CandidateDetail, Decision, HistoryEvent, Matrix, Metrics, QueueItem, RejectReason, RequirementIn, Today, UploadResult, User, Vacancy, VacancySummary } from './types'
 
 export class ApiError extends Error {
   constructor(message: string, public status: number) { super(message) }
@@ -73,10 +73,10 @@ export const api = {
   analytics: (days: number, vacancyId?: string) =>
     req<Analytics>(`/reports/analytics?days=${days}${vacancyId ? `&vacancy_id=${encodeURIComponent(vacancyId)}` : ''}`),
   aiSettings: () => req<AISettings>('/ai/settings'),
-  saveAiSettings: (body: Pick<AISettings, 'preset' | 'roles' | 'prices' | 'monthly_budget' | 'user_daily_limit' | 'warn_percent'>) =>
+  saveAiSettings: (body: Pick<AISettings, 'preset' | 'roles' | 'prices' | 'monthly_budget' | 'user_daily_limit' | 'warn_percent' | 'pd_policy'>) =>
     req<AISettings>('/ai/settings', json('PUT', body)),
-  addAiProvider: (body: { name: string; base_url: string; api_key: string }) => req<AIProvider>('/ai/providers', json('POST', body)),
-  updateAiProvider: (id: string, body: { name: string; base_url: string; api_key: string }) => req<AIProvider>(`/ai/providers/${id}`, json('PUT', body)),
+  addAiProvider: (body: AIProviderIn) => req<AIProvider>('/ai/providers', json('POST', body)),
+  updateAiProvider: (id: string, body: AIProviderIn) => req<AIProvider>(`/ai/providers/${id}`, json('PUT', body)),
   deleteAiProvider: (id: string) => req<void>(`/ai/providers/${id}`, { method: 'DELETE' }),
   testAiProvider: (id: string, model: string) => req<{ ok: boolean; message: string }>(`/ai/providers/${id}/test`, json('POST', { model })),
   aiBudget: () => req<AIBudget>('/ai/budget'),

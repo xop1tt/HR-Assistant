@@ -6,6 +6,7 @@ import time
 from . import tasks  # noqa: F401  регистрирует обработчики
 from .config import get_settings
 from .jobs import run_once
+from .services import ai_health
 from .services.retention import purge_expired
 
 log = logging.getLogger("worker")
@@ -29,6 +30,7 @@ def main() -> None:
             if time.monotonic() >= next_purge:
                 purge_expired()
                 next_purge = time.monotonic() + 3600  # раз в час
+            ai_health.maybe_check()
             if not run_once():
                 time.sleep(poll)
         except Exception:

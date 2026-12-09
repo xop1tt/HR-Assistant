@@ -75,3 +75,13 @@ def _reset_login_limiter():
     from app.security import login_limiter
 
     login_limiter._fails.clear()
+
+
+@pytest.fixture(autouse=True)
+def _fast_router(monkeypatch):
+    """Повторы маршрутизатора без пауз и чистый счётчик сбоев в каждом тесте."""
+    from app.ai import router
+
+    monkeypatch.setattr(router.AIRouter, "retry_delays", (0.0, 0.0))
+    router.breaker._fails.clear()
+    router.breaker._until.clear()

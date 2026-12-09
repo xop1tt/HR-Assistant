@@ -44,10 +44,10 @@ def test_usage_recorded_with_server_config(client, fixture_bytes):
 
 def test_provider_key_needs_secret_and_is_encrypted(client, monkeypatch, secret):
     monkeypatch.setattr(get_settings(), "secret_key", "")
-    r = client.post("/api/ai/providers", json={"name": "Cloud", "base_url": "https://api.example.com/v1", "api_key": KEY})
+    r = client.post("/api/ai/providers", json={"name": "Cloud", "base_url": "https://api.example.com/v1", "api_key": KEY, "region": "ru"})
     assert r.status_code == 409 and "HRA_SECRET_KEY" in r.json()["detail"]
     monkeypatch.setattr(get_settings(), "secret_key", "test-secret-" + "y" * 32)
-    r = client.post("/api/ai/providers", json={"name": "Cloud", "base_url": "https://api.example.com/v1", "api_key": KEY})
+    r = client.post("/api/ai/providers", json={"name": "Cloud", "base_url": "https://api.example.com/v1", "api_key": KEY, "region": "ru"})
     assert r.status_code == 201, r.text
     p = r.json()
     assert p["has_key"] and p["key_hint"] == KEY[-4:] and "api_key" not in p
@@ -70,7 +70,7 @@ def test_internal_provider_urls_rejected(client, url):
 
 
 def test_org_provider_routes_roles_and_counts_tokens(client, fixture_bytes, monkeypatch, secret):
-    p = client.post("/api/ai/providers", json={"name": "Cloud", "base_url": "https://api.example.com/v1", "api_key": KEY}).json()
+    p = client.post("/api/ai/providers", json={"name": "Cloud", "base_url": "https://api.example.com/v1", "api_key": KEY, "region": "ru"}).json()
     seen = []
 
     def fake_post(url, json=None, headers=None, timeout=None):
@@ -170,7 +170,7 @@ def test_settings_admin_only(client, app):
 
 
 def test_provider_test_reports_fixed_message(client, monkeypatch, secret):
-    p = client.post("/api/ai/providers", json={"name": "Cloud", "base_url": "https://api.example.com/v1", "api_key": KEY}).json()
+    p = client.post("/api/ai/providers", json={"name": "Cloud", "base_url": "https://api.example.com/v1", "api_key": KEY, "region": "ru"}).json()
 
     def fake_post(url, json=None, headers=None, timeout=None):
         req = httpx.Request("POST", url)

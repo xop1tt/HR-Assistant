@@ -2,10 +2,11 @@
 import logging
 from functools import lru_cache
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..ai import prompts
-from ..ai.base import LLMRequest
+from ..ai.base import LLMRequest, ProviderError
 from ..ai.router import AIRouter, RouterError
 from ..ai.schemas import CandidateAnalysis, ExtractedRequirements, RequirementCheck
 from ..config import get_settings
@@ -110,8 +111,24 @@ def normalize_checks(result: CandidateAnalysis, requirements: list[dict]) -> Can
     return result
 
 
+def input_hash(router: AIRouter, role: str, request: LLMRequest) -> str:
+    """Отпечаток входа модели: промпт, модель и версия промпта. Одинаковый вход — одинаковый отчёт."""
+    import hashlib
+    import json
+
+    p = router.roles[role]
+    data = [prompts.PROMPT_VERSION, p.name, getattr(p, "base_url", ""), p.model, request.system, request.user]
+    return hashlib.sha256(json.dumps(data, ensure_ascii=False).encode()).hexdigest()
+
+
+def cached_analysis(db: Session, org: str, key: str) -> Analysis | None:
+    return db.scalar(select(Analysis).where(Analysis.organization_id == org, Analysis.input_hash == key)
+                     .order_by(Analysis.created_at.desc()).limit(1))
+
+
 def analyze_candidate(db: Session, candidate: Candidate, router: AIRouter | None = None,
-                      user_id: str | None = None) -> Analysis:
+                      user_id: str | None = None, fresh: bool = False) -> Analysis:
+    """fresh=True — явный повторный анализ: модель вызывается заново, даже если такой вход уже был."""
     router = router or router_for(db, candidate.organization_id)
     vacancy = candidate.vacancy
     requirements = [{"id": r.id, "text": r.text, "kind": r.kind} for r in vacancy.requirements]
@@ -121,6 +138,19 @@ def analyze_candidate(db: Session, candidate: Candidate, router: AIRouter | None
         user=prompts.analyze_user(vacancy.title, requirements, candidate.anonymized_text),
         payload={"requirements": requirements, "resume_text": candidate.anonymized_text},
     )
+    key = input_hash(router, "strong", request)
+    prev = None if fresh else cached_analysis(db, candidate.organization_id, key)
+    if prev is not None:
+        # Тот же текст, те же требования, та же модель: отчёт берётся из прошлого анализа без вызова модели.
+        analysis = Analysis(
+            organization_id=candidate.organization_id, candidate_id=candidate.id,
+            result={**prev.result, "meta": {**(prev.result or {}).get("meta", {}), "cached": True}},
+            score=prev.score, recommendation=prev.recommendation, provider=prev.provider, model=prev.model,
+            prompt_version=prev.prompt_version, requirements_hash=requirements_hash(vacancy.requirements),
+            input_hash=key,
+        )
+        db.add(analysis)
+        return analysis
     res = _run(db, candidate.organization_id, router, "strong", request, CandidateAnalysis,
                user_id=user_id, candidate_id=candidate.id)
     data = normalize_checks(res.data, requirements)
@@ -130,7 +160,7 @@ def analyze_candidate(db: Session, candidate: Candidate, router: AIRouter | None
         # meta — служебные сведения о запуске: ответил ли резервный провайдер.
         result={**data.model_dump(), "meta": {"fallback": res.fallback}}, score=value, recommendation=rec,
         provider=res.provider, model=res.model, prompt_version=prompts.PROMPT_VERSION,
-        requirements_hash=requirements_hash(vacancy.requirements),
+        requirements_hash=requirements_hash(vacancy.requirements), input_hash=key,
     )
     db.add(analysis)
     return analysis
@@ -155,7 +185,16 @@ def run_analysis_job(org_id: str, payload: dict) -> None:
             return
         cand.status, cand.error = "processing", ""
         db.commit()
-        analyze_candidate(db, cand, user_id=payload.get("user_id"))
+        try:
+            analyze_candidate(db, cand, user_id=payload.get("user_id"), fresh=bool(payload.get("fresh")))
+        except ProviderError as exc:
+            if exc.kind != "policy":
+                raise
+            # Политика ПДн не изменится от повтора: показываем причину сразу.
+            db.rollback()
+            cand.status, cand.error = "error", str(exc)
+            db.commit()
+            return
         cand.status = "done"
         db.commit()
     finally:
