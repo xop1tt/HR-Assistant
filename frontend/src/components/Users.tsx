@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
-import type { User } from '../types'
+import type { Invite, User } from '../types'
 
 const ROLE = { admin: 'Владелец', recruiter: 'Рекрутер' } as const
 
@@ -17,7 +17,30 @@ export function Users({ me, onClose }: { me: User; onClose: () => void }) {
   const [created, setCreated] = useState<{ email: string; password: string } | null>(null)
   const [error, setError] = useState('')
 
-  const load = () => api.users().then(setUsers).catch((e) => setError(e.message))
+  const [invites, setInvites] = useState<Invite[]>([])
+  const [invRole, setInvRole] = useState<'admin' | 'recruiter'>('recruiter')
+  const [invEmail, setInvEmail] = useState('')
+  const [link, setLink] = useState('')
+  const [copied, setCopied] = useState(false)
+  const load = () => {
+    api.users().then(setUsers).catch((e) => setError(e.message))
+    api.invites().then(setInvites).catch(() => setInvites([]))
+  }
+  const invite = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setError(''); setCopied(false)
+    try {
+      const inv = await api.createInvite({ role: invRole, email: invEmail.trim() || undefined })
+      setLink(`${location.origin}${location.pathname}#/invite/${inv.token}`)
+      setInvEmail('')
+      load()
+    } catch (err) { setError((err as Error).message) }
+  }
+  const copy = async () => { try { await navigator.clipboard.writeText(link); setCopied(true) } catch { /* буфер недоступен */ } }
+  const revoke = async (i: Invite) => {
+    setError('')
+    try { await api.revokeInvite(i.id); load() } catch (err) { setError((err as Error).message) }
+  }
   useEffect(() => { load() }, [])
 
   const add = async (e: React.FormEvent) => {
@@ -72,8 +95,43 @@ export function Users({ me, onClose }: { me: User; onClose: () => void }) {
             </tbody>
           </table>
 
+          <form className="stack-s" onSubmit={invite}>
+            <h2>Пригласить по ссылке</h2>
+            <p className="muted small" style={{ margin: 0 }}>Сотрудник откроет ссылку, сам задаст имя и пароль и сразу попадёт в вашу организацию. Ссылка одноразовая и действует 7 дней.</p>
+            <div className="req-edit">
+              <input type="email" aria-label="Email приглашённого" placeholder="email (необязательно)" title="Если указать email, ссылкой сможет воспользоваться только он" value={invEmail} onChange={(e) => setInvEmail(e.target.value)} />
+              <select aria-label="Роль приглашённого" value={invRole} onChange={(e) => setInvRole(e.target.value as 'admin' | 'recruiter')}>
+                <option value="recruiter">{ROLE.recruiter}</option>
+                <option value="admin">{ROLE.admin}</option>
+              </select>
+              <button className="btn primary">Создать ссылку</button>
+            </div>
+          </form>
+          {link && (
+            <div className="ok-box stack-s" role="status">
+              <div>Ссылка создана. Отправьте её сотруднику: больше она показана не будет.</div>
+              <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
+                <input readOnly aria-label="Ссылка-приглашение" value={link} onFocus={(e) => e.currentTarget.select()} style={{ flex: 1 }} />
+                <button type="button" className="btn" onClick={copy}>{copied ? 'Скопировано' : 'Копировать'}</button>
+              </div>
+            </div>
+          )}
+          {invites.length > 0 && (
+            <table className="users">
+              <thead><tr><th>Действующие приглашения</th><th>Роль</th><th>До</th><th /></tr></thead>
+              <tbody>{invites.map((i) => (
+                <tr key={i.id}>
+                  <td className="small">{i.email || <span className="muted">любой email</span>}</td>
+                  <td className="small">{ROLE[i.role]}</td>
+                  <td className="small">{new Date(i.expires_at).toLocaleDateString('ru-RU')}</td>
+                  <td><button className="btn-link tag-bad-fg" onClick={() => revoke(i)}>Отозвать</button></td>
+                </tr>
+              ))}</tbody>
+            </table>
+          )}
+
           <form className="stack-s" onSubmit={add}>
-            <h2>Добавить пользователя</h2>
+            <h2>Добавить с временным паролем</h2>
             <div className="req-edit">
               <input type="email" required aria-label="Email" placeholder="email@company.ru" value={email} onChange={(e) => setEmail(e.target.value)} />
               <select aria-label="Роль" value={role} onChange={(e) => setRole(e.target.value as 'admin' | 'recruiter')}>

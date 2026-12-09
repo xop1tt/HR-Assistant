@@ -1,4 +1,4 @@
-import type { AIBudget, Analytics, AIProvider, AIProviderIn, AISettings, AIUsage, AnalysisVersion, AuditEvent, Candidate, CandidateDetail, Decision, HistoryEvent, Matrix, Metrics, QueueItem, RejectReason, RequirementIn, Today, VacancyPoolSummary, UploadResult, User, Vacancy, VacancySummary } from './types'
+import type { AIBudget, Analytics, AIProvider, AIProviderIn, AISettings, AIUsage, AnalysisVersion, AuditEvent, Candidate, CandidateDetail, Decision, HistoryEvent, Invite, InviteInfo, Matrix, Metrics, QueueItem, RejectReason, RequirementIn, Today, VacancyPoolSummary, UploadResult, User, Vacancy, VacancySummary } from './types'
 
 export class ApiError extends Error {
   constructor(message: string, public status: number) { super(message) }
@@ -36,6 +36,11 @@ export const api = {
   changePassword: (current_password: string, new_password: string) => req<void>('/auth/password', json('POST', { current_password, new_password })),
   users: () => req<User[]>('/users'),
   createUser: (body: { email: string; name: string; role: 'admin' | 'recruiter'; temporary_password: string }) => req<User>('/users', json('POST', body)),
+  invites: () => req<Invite[]>('/users/invites'),
+  createInvite: (body: { role: 'admin' | 'recruiter'; email?: string }) => req<Invite>('/users/invites', json('POST', body)),
+  revokeInvite: (id: string) => req<void>(`/users/invites/${id}`, { method: 'DELETE' }),
+  inviteInfo: (token: string) => req<InviteInfo>(`/auth/invite/${encodeURIComponent(token)}`),
+  acceptInvite: (token: string, body: { name: string; email: string; password: string }) => req<User>(`/auth/invite/${encodeURIComponent(token)}`, json('POST', body)),
   updateUser: (id: string, body: Partial<{ name: string; role: 'admin' | 'recruiter'; is_active: boolean }>) => req<User>(`/users/${id}`, json('PATCH', body)),
   vacancies: () => req<VacancySummary[]>('/vacancies'),
   vacancy: (id: string) => req<Vacancy>(`/vacancies/${id}`),

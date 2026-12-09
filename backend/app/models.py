@@ -125,6 +125,23 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class Invite(Base):
+    """Приглашение сотрудника по ссылке. Таблица без RLS: по токену ищут до входа.
+    Хранится только SHA-256 токена; сам токен есть только в ссылке, которую видел владелец."""
+    __tablename__ = "invites"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)  # sha256(token)
+    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    role: Mapped[str] = mapped_column(String(16), default="recruiter")
+    # Необязательно: если указан, принять приглашение можно только с этим email.
+    email: Mapped[str] = mapped_column(String(255), default="")
+    created_by: Mapped[str] = mapped_column(String(32))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    used_by: Mapped[str] = mapped_column(String(32), default="")
+    revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
 class AuthSession(Base):
     """Сессия входа. В БД хранится только SHA-256 токена, сам токен — в httpOnly cookie."""
     __tablename__ = "auth_sessions"

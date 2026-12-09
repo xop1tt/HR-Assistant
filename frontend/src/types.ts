@@ -146,3 +146,6 @@ export interface PoolSummary {
   count: number; provider: string; model: string; created_at: string
 }
 export interface VacancyPoolSummary { summary: PoolSummary | null; stale: boolean; pool: number }
+
+export interface Invite { id: string; role: 'admin' | 'recruiter'; email: string; created_at: string; expires_at: string; token: string | null }
+export interface InviteInfo { organization_name: string; role: 'admin' | 'recruiter'; email: string; expires_at: string }
