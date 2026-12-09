@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { plural } from '../ui'
-import type { SystemStatus, User } from '../types'
+import type { SystemStatus, TransferProgress, User } from '../types'
 import type { Route } from '../router'
 import { Icon, type IconName } from './Icon'
 import { isDesktop, openDesktopSettings } from '../desktop'
@@ -11,6 +11,8 @@ export function SettingsPage({ user, go, onChangePassword, onClose }: {
   user: User; go: (r: Route) => void; onChangePassword: () => void; onClose: () => void
 }) {
   const admin = user.role === 'admin'
+  const [transfer, setTransfer] = useState(false)
+  if (transfer) return <TransferDialog onClose={() => setTransfer(false)} />
   const item = (icon: IconName, title: string, text: string, onClick: () => void) => (
     <button className="settings-item" onClick={onClick}>
       <Icon name={icon} />
@@ -34,6 +36,7 @@ export function SettingsPage({ user, go, onChangePassword, onClose }: {
             {isDesktop() && item('gear', 'Программа', 'Обновления, канал stable или beta, подключение к серверу компании', openDesktopSettings)}
             {admin && item('chip', 'ИИ и расходы', 'Провайдеры и ключи, модели, бюджет и лимиты', () => go({ page: 'ai' }))}
             {admin && !user.local_mode && item('org', 'Пользователи', 'Приглашения по ссылке, роли, отключение доступа', () => go({ page: 'users' }))}
+            {admin && user.local_mode && item('upload', 'Перенести на сервер', 'Отправить вакансии, резюме и отчёты с этого компьютера на сервер компании', () => setTransfer(true))}
             {item('chart', 'Отчёты и данные', 'Аналитика, журнал действий, срок хранения резюме', () => go({ page: 'reports' }))}
             {!user.local_mode && item('lock', 'Пароль', 'Сменить пароль входа', onChangePassword)}
           </div>
@@ -84,5 +87,60 @@ function SystemCard() {
         {s.mode === 'server' && (s.metrics_enabled ? ' · метрики Prometheus включены' : ' · метрики Prometheus: задайте HRA_METRICS_TOKEN')}
       </p>
     </section>
+  )
+}
+
+// Перенос данных с этого компьютера на сервер: вход владельцем сервера, отправка порциями, прогресс.
+function TransferDialog({ onClose }: { onClose: () => void }) {
+  const [url, setUrl] = useState('https://')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [p, setP] = useState<TransferProgress | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => { api.transferStatus().then(setP).catch(() => {}) }, [])
+  useEffect(() => {
+    if (p?.state !== 'running') return
+    const t = setTimeout(() => api.transferStatus().then(setP).catch(() => {}), 1000)
+    return () => clearTimeout(t)
+  }, [p])
+  const start = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setError('')
+    try { setP(await api.startTransfer({ server_url: url.trim(), email: email.trim(), password })); setPassword('') } catch (err) { setError((err as Error).message) }
+  }
+  const running = p?.state === 'running'
+  return (
+    <div className="wizard" role="dialog" aria-modal="true" aria-labelledby="tr-title">
+      <div className="wizard-card">
+        <header className="wizard-head">
+          <h1 id="tr-title">Перенести данные на сервер</h1>
+          <button className="btn-link" onClick={onClose}>{running ? 'Свернуть' : 'Закрыть'}</button>
+        </header>
+        <div className="wizard-body stack">
+          <p className="muted small" style={{ margin: 0 }}>Программа войдёт на сервер вашей учётной записью владельца и отправит туда вакансии, требования, резюме, отчёты и решения. Данные на этом компьютере останутся. Ключи ИИ и расходы не переносятся: на сервере свои настройки. Если связь прервётся, запустите перенос ещё раз — он продолжит с того же места.</p>
+          <form className="stack-s" onSubmit={start}>
+            <label className="field">Адрес сервера
+              <input required value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://hr.company.ru" disabled={running} />
+            </label>
+            <label className="field">Email владельца на сервере
+              <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" disabled={running} />
+            </label>
+            <label className="field">Пароль
+              <input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" disabled={running} />
+            </label>
+            <div><button className="btn primary" disabled={running}>{running ? 'Переношу…' : p?.state === 'done' ? 'Перенести ещё раз' : 'Перенести'}</button></div>
+          </form>
+          {p && p.state !== 'idle' && (
+            <div className={p.state === 'error' ? 'error-box' : p.state === 'done' ? 'ok-box' : 'notice n-info'} role="status">
+              {p.state === 'running' && <>Переношу на {p.server}: вакансий {p.vacancies} из {p.vacancies_total}, резюме {p.candidates} из {p.candidates_total}…</>}
+              {p.state === 'done' && <>Готово: на {p.server} перенесено вакансий {p.vacancies}, резюме {p.candidates}{p.skipped ? ` (из них ${p.skipped} уже были на сервере)` : ''}. Теперь переключите программу на сервер: «Настройки → Программа → Режим работы».
+                {isDesktop() && <div style={{ marginTop: 8 }}><button className="btn" onClick={openDesktopSettings}>Открыть настройки программы</button></div>}</>}
+              {p.state === 'error' && <>Перенос остановлен: {p.error}</>}
+            </div>
+          )}
+          {error && <p className="error-box" role="alert">{error}</p>}
+        </div>
+      </div>
+    </div>
   )
 }

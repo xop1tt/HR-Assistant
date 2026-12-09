@@ -50,3 +50,17 @@ def test_local_endpoint_is_closed_on_server(client):
     assert get_settings().local_mode is False
     assert client.get("/api/auth/local", params={"token": ""}, follow_redirects=False).status_code == 404
     assert client.get("/api/auth/me").json()["local_mode"] is False
+
+
+def test_transfer_starts_in_local_mode(local, monkeypatch):
+    from app.services import transfer
+
+    local.get("/api/auth/local", params={"token": "t" * 43}, follow_redirects=False)
+    started = []
+    monkeypatch.setattr(transfer, "start", lambda *a: started.append(a))
+    r = local.post("/api/transfer", json={"server_url": "https://hr.example.ru", "email": "o@x.ru", "password": "p"})
+    assert r.status_code == 200 and started[0][1:] == ("https://hr.example.ru", "o@x.ru", "p")
+    assert local.get("/api/transfer").status_code == 200
+    # Приглашать и принимать данные в локальном режиме нельзя.
+    assert local.post("/api/admin/import", json={}).status_code == 403
+    assert local.post("/api/users/invites", json={}).status_code == 403
