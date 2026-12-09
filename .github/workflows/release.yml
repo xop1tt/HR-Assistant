@@ -124,7 +124,13 @@ jobs:
         # когда сервер в настройках не указан. На Mac движок собирается для Intel (раннер Intel),
         # на Apple Silicon он работает через Rosetta 2.
         run: |
-          python -m pip install -r ../backend/requirements.txt -r engine/requirements.txt
+          # Для Mac на Intel у cryptography новее 48.0.1 нет готовых сборок: из исходников она
+          # компонуется с OpenSSL из Homebrew и не запускается рядом с libssl, которую PyInstaller
+          # берёт из Python. Поэтому на Mac ставим только готовую сборку (со встроенным OpenSSL).
+          EXTRA=""
+          [ "$RUNNER_OS" = macOS ] && EXTRA="--only-binary=cryptography"
+          # shellcheck disable=SC2086
+          python -m pip install $EXTRA -r ../backend/requirements.txt -r engine/requirements.txt
           python engine/build.py
           python engine/smoke.py engine/dist/hra-engine
       - run: npm ci --ignore-scripts
