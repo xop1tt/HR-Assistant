@@ -1,7 +1,7 @@
 # Выпуск версий и каналы обновлений
 
-Настольная программа (Tauri, `desktop/`) открывает веб-интерфейс сервера компании и сама
-обновляется из выбранного канала. Версии по [SemVer](https://semver.org/lang/ru/). Два канала:
+Настольная программа (Tauri, `desktop/`) работает на этом компьютере со встроенным локальным
+движком или открывает веб-интерфейс сервера компании и сама обновляется из выбранного канала. Версии по [SemVer](https://semver.org/lang/ru/). Два канала:
 
 | Канал | Откуда | Теги | Кто получает |
 |---|---|---|---|
@@ -130,6 +130,11 @@ cd desktop && npm ci --ignore-scripts
 npm run dev        # окно настроек на Vite + программа в режиме разработки
 ```
 
-Адрес сервера для разработки — `http://localhost:5173` (фронтенд из `frontend/`). В отладочной
+Локальный движок собирается отдельно: `python desktop/engine/build.py` (нужны зависимости
+`backend/requirements.txt` и `desktop/engine/requirements.txt`), проверка —
+`python desktop/engine/smoke.py desktop/engine/dist/hra-engine`. Отладочная сборка берёт его из
+`HRA_ENGINE_DIR=desktop/engine/dist/hra-engine`; в релизе папка попадает в установщик через
+`src-tauri/tauri.engine.json`. Для режима сервера в разработке укажите в настройках
+`http://localhost:5173` (фронтенд из `frontend/`). В отладочной
 сборке для проверки обновлений можно задать `HRA_DEBUG_MANIFEST_URL` и
 `HRA_DEBUG_DOWNLOAD_PREFIX` (откуда разрешено скачивать установщик; в отладке допускается http).

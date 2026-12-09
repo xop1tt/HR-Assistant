@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AI-ассистент рекрутера</title>
+  <link rel="stylesheet" href="./src/settings.css" />
+</head>
+<body>
+  <main class="start">
+    <div class="start-card stack">
+      <div class="brand">HR Assistant</div>
+      <div id="loading" class="row" aria-live="polite">
+        <div class="spinner" aria-hidden="true"></div>
+        <div>
+          <h1 id="title">Запускаем программу…</h1>
+          <p id="hint" class="muted small">Первый запуск может занять до минуты.</p>
+        </div>
+      </div>
+      <div id="failed" class="stack-s" hidden>
+        <h1>Не удалось открыть рабочее место</h1>
+        <p id="error" class="error small pre" role="alert"></p>
+        <div class="row">
+          <button id="retry" class="btn primary" type="button">Повторить</button>
+          <button id="settings" class="btn" type="button">Настройки</button>
+        </div>
+      </div>
+    </div>
+  </main>
+  <script type="module" src="./src/start.ts"></script>
+</body>
+</html>

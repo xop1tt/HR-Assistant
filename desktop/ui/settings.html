@@ -11,14 +11,26 @@
     <h1>Настройки</h1>
 
     <section class="stack-s" aria-labelledby="srv-title">
-      <h2 id="srv-title">Сервер компании</h2>
-      <p class="muted small">Адрес, по которому открывается AI-ассистент рекрутера, например https://hr.example.ru</p>
-      <form id="server-form" class="row">
-        <input id="server-url" type="url" placeholder="https://" required autocomplete="url" aria-label="Адрес сервера" />
+      <h2 id="srv-title">Режим работы</h2>
+      <fieldset class="stack-s">
+        <legend class="sr-only">Где хранятся данные</legend>
+        <label class="mode" data-mode="local">
+          <input type="radio" name="mode" value="local" />
+          <span><span class="b">На этом компьютере</span><br /><span class="muted small">Один пользователь, сервер не нужен. Вакансии и резюме хранятся только здесь.</span></span>
+        </label>
+        <label class="mode" data-mode="server">
+          <input type="radio" name="mode" value="server" />
+          <span><span class="b">Сервер компании</span><br /><span class="muted small">Несколько рекрутеров работают одновременно с общими вакансиями. Данные этого компьютера на сервер не переносятся.</span></span>
+        </label>
+      </fieldset>
+      <p id="no-local" class="warn small" hidden>В этой сборке нет локального движка: работа возможна только с сервером компании.</p>
+      <form id="server-form" class="row" hidden>
+        <input id="server-url" type="url" placeholder="https://hr.example.ru" required autocomplete="url" aria-label="Адрес сервера" />
         <button id="connect" class="btn primary" type="submit">Подключиться</button>
       </form>
-      <p id="connecting" class="muted small" hidden>Подключаемся к серверу…</p>
-      <p id="server-error" class="error small" role="alert" hidden></p>
+      <p id="connecting" class="muted small" hidden>Открываем рабочее место…</p>
+      <p id="server-error" class="error small pre" role="alert" hidden></p>
+      <div class="row" id="retry-row" hidden><button id="retry" class="btn" type="button">Повторить</button></div>
     </section>
 
     <section class="stack-s" aria-labelledby="upd-title">

@@ -71,9 +71,17 @@ jobs:
       - run: npm run build
       - name: Аудит зависимостей npm
         run: npm audit --audit-level=high
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.13", cache: pip, cache-dependency-path: "backend/requirements.txt" }
+      - name: Локальный движок собирается и работает
+        run: |
+          python -m pip install -r ../backend/requirements.txt -r engine/requirements.txt
+          python engine/build.py
+          python engine/smoke.py engine/dist/hra-engine
 
   desktop:
-    # Настольный клиент (Tauri): тесты Rust, сборка окна настроек и отладочная сборка под Linux.
+    # Настольный клиент (Tauri): тесты Rust, сборка окна настроек, отладочная сборка под Linux
+    # и локальный движок (backend в PyInstaller) с проверкой «запуск → вход → анализ резюме».
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     defaults: { run: { working-directory: desktop } }
@@ -95,6 +103,13 @@ jobs:
           cargo build --locked
       - name: Аудит зависимостей npm
         run: npm audit --audit-level=high
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.13", cache: pip, cache-dependency-path: "backend/requirements.txt" }
+      - name: Локальный движок собирается и работает
+        run: |
+          python -m pip install -r ../backend/requirements.txt -r engine/requirements.txt
+          python engine/build.py
+          python engine/smoke.py engine/dist/hra-engine
 
   stack:
     # Прод-стенд целиком, как на VPS: образы из Dockerfile, PostgreSQL с ролью приложения

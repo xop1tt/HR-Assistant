@@ -4,7 +4,7 @@ import type { User } from '../types'
 
 export function AuthScreen({ onSignedIn }: { onSignedIn: (u: User) => void }) {
   const [mode, setMode] = useState<'login' | 'register'>('login')
-  const [cfg, setCfg] = useState<{ signup_allowed: boolean; first_run: boolean } | null>(null)
+  const [cfg, setCfg] = useState<{ signup_allowed: boolean; first_run: boolean; local_mode?: boolean } | null>(null)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [organization, setOrganization] = useState('')
@@ -28,6 +28,19 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (u: User) => void }) {
     } catch (err) {
       setError((err as Error).message)
     } finally { setBusy(false) }
+  }
+
+  if (cfg?.local_mode) {
+    // Локальный движок программы: вход делает сама программа при запуске.
+    return (
+      <div className="auth">
+        <div className="auth-card stack">
+          <div className="brand">AI-ассистент рекрутера</div>
+          <h1>Сеанс программы завершён</h1>
+          <p className="muted">Закройте программу и откройте её снова. Данные на этом компьютере не пострадали.</p>
+        </div>
+      </div>
+    )
   }
 
   return (
