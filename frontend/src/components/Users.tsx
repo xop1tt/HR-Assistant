@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import type { User } from '../types'
 
-const ROLE = { admin: 'Администратор', recruiter: 'Рекрутер' } as const
+const ROLE = { admin: 'Владелец', recruiter: 'Рекрутер' } as const
 
 function tempPassword(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(9))

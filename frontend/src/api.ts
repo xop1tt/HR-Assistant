@@ -1,4 +1,4 @@
-import type { AIBudget, AIProvider, AISettings, AIUsage, AnalysisVersion, AuditEvent, Candidate, CandidateDetail, Decision, HistoryEvent, Matrix, Metrics, QueueItem, RejectReason, RequirementIn, Today, UploadResult, User, Vacancy, VacancySummary } from './types'
+import type { AIBudget, Analytics, AIProvider, AISettings, AIUsage, AnalysisVersion, AuditEvent, Candidate, CandidateDetail, Decision, HistoryEvent, Matrix, Metrics, QueueItem, RejectReason, RequirementIn, Today, UploadResult, User, Vacancy, VacancySummary } from './types'
 
 export class ApiError extends Error {
   constructor(message: string, public status: number) { super(message) }
@@ -70,6 +70,8 @@ export const api = {
   audit: () => req<AuditEvent[]>('/audit?limit=200'),
   aiUsage: () => req<{ month: string; provider: string; model: string; analyses: number }[]>('/reports/ai-usage'),
   metrics: () => req<Metrics>('/reports/metrics'),
+  analytics: (days: number, vacancyId?: string) =>
+    req<Analytics>(`/reports/analytics?days=${days}${vacancyId ? `&vacancy_id=${encodeURIComponent(vacancyId)}` : ''}`),
   aiSettings: () => req<AISettings>('/ai/settings'),
   saveAiSettings: (body: Pick<AISettings, 'preset' | 'roles' | 'prices' | 'monthly_budget' | 'user_daily_limit' | 'warn_percent'>) =>
     req<AISettings>('/ai/settings', json('PUT', body)),

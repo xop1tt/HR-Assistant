@@ -1,4 +1,9 @@
+import { createContext, useContext } from 'react'
 import type { Decision, Recommendation, Status } from './types'
+
+// Роль текущего пользователя: владелец видит действия, которые рекрутеру недоступны.
+export const OwnerContext = createContext(false)
+export const useOwner = () => useContext(OwnerContext)
 
 export const REC: Record<Recommendation, { label: string; cls: string }> = {
   good: { label: 'рекомендован к интервью', cls: 'tag-good' },

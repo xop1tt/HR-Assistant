@@ -21,7 +21,7 @@ from ..services.quotes import locate_all
 from ..services.zipupload import MAX_FILES, ZIP_MAX_BYTES, ZipError, safe_name as _safe_name, unpack_zip
 from ..storage import get_storage
 from . import schemas as s
-from .deps import Ctx, ctx
+from .deps import Ctx, admin_ctx, ctx
 
 router = APIRouter(prefix="/api")
 
@@ -145,7 +145,8 @@ def update_vacancy(vacancy_id: str, body: s.VacancyPatch, c: Ctx = Depends(ctx))
 
 
 @router.delete("/vacancies/{vacancy_id}", status_code=204)
-def delete_vacancy(vacancy_id: str, c: Ctx = Depends(ctx)):
+def delete_vacancy(vacancy_id: str, c: Ctx = Depends(admin_ctx)):
+    """Удаляет вакансию со всеми резюме и отчётами: только владелец."""
     v = _vacancy(c.db, c.org, vacancy_id)
     storage = get_storage()
     for x in v.candidates:
@@ -312,8 +313,8 @@ def set_consent(candidate_id: str, body: s.ConsentIn, c: Ctx = Depends(ctx)):
 
 
 @router.get("/candidates/{candidate_id}/export")
-def export_candidate(candidate_id: str, c: Ctx = Depends(ctx)):
-    """Все данные, которые хранятся о кандидате: для ответа на запрос субъекта ПДн."""
+def export_candidate(candidate_id: str, c: Ctx = Depends(admin_ctx)):
+    """Все данные, которые хранятся о кандидате: для ответа на запрос субъекта ПДн. Только владелец."""
     cand = _candidate(c.db, c.org, candidate_id)
     audit(c.db, c.org, c.user.id, "candidate.export", "candidate", cand.id)
     c.db.commit()

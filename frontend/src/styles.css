@@ -392,3 +392,32 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .ai-usage { table-layout: fixed; }
 .ai-usage th:first-child { width: 46%; }
 .ai-prices td, .ai-roles td { vertical-align: middle; }
+
+/* Этап 8: аналитика. Один ряд данных — один цвет (синий, проверен на тёмной поверхности). */
+:root { --viz-1: #338ced; }
+.an-filters { flex-wrap: wrap; gap: 12px; justify-content: space-between; }
+.period { display: inline-flex; border: 1px solid var(--line2); border-radius: 8px; overflow: hidden; }
+.period button { min-height: 36px; padding: 0 12px; border: 0; border-right: 1px solid var(--line2); background: var(--card); color: var(--muted); font-weight: 600; cursor: pointer; }
+.period button:last-child { border-right: 0; }
+.period button.on { background: var(--soft); color: var(--ink); box-shadow: inset 0 -2px 0 var(--accent); }
+.hbars { display: grid; gap: 8px; }
+.hbar { display: grid; grid-template-columns: 280px 1fr 110px; gap: 12px; align-items: center; }
+.hbar-l { color: var(--ink); }
+.hbar-t { height: 10px; border-left: 1px solid var(--line2); }
+.hbar-f { display: block; height: 100%; background: var(--viz-1); border-radius: 0 4px 4px 0; }
+.hbar:hover .hbar-f { filter: brightness(1.15); }
+.hbar-v { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
+.agree { width: auto; align-self: flex-start; border-collapse: separate; border-spacing: 2px; }
+.agree th { font-weight: 600; text-align: left; padding: 6px 12px 6px 0; color: var(--muted); font-size: 13px; }
+.agree thead th { text-align: center; padding: 6px 0; }
+.agree td { width: 120px; height: 48px; text-align: center; font-variant-numeric: tabular-nums; font-weight: 600; background: var(--soft); border-radius: 4px; color: var(--ink); }
+.agree td.on { box-shadow: inset 0 0 0 2px var(--ink); }
+.vbars { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; height: 180px; border-bottom: 1px solid var(--line2); padding-top: 4px; }
+.vbar { display: grid; grid-template-rows: 20px 1fr; align-items: end; justify-items: center; position: relative; }
+.vbar-t { width: 40%; height: 100%; display: flex; align-items: flex-end; }
+.vbar-f { display: block; width: 100%; background: var(--viz-1); border-radius: 4px 4px 0 0; }
+.vbar:hover .vbar-f { filter: brightness(1.15); }
+.vbar-v { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; align-self: end; }
+.vbar-l { position: absolute; bottom: -22px; font-size: 12px; color: var(--muted); }
+.vbars + table { margin-top: 30px; }
+@media (max-width: 760px) { .hbar { grid-template-columns: 1fr 80px; } .hbar-t { grid-column: 1 / -1; grid-row: 2; } }

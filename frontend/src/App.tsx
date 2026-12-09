@@ -21,6 +21,7 @@ import { Icon } from './components/Icon'
 import type { Candidate, CandidateDetail, Matrix, User, Vacancy, VacancySummary } from './types'
 
 import { MAX_COMPARE, useRoute, type Route } from './router'
+import { OwnerContext } from './ui'
 
 export default function App() {
   const [user, setUser] = useState<User | null | undefined>(undefined)
@@ -168,6 +169,7 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
   const showEvidence = !!detail && evOpen && !comparing
 
   return (
+    <OwnerContext.Provider value={user.role === 'admin'}>
     <div className="shell">
       <Rail user={user} route={route} vacancyId={vacancyId} go={go}
         onNewVacancy={() => setWizard(true)} onChangePassword={onChangePassword} onLogout={onLogout} />
@@ -249,7 +251,7 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
               onClose={() => vacancyId && go({ page: 'vacancies', vacancyId })} />
           </> : vacancy ? (
             <VacancyOverview vacancy={vacancy} candidates={candidates} uploading={uploading}
-              onUpload={pickFiles} onEdit={() => setEditOpen(true)} onDuplicate={duplicate} onDelete={removeVacancy}
+              onUpload={pickFiles} onEdit={() => setEditOpen(true)} onDuplicate={duplicate} onDelete={user.role === 'admin' ? removeVacancy : undefined}
               onReanalyze={reanalyzeStale} onCompare={() => go({ page: 'compare', vacancyId: vacancy.id })}
               onTriage={() => go({ page: 'triage', vacancyId: vacancy.id })} onOpenCandidate={openCandidate} />
           ) : vacancyId ? <div className="empty">Загрузка…</div>
@@ -265,7 +267,7 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
         active={activeReq} onActivate={setActiveReq} onClose={toggleEv} />}
 
       {route.page === 'users' && user.role === 'admin' && <Users me={user} onClose={closeModal} />}
-      {route.page === 'reports' && <Reports me={user} onClose={closeModal} />}
+      {route.page === 'reports' && <Reports me={user} vacancies={vacancies} onClose={closeModal} />}
       {route.page === 'ai' && user.role === 'admin' && <AISettings onClose={closeModal} />}
       {editOpen && vacancy && <RequirementsEditor vacancy={vacancy} onClose={() => setEditOpen(false)}
         onSaved={async () => { setEditOpen(false); await refresh(); await loadVacancies() }} />}
@@ -273,5 +275,6 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
         setWizard(false); await loadVacancies(); openVacancy(id)
       }} />}
     </div>
+    </OwnerContext.Provider>
   )
 }

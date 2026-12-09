@@ -102,3 +102,21 @@ export interface AIUsage {
   month: string; total: Omit<AIUsageRow, 'key'>
   by_model: AIUsageRow[]; by_task: AIUsageRow[]; by_user: AIUsageRow[]; by_day: AIUsageRow[]
 }
+
+// Этап 8: аналитика найма.
+export interface Funnel { uploaded: number; analyzed: number; decided: number; invited: number }
+export interface Analytics {
+  days: number
+  funnel: Funnel
+  agreement: { decided: number; rate: number | null; matrix: Record<Recommendation, Record<Decision, number>> }
+  median_hours_to_decision: number | null
+  recruiters: { name: string; decided: number; agreement_rate: number | null; median_hours: number | null }[]
+  reject_reasons: Record<string, number>
+  vacancies: (Funnel & { id: string; title: string; agreement_rate: number | null; median_hours: number | null })[]
+  spend: null | {
+    total: number; per_candidate: number | null
+    by_month: { month: string; cost: number }[]
+    by_model: { model: string; calls: number; tokens: number; cost: number }[]
+  }
+  retention: null | { days: number; due_7d: number | null }
+}

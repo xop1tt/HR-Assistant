@@ -5,7 +5,7 @@ import { Coverage, ProcessingQueue } from './VacancyInsights'
 // Сводка вакансии в рабочей области: что уже есть, требования и действия.
 export function VacancyOverview({ vacancy, candidates, uploading, onUpload, onEdit, onDuplicate, onDelete, onReanalyze, onCompare, onTriage, onOpenCandidate }: {
   vacancy: Vacancy; candidates: Candidate[]; uploading: boolean
-  onUpload: () => void; onEdit: () => void; onDuplicate: () => void; onDelete: () => void; onReanalyze: () => void; onCompare: () => void; onTriage: () => void
+  onUpload: () => void; onEdit: () => void; onDuplicate: () => void; onDelete?: () => void; onReanalyze: () => void; onCompare: () => void; onTriage: () => void
   onOpenCandidate: (id: string) => void
 }) {
   const done = candidates.filter((c) => c.status === 'done')
@@ -73,7 +73,7 @@ export function VacancyOverview({ vacancy, candidates, uploading, onUpload, onEd
 
       <div className="row">
         <button className="btn-link small" onClick={onDuplicate}>Создать копию вакансии</button>
-        <button className="btn-link small danger-link" onClick={onDelete}>Удалить вакансию</button>
+        {onDelete && <button className="btn-link small danger-link" onClick={onDelete}>Удалить вакансию</button>}
       </div>
     </div>
   )
