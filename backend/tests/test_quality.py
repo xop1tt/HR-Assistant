@@ -2,6 +2,7 @@
 from app import quality
 from app.ai.router import AIRouter
 from app.quality import Run, failures, metrics, spearman
+from app.config import get_settings
 
 
 def test_dataset_is_consistent():
@@ -77,4 +78,5 @@ def test_system_status_for_owner(client, new_client, fixture_bytes):
                 files=[("files", ("r.txt", fixture_bytes("resume_good.txt"), "text/plain"))])
     s = client.get("/api/admin/system").json()
     assert s["candidates"]["done"] == 1 and s["ai_24h"]["calls"] == 1 and s["queue"]["queued"] == 0
-    assert s["mode"] == "server" and s["database"] == "sqlite"
+    expected_db = "postgresql" if get_settings().database_url.startswith("postgresql") else "sqlite"
+    assert s["mode"] == "server" and s["database"] == expected_db
