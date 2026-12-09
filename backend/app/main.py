@@ -5,7 +5,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import tasks  # noqa: F401  регистрирует обработчики фоновых задач
-from .api import admin, auth, health, routes
+from .api import admin, auth, health, insights, routes
 from .api.deps import csrf_guard
 from .config import get_settings
 from .migrations import upgrade_db
@@ -48,3 +48,4 @@ app.include_router(health.router)
 app.include_router(auth.router)
 app.include_router(routes.router)
 app.include_router(admin.router)
+app.include_router(insights.router)

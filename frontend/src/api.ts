@@ -1,4 +1,4 @@
-import type { AuditEvent, Candidate, CandidateDetail, Decision, Matrix, Metrics, RejectReason, RequirementIn, UploadResult, User, Vacancy, VacancySummary } from './types'
+import type { AnalysisVersion, AuditEvent, Candidate, CandidateDetail, Decision, HistoryEvent, Matrix, Metrics, QueueItem, RejectReason, RequirementIn, Today, UploadResult, User, Vacancy, VacancySummary } from './types'
 
 export class ApiError extends Error {
   constructor(message: string, public status: number) { super(message) }
@@ -54,6 +54,10 @@ export const api = {
   decide: (id: string, decision: Decision | null, why?: { reason: RejectReason; comment: string }) =>
     req<Candidate>(`/candidates/${id}/decision`, json('PUT', { decision, ...why })),
   matrix: (vacancyId: string) => req<Matrix>(`/vacancies/${vacancyId}/matrix`),
+  today: () => req<Today>('/today'),
+  queue: (vacancyId: string) => req<QueueItem[]>(`/vacancies/${vacancyId}/queue`),
+  analyses: (id: string) => req<AnalysisVersion[]>(`/candidates/${id}/analyses`),
+  history: (id: string) => req<HistoryEvent[]>(`/candidates/${id}/history`),
   fileUrl: (id: string) => `/api/candidates/${id}/file`,
   exportUrl: (id: string) => `/api/candidates/${id}/export`,
   matrixXlsxUrl: (vacancyId: string, ids?: string[]) =>

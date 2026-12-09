@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import type { CandidateDetail, Decision, RejectReason, Requirement, RequirementCheck } from '../types'
 import { DECISION, REC, STATUS_LABEL, StatusIcon } from '../ui'
+import { CandidateHistory } from './CandidateHistory'
 import { Icon } from './Icon'
 import { RejectDialog } from './RejectDialog'
 
-export type Tab = 'dossier' | 'q'
+export type Tab = 'dossier' | 'q' | 'h'
 type Item = { req: Requirement; check: RequirementCheck | undefined; n: number }
 
 const STATUS_CLS = { yes: 'g-yes', claimed: 'g-cl', no: 'g-no', unknown: 'g-unk' } as const
@@ -150,6 +151,7 @@ export function Report({ cand, requirements, active, onActivate, onChanged, onDe
       <div role="tablist" aria-label="Разделы досье" className="tabs no-print">
         <button role="tab" aria-selected={tab === 'dossier'} className={tab === 'dossier' ? 'tab on' : 'tab'} onClick={() => setTab('dossier')}>Основания</button>
         <button role="tab" aria-selected={tab === 'q'} className={tab === 'q' ? 'tab on' : 'tab'} onClick={() => setTab('q')}>Вопросы к интервью · {r.interview_questions.length}</button>
+        <button role="tab" aria-selected={tab === 'h'} className={tab === 'h' ? 'tab on' : 'tab'} onClick={() => setTab('h')}>История</button>
       </div>
 
       {(tab === 'dossier' || printing) && <>
@@ -212,6 +214,8 @@ export function Report({ cand, requirements, active, onActivate, onChanged, onDe
           : <p className="muted">Вопросов нет.</p>}
         {r.interview_questions.length > 0 && <div className="no-print"><button className="btn" onClick={copyQuestions}>{copied ? 'Скопировано' : 'Скопировать вопросы'}</button></div>}
       </section>}
+
+      {tab === 'h' && !printing && <CandidateHistory key={`${cand.id}-${a.id}-${cand.decision ?? ''}`} candidateId={cand.id} />}
 
       <section className="decision-bar">
         <div className="grow">

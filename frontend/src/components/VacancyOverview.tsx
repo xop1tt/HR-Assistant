@@ -1,10 +1,12 @@
 import type { Candidate, Vacancy, VacancySummary } from '../types'
 import { Icon } from './Icon'
+import { Coverage, ProcessingQueue } from './VacancyInsights'
 
 // Сводка вакансии в рабочей области: что уже есть, требования и действия.
-export function VacancyOverview({ vacancy, candidates, uploading, onUpload, onEdit, onDuplicate, onDelete, onReanalyze, onCompare, onTriage }: {
+export function VacancyOverview({ vacancy, candidates, uploading, onUpload, onEdit, onDuplicate, onDelete, onReanalyze, onCompare, onTriage, onOpenCandidate }: {
   vacancy: Vacancy; candidates: Candidate[]; uploading: boolean
   onUpload: () => void; onEdit: () => void; onDuplicate: () => void; onDelete: () => void; onReanalyze: () => void; onCompare: () => void; onTriage: () => void
+  onOpenCandidate: (id: string) => void
 }) {
   const done = candidates.filter((c) => c.status === 'done')
   const count = (r: string) => done.filter((c) => c.recommendation === r).length
@@ -52,6 +54,9 @@ export function VacancyOverview({ vacancy, candidates, uploading, onUpload, onEd
           {(processing > 0 || errors > 0) && <div><b>{processing}</b><span className="muted small">в обработке{errors ? `, ошибок: ${errors}` : ''}</span></div>}
         </div>
       )}
+
+      <ProcessingQueue vacancyId={vacancy.id} candidates={candidates} onOpen={onOpenCandidate} />
+      <Coverage vacancy={vacancy} candidates={candidates} />
 
       <section className="card stack-s">
         <div className="row between">
