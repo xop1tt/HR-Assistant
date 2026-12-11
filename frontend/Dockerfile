@@ -1,6 +1,6 @@
 # Две цели: dev — сервер Vite с горячей перезагрузкой (docker-compose.yml),
 # prod — собранная статика в Caddy с HTTPS и прокси /api (deploy/docker-compose.prod.yml).
-FROM node:22-alpine AS deps
+FROM node:25-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts
