@@ -14,8 +14,10 @@ export interface VacancySummary {
 }
 export interface Vacancy { id: string; title: string; description: string; created_at: string; requirements: Requirement[] }
 
+export type CandidateSource = 'upload' | 'hh' | 'superjob'
 export interface Candidate {
   id: string; vacancy_id: string; file_name: string; display_name: string
+  source?: CandidateSource; source_url?: string
   status: 'uploaded' | 'processing' | 'done' | 'error'; error: string
   decision: Decision | null; decided_at: string | null; created_at: string
   score: number | null; recommendation: Recommendation | null
@@ -202,3 +204,35 @@ export interface Appearance {
 export interface UIState { rail_collapsed: boolean; evidence_open: boolean; columns: Column[] }
 export interface Prefs { appearance: Appearance; ui: UIState; background_version: number }
 export interface CandidateListItem extends Candidate { vacancy_title: string }
+
+// Площадки с резюме (hh.ru, SuperJob)
+export type SourceKind = 'hh' | 'superjob'
+export type ContactsMode = 'all' | 'admin' | 'off'
+export interface SourceOptions { contact_email: string; default_area: string; contacts: ContactsMode }
+export interface SourceCatalogItem { kind: SourceKind; title: string; register_url: string; docs_url: string; needs: string; fields: string[] }
+export interface SourceCatalog { available: SourceCatalogItem[]; unavailable: { title: string; reason: string }[]; keys_storable: boolean }
+export interface SourceAccountInfo { employer_id?: string; employer?: string; manager_id?: string; manager?: string; access?: { limit?: string } }
+export interface ResumeSource {
+  id: string; kind: SourceKind; title: string; name: string; enabled: boolean; client_id: string; key_hint: string; has_secret: boolean
+  redirect_uri: string; options: SourceOptions; connected: boolean; status: 'disconnected' | 'ok' | 'error'; status_error: string
+  checked_at: string | null; account: SourceAccountInfo
+}
+export interface ResumeSourceIn {
+  kind: SourceKind; name: string; enabled: boolean; client_id: string; client_secret: string; redirect_uri: string; options: SourceOptions
+}
+export interface SourceBrief {
+  id: string; kind: SourceKind; title: string; name: string; connected: boolean; status: ResumeSource['status']; status_error: string
+  default_area: string; contacts: ContactsMode
+}
+export type SourceExperience = '' | 'noExperience' | 'between1And3' | 'between3And6' | 'moreThan6'
+export type SourceOrder = 'relevance' | 'publication_time' | 'salary_desc' | 'salary_asc'
+export interface SourceSearchIn {
+  text: string; area: string; experience: SourceExperience; salary_from: number | null; salary_to: number | null
+  period_days: number; order_by: SourceOrder; page: number; per_page: number
+}
+export interface SourceSearchItem {
+  id: string; title: string; url: string; area: string; salary: string; experience_months: number | null
+  recent_jobs: string[]; updated_at: string; imported: boolean
+}
+export interface SourceSearchPage { items: SourceSearchItem[]; found: number; page: number; pages: number }
+export interface SourceContact { kind: string; label: string; value: string }

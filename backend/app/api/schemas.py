@@ -91,6 +91,9 @@ class CandidateOut(BaseModel):
     recommendation: str | None
     stale: bool = False  # требования изменились после анализа
     consent: str = "unknown"
+    # upload — файл загрузили вручную; hh, superjob — импорт с площадки.
+    source: str = "upload"
+    source_url: str = ""
 
 
 class CandidateListItem(CandidateOut):

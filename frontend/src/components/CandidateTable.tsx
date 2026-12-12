@@ -8,6 +8,7 @@ import { Icon } from './Icon'
 import { MenuButton, useConfirm, useToast } from './Overlay'
 import { RejectDialog } from './RejectDialog'
 import { usePrefs } from './Appearance'
+import { SourceBadge } from './ResumeSources'
 
 export type Seg = 'all' | 'good' | 'mid' | 'bad' | 'decided' | 'pending' | 'error'
 const SEGS: { id: Seg; label: string }[] = [
@@ -47,10 +48,10 @@ export function CoverageDots({ cells, reqs }: { cells?: { requirement_id: string
 
 // Таблица кандидатов вакансии: сегменты, поиск, фильтр решения, сортировка, выбор колонок,
 // отметки и массовые действия (сравнить, решение для нескольких).
-export function CandidateTable({ candidates, requirements, matrix, filters, onFilters, selected, onSelected, onOpen, onCompare, onChanged, onUpload }: {
+export function CandidateTable({ candidates, requirements, matrix, filters, onFilters, selected, onSelected, onOpen, onCompare, onChanged, onUpload, onFind }: {
   candidates: Candidate[]; requirements: Requirement[]; matrix: Matrix | null
   filters: Filters; onFilters: (f: Filters) => void; selected: string[]; onSelected: (ids: string[]) => void
-  onOpen: (id: string) => void; onCompare: (ids: string[]) => void; onChanged: () => Promise<void> | void; onUpload: () => void
+  onOpen: (id: string) => void; onCompare: (ids: string[]) => void; onChanged: () => Promise<void> | void; onUpload: () => void; onFind?: () => void
 }) {
   const { prefs, setUI } = usePrefs()
   const confirm = useConfirm()
@@ -96,8 +97,12 @@ export function CandidateTable({ candidates, requirements, matrix, filters, onFi
     return (
       <div className="panel-card body stack-s" style={{ alignItems: 'flex-start', padding: 20 }}>
         <h2 style={{ fontSize: 16 }}>Кандидатов пока нет</h2>
-        <p className="muted" style={{ margin: 0 }}>Загрузите резюме в PDF, DOCX, DOC, RTF, ODT, TXT или ZIP-архивом. Сканы распознаются автоматически.</p>
-        <button className="btn primary" onClick={onUpload}><Icon name="upload" />Загрузить резюме</button>
+        <p className="muted" style={{ margin: 0 }}>Загрузите резюме в PDF, DOCX, DOC, RTF, ODT, TXT или ZIP-архивом. Сканы распознаются автоматически.
+          {onFind && ' Или найдите кандидатов на hh.ru и SuperJob, если площадки подключены.'}</p>
+        <div className="row">
+          <button className="btn primary" onClick={onUpload}><Icon name="upload" />Загрузить резюме</button>
+          {onFind && <button className="btn" onClick={onFind}><Icon name="search" />Найти на площадках</button>}
+        </div>
       </div>
     )
   }
@@ -151,7 +156,7 @@ export function CandidateTable({ candidates, requirements, matrix, filters, onFi
                     <td className="chk-cell" onClick={(e) => e.stopPropagation()}>
                       <input type="checkbox" checked={on} onChange={() => flip(c.id)} aria-label={`Отметить: ${c.display_name}`} /></td>
                     <td><button className="btn-link name" style={{ padding: 0, color: 'var(--ink)' }} onClick={(e) => { e.stopPropagation(); onOpen(c.id) }}>{c.display_name}</button>
-                      <div className="file">{c.file_name}</div></td>
+                      <div className="file">{c.source && c.source !== 'upload' ? <SourceBadge c={c} /> : c.file_name}</div></td>
                     {cols.map((col) => <td key={col} className={col === 'uploaded' ? 'nowrap muted' : ''}>{
                       col === 'score' ? <ScoreCell c={c} />
                         : col === 'coverage' ? <CoverageDots cells={cells.get(c.id)} reqs={requirements} />

@@ -7,7 +7,7 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from . import tasks  # noqa: F401  регистрирует обработчики фоновых задач
-from .api import admin, ai_admin, analytics, auth, health, insights, monitoring, prefs, routes, transfer
+from .api import admin, ai_admin, analytics, auth, health, insights, monitoring, prefs, routes, sources, transfer
 from .api.deps import csrf_guard
 from .config import get_settings
 from .migrations import upgrade_db
@@ -69,6 +69,7 @@ app.include_router(analytics.router)
 app.include_router(monitoring.router)
 app.include_router(transfer.router)
 app.include_router(prefs.router)
+app.include_router(sources.router)
 
 if settings.static_dir:
     # После API: всё, что не /api, — файлы интерфейса (маршруты SPA живут в #hash).

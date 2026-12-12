@@ -28,7 +28,10 @@ BATCH = 10
 VACANCY_FIELDS = ("id", "title", "description", "ai_summary", "created_at")
 REQUIREMENT_FIELDS = ("id", "text", "kind", "weight", "position")
 CANDIDATE_FIELDS = ("id", "file_name", "content_type", "display_name", "raw_text", "anonymized_text", "text_hash",
-                    "status", "error", "decision", "decided_at", "consent", "consent_at", "created_at")
+                    "status", "error", "decision", "decided_at", "consent", "consent_at", "created_at",
+                    "source", "source_ref", "source_url")
+# Откуда кандидат: прежние версии движка этих полей не присылают.
+SOURCE_DEFAULTS = (("source", "upload", 16), ("source_ref", "", 128), ("source_url", "", 512))
 ANALYSIS_FIELDS = ("id", "result", "score", "recommendation", "provider", "model", "prompt_version",
                    "requirements_hash", "input_hash", "created_at")
 
@@ -224,6 +227,10 @@ def import_batch(db: Session, org: str, user_id: str, body: dict) -> dict:
         fields = {f: cd.get(f) for f in CANDIDATE_FIELDS if f != "id"}
         for f in ("decided_at", "consent_at", "created_at"):
             fields[f] = _dt(fields[f])
+        for f, default, size in SOURCE_DEFAULTS:
+            fields[f] = str(fields.get(f) or default)[:size]
+        if fields["source"] not in ("upload", "hh", "superjob"):
+            fields["source"] = "upload"
         # Незаконченные анализы на сервере ставятся в очередь заново.
         unfinished = fields.get("status") in ("uploaded", "processing")
         cand = Candidate(id=cid, organization_id=org, vacancy_id=vid, storage_key=key,

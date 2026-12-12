@@ -11,6 +11,7 @@ import { AISettings } from './AISettings'
 import { Users } from './Users'
 import { OrgView } from './Admin'
 import { SecuritySettings } from './Security'
+import { SourcesSettings } from './ResumeSources'
 
 // Настройки страницей: слева разделы, справа содержимое выбранного раздела.
 // Разделы для организации видит только владелец; в режиме «на этом компьютере» нет пользователей.
@@ -23,6 +24,7 @@ export function sectionsFor(user: User): Sec[] {
     !user.local_mode && { id: 'account', label: 'Учётная запись', icon: 'user', group: 'me' },
     isDesktop() && { id: 'app', label: 'Программа', icon: 'monitor', group: 'me' },
     admin && { id: 'ai', label: 'ИИ и расходы', icon: 'chip', group: 'org' },
+    admin && { id: 'sources', label: 'Площадки с резюме', icon: 'search', group: 'org' },
     admin && !user.local_mode && { id: 'users', label: 'Пользователи', icon: 'org', group: 'org' },
     admin && !user.local_mode && { id: 'security', label: 'Безопасность', icon: 'lock', group: 'org' },
     admin && { id: 'data', label: 'Журнал и хранение резюме', icon: 'shield', group: 'org' },
@@ -61,6 +63,7 @@ export function SettingsPage({ user, section, go, onChangePassword, onSignedOut 
             </div>
           </Sheet>}
           {cur.id === 'ai' && <AISettings onClose={back} />}
+          {cur.id === 'sources' && <SourcesSettings onClose={back} />}
           {cur.id === 'users' && <Users me={user} onClose={back} />}
           {cur.id === 'security' && <SecuritySettings onClose={back} />}
           {cur.id === 'data' && <Sheet title="Журнал и хранение резюме" onClose={back}><OrgView /></Sheet>}

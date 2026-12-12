@@ -21,6 +21,7 @@ import { TopBar, type Crumb } from './components/TopBar'
 import { EvidencePane } from './components/EvidencePane'
 import { VacancyOverview } from './components/VacancyOverview'
 import { Icon } from './components/Icon'
+import { SourceSearch, useSourceLoginReturn } from './components/ResumeSources'
 import { Backdrop, PrefsProvider, usePrefs } from './components/Appearance'
 import { MenuButton, OverlayProvider, useConfirm, useToast } from './components/Overlay'
 import type { Candidate, CandidateDetail, Matrix, User, Vacancy, VacancySummary } from './types'
@@ -80,6 +81,7 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
   const [detail, setDetail] = useState<CandidateDetail | null>(null)
   const [matrix, setMatrix] = useState<Matrix | null>(null)
   const [wizard, setWizard] = useState(false)
+  const [sourcing, setSourcing] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [activeReq, setActiveReq] = useState<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -87,6 +89,9 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
   const [selected, setSelected] = useState<string[]>([])
   const evOpen = prefs.ui.evidence_open
   const fail = useCallback((e: unknown) => toast((e as Error).message || 'Не удалось выполнить действие', 'error'), [toast])
+  // Возврат с hh.ru или SuperJob после входа работодателя.
+  useSourceLoginReturn(go)
+  useEffect(() => { setSourcing(false) }, [vacancyId])
 
   const toggleSelect = (id: string) => setSelected((s) =>
     s.includes(id) ? s.filter((x) => x !== id) : s.length >= MAX_COMPARE ? s : [...s, id])
@@ -229,6 +234,7 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
           <button className="btn" onClick={() => go({ page: 'triage', vacancyId: vacancy.id })}><Icon name="check" />Разбор по одному</button>
           <button className="btn" onClick={() => go({ page: 'compare', vacancyId: vacancy.id })}>Матрица</button>
           <a className="btn" href={api.matrixXlsxUrl(vacancy.id)}><Icon name="download" />Excel</a>
+          <button className="btn" onClick={() => setSourcing(true)}><Icon name="search" />Найти на площадках</button>
           <button className="btn primary" disabled={uploading} onClick={pickFiles}>{uploading ? 'Загружаем…' : 'Загрузить резюме'}</button>
           <MenuButton label="Действия с вакансией" listClassName="right">
             {(close) => <>
@@ -255,7 +261,7 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
         <CandidateTable candidates={candidates} requirements={vacancy.requirements} matrix={matrix}
           filters={filters} onFilters={setFilters} selected={selected} onSelected={setSelected}
           onOpen={openCandidate} onCompare={(ids) => go({ page: 'compare', vacancyId: vacancy.id, ids })}
-          onChanged={refresh} onUpload={pickFiles} />
+          onChanged={refresh} onUpload={pickFiles} onFind={() => setSourcing(true)} />
       </> : (
         <VacancyOverview vacancy={vacancy} candidates={candidates} uploading={uploading}
           onUpload={pickFiles} onEdit={() => setEditOpen(true)} onReanalyze={reanalyzeStale} onOpenCandidate={openCandidate} />
@@ -349,6 +355,8 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
 
       {editOpen && vacancy && vacancy.id === vacancyId && <RequirementsEditor vacancy={vacancy} onClose={() => setEditOpen(false)}
         onSaved={async () => { setEditOpen(false); await refresh(); await loadVacancies(); toast('Требования сохранены') }} />}
+      {sourcing && vacancy && vacancy.id === vacancyId && <SourceSearch vacancy={vacancy} admin={admin} onClose={() => setSourcing(false)}
+        onImported={() => { loadVacancy(vacancy.id).catch(fail) }} />}
       {wizard && <Wizard onCancel={() => setWizard(false)} onDone={async (id) => {
         setWizard(false); await loadVacancies(); openVacancy(id)
       }} />}
