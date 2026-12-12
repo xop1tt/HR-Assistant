@@ -746,3 +746,20 @@ button.kpi { cursor: pointer; } button.kpi:hover { border-color: var(--line2); b
 fieldset.field { border: 0; padding: 0; margin: 0; }
 fieldset.field legend { padding: 0; margin-bottom: 6px; }
 .ai-roles select { min-width: 220px; max-width: 280px; }
+
+/* Площадки с резюме */
+.src-cat { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+.src-form { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 12px; align-items: end; }
+.src-form .src-text { grid-column: span 3; }
+.src-form .field { font-size: calc(12.5px * var(--fs)); }
+.src-form input, .src-form select { min-height: 36px; padding: 6px 10px; font: inherit; font-weight: 400; color: var(--ink); background: var(--card); border: 1px solid var(--line2); border-radius: 8px; }
+.src-go { display: flex; justify-content: flex-end; }
+@media (max-width: 760px) { .src-form { grid-template-columns: 1fr 1fr; } .src-form .src-text { grid-column: 1 / -1; } }
+.src-results { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.src-results li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.src-results li.on { border-color: var(--accent); background: var(--accent-soft); }
+.src-pick { padding-top: 2px; }
+.src-body { display: grid; gap: 4px; min-width: 0; }
+.src-badge { text-decoration: none; height: 20px; }
+.src-contacts { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; }
+label.check.row { font-weight: 400; }

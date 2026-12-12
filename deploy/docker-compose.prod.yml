@@ -35,6 +35,9 @@ x-backend: &backend
     HRA_SECRET_KEY: ${HRA_SECRET_KEY:-}
     HRA_AI_ALLOW_PRIVATE_HOSTS: ${HRA_AI_ALLOW_PRIVATE_HOSTS:-false}
     HRA_AI_CA_BUNDLE: ${HRA_AI_CA_BUNDLE:-}
+    # Площадки с резюме (hh.ru, SuperJob): свои корневые сертификаты и тайм-аут запросов. Пусто — по умолчанию.
+    HRA_SOURCES_CA_BUNDLE: ${HRA_SOURCES_CA_BUNDLE:-}
+    HRA_SOURCES_TIMEOUT_SECONDS: ${HRA_SOURCES_TIMEOUT_SECONDS:-20}
     # Закрытый контур: выход к облачным провайдерам ИИ только через прокси компании.
     # Внутренние адреса (S3, база, свой сервер моделей) перечислите в NO_PROXY. Пусто — без прокси.
     HTTPS_PROXY: ${HTTPS_PROXY:-}

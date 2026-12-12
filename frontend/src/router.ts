@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 // Маршруты живут в location.hash, чтобы работали «назад», «вперёд» и ссылки внутри программы
 // без отдельной библиотеки и без настройки сервера.
-export type SettingsSection = 'appearance' | 'ai' | 'users' | 'security' | 'data' | 'transfer' | 'system' | 'app' | 'account'
+export type SettingsSection = 'appearance' | 'ai' | 'sources' | 'users' | 'security' | 'data' | 'transfer' | 'system' | 'app' | 'account'
 export type VacancyTab = 'candidates' | 'overview'
 export type Route =
   | { page: 'today' }
@@ -18,7 +18,7 @@ export type Route =
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/
 export const MAX_COMPARE = 5
-export const SECTIONS: SettingsSection[] = ['appearance', 'ai', 'users', 'security', 'data', 'transfer', 'system', 'app', 'account']
+export const SECTIONS: SettingsSection[] = ['appearance', 'ai', 'sources', 'users', 'security', 'data', 'transfer', 'system', 'app', 'account']
 
 export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean)

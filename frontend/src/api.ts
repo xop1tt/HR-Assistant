@@ -1,4 +1,4 @@
-import type { SecurityPolicy, AIBudget, AICatalog, AIModels, Analytics, AIProvider, AIProviderIn, AISettings, AIUsage, AnalysisVersion, AuditEvent, Candidate, CandidateDetail, CandidateListItem, Decision, HistoryEvent, Invite, InviteInfo, Matrix, Metrics, Prefs, QueueItem, RejectReason, RequirementIn, SystemStatus, Today, TransferProgress, VacancyPoolSummary, UploadResult, User, Vacancy, VacancySummary } from './types'
+import type { SecurityPolicy, AIBudget, AICatalog, AIModels, Analytics, AIProvider, AIProviderIn, AISettings, AIUsage, AnalysisVersion, AuditEvent, Candidate, CandidateDetail, CandidateListItem, Decision, HistoryEvent, Invite, InviteInfo, Matrix, Metrics, Prefs, QueueItem, RejectReason, RequirementIn, SystemStatus, Today, TransferProgress, VacancyPoolSummary, UploadResult, User, Vacancy, VacancySummary, ResumeSource, ResumeSourceIn, SourceBrief, SourceCatalog, SourceContact, SourceSearchIn, SourceSearchPage } from './types'
 
 export class ApiError extends Error {
   constructor(message: string, public status: number) { super(message) }
@@ -119,4 +119,19 @@ export const api = {
   testAiProvider: (id: string, model: string) => req<{ ok: boolean; message: string }>(`/ai/providers/${id}/test`, json('POST', { model })),
   aiBudget: () => req<AIBudget>('/ai/budget'),
   aiUsageMonth: (month?: string) => req<AIUsage>(`/ai/usage${month ? `?month=${month}` : ''}`),
+  sourceCatalog: () => req<SourceCatalog>('/sources/catalog'),
+  sources: () => req<ResumeSource[]>('/sources'),
+  enabledSources: () => req<SourceBrief[]>('/sources/enabled'),
+  addSource: (body: ResumeSourceIn) => req<ResumeSource>('/sources', json('POST', body)),
+  updateSource: (id: string, body: ResumeSourceIn) => req<ResumeSource>(`/sources/${id}`, json('PUT', body)),
+  deleteSource: (id: string) => req<void>(`/sources/${id}`, { method: 'DELETE' }),
+  connectSource: (id: string) => req<{ url: string }>(`/sources/${id}/connect`, { method: 'POST' }),
+  completeSourceLogin: (body: { code?: string; state?: string; redirect_url?: string }) => req<ResumeSource>('/sources/oauth/complete', json('POST', body)),
+  checkSource: (id: string) => req<ResumeSource>(`/sources/${id}/check`, { method: 'POST' }),
+  disconnectSource: (id: string) => req<ResumeSource>(`/sources/${id}/disconnect`, { method: 'POST' }),
+  searchSource: (vacancyId: string, sourceId: string, body: SourceSearchIn) =>
+    req<SourceSearchPage>(`/vacancies/${vacancyId}/sources/${sourceId}/search`, json('POST', body)),
+  importFromSource: (vacancyId: string, sourceId: string, ids: string[]) =>
+    req<UploadResult>(`/vacancies/${vacancyId}/sources/${sourceId}/import`, json('POST', { ids })),
+  openContacts: (candidateId: string) => req<{ contacts: SourceContact[] }>(`/candidates/${candidateId}/contacts`, json('POST', { confirm: true })),
 }

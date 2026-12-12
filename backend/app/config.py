@@ -55,6 +55,16 @@ class Settings(BaseSettings):
     ai_ca_bundle: Path | None = None
     max_upload_mb: int = 10
 
+    # Площадки с резюме (hh.ru, SuperJob). Адреса можно заменить на прокси компании или тестовый стенд.
+    # Учётные записи работодателя и ключи приложений задаются в интерфейсе: «Настройки → Источники резюме».
+    hh_api_url: str = "https://api.hh.ru"
+    hh_oauth_url: str = "https://hh.ru/oauth/authorize"
+    superjob_api_url: str = "https://api.superjob.ru"
+    superjob_oauth_url: str = "https://www.superjob.ru/authorize/"
+    # Файл с корневыми сертификатами (PEM) для запросов к площадкам, если сервер компании подменяет TLS.
+    sources_ca_bundle: Path | None = None
+    sources_timeout_seconds: float = 20.0
+
     # Локальный режим настольной программы: один пользователь на своём компьютере, без сервера.
     # Движок слушает только 127.0.0.1, вход — по одноразовому для запуска токену от программы.
     local_mode: bool = False
@@ -73,7 +83,7 @@ class Settings(BaseSettings):
     login_max_attempts: int = 5
     login_window_seconds: int = 900
 
-    @field_validator("ai_config_path", "ai_ca_bundle", "s3_endpoint_url", "static_dir", mode="before")
+    @field_validator("ai_config_path", "ai_ca_bundle", "sources_ca_bundle", "s3_endpoint_url", "static_dir", mode="before")
     @classmethod
     def _empty_is_none(cls, v):
         # Пустая переменная окружения (например, из docker compose) — то же, что не задана.

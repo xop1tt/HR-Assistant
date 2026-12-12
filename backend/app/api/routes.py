@@ -47,7 +47,7 @@ def _cand_out(c: Candidate) -> s.CandidateOut:
         id=c.id, vacancy_id=c.vacancy_id, file_name=c.file_name, display_name=c.display_name,
         status=c.status, error=c.error, decision=c.decision, decided_at=c.decided_at,
         created_at=c.created_at, score=a.score if a else None, recommendation=a.recommendation if a else None,
-        stale=stale, consent=c.consent,
+        stale=stale, consent=c.consent, source=c.source or "upload", source_url=c.source_url or "",
     )
 
 

@@ -6,6 +6,7 @@ import { CandidateHistory } from './CandidateHistory'
 import { Icon } from './Icon'
 import { RejectDialog } from './RejectDialog'
 import { useConfirm } from './Overlay'
+import { ContactsButton, SourceBadge } from './ResumeSources'
 
 export type Tab = 'dossier' | 'q' | 'h'
 type Item = { req: Requirement; check: RequirementCheck | undefined; n: number }
@@ -78,7 +79,7 @@ export function Report({ cand, requirements, active, onActivate, onChanged, onDe
       <article className="dossier">
         <header className="d-head">
           <div className="grow stack-s">
-            <div className="muted small">{cand.file_name}</div>
+            <div className="muted small row">{cand.file_name}<SourceBadge c={cand} /></div>
             <h1>{cand.display_name}</h1>
             {cand.status === 'error'
               ? <p className="error-box">{cand.error}</p>
@@ -134,8 +135,9 @@ export function Report({ cand, requirements, active, onActivate, onChanged, onDe
     <article className="dossier">
       <header className="d-head">
         <div className="grow stack-s">
-          <div className="muted small"><a href={api.fileUrl(cand.id)}>{cand.file_name}</a> · загружено {new Date(cand.created_at).toLocaleDateString('ru-RU')}</div>
+          <div className="muted small row"><span><a href={api.fileUrl(cand.id)}>{cand.file_name}</a> · {cand.source && cand.source !== 'upload' ? 'добавлено' : 'загружено'} {new Date(cand.created_at).toLocaleDateString('ru-RU')}</span><SourceBadge c={cand} /></div>
           <h1>{cand.display_name}</h1>
+          <ContactsButton c={cand} />
         </div>
         <div className="d-score">
           <div className="score-big" aria-label={`${a.score} из 100`}><b>{a.score}</b><span>/ 100</span></div>

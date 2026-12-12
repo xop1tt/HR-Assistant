@@ -5,6 +5,7 @@ import type { CandidateListItem, VacancySummary } from '../types'
 import type { Route } from '../router'
 import { plural } from '../ui'
 import { DEC_BADGE, inSeg, REC_BADGE, ScoreCell, type Seg } from './CandidateTable'
+import { SourceBadge } from './ResumeSources'
 
 const SEGS: { id: Seg; label: string }[] = [
   { id: 'all', label: 'Все' }, { id: 'good', label: 'Сильные' }, { id: 'mid', label: 'Под вопросом' }, { id: 'bad', label: 'Не проходят' }, { id: 'decided', label: 'С решением' },
@@ -53,7 +54,7 @@ export function CandidatesPage({ vacancies, go }: { vacancies: VacancySummary[];
             <tbody>{rows.map((c) => (
               <tr key={c.id} onClick={() => go({ page: 'vacancies', vacancyId: c.vacancy_id, candidateId: c.id })}>
                 <td><button className="btn-link name" style={{ padding: 0, color: 'var(--ink)' }} onClick={(e) => { e.stopPropagation(); go({ page: 'vacancies', vacancyId: c.vacancy_id, candidateId: c.id }) }}>{c.display_name}</button>
-                  <div className="file">{c.file_name}</div></td>
+                  <div className="file">{c.source && c.source !== 'upload' ? <SourceBadge c={c} /> : c.file_name}</div></td>
                 <td>{c.vacancy_title}</td>
                 <td><ScoreCell c={c} /></td>
                 <td>{c.status === 'done' && c.recommendation ? <span className={`badge ${REC_BADGE[c.recommendation][0]}`}><i />{REC_BADGE[c.recommendation][1]}</span> : <span className="faint">—</span>}</td>

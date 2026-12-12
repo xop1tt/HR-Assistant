@@ -80,6 +80,13 @@ class Candidate(Base):
     # Согласие кандидата на обработку ПДн: unknown | given | withdrawn
     consent: Mapped[str] = mapped_column(String(16), default="unknown", server_default="unknown")
     consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Откуда резюме: upload — файл загрузили вручную; hh, superjob — импорт с площадки (ResumeSource).
+    source: Mapped[str] = mapped_column(String(16), default="upload", server_default="upload")
+    # Идентификатор резюме на площадке и ссылка на него: повторно то же резюме в вакансию не попадёт.
+    source_ref: Mapped[str] = mapped_column(String(128), default="", server_default="", index=True)
+    source_url: Mapped[str] = mapped_column(String(512), default="", server_default="")
+    # Учётная запись площадки, через которую резюме импортировали (для открытия контактов).
+    source_account_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     vacancy: Mapped[Vacancy] = relationship(back_populates="candidates")
@@ -216,6 +223,36 @@ class AIProvider(Base):
     json_mode: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # Проверка доступности (воркер раз в 5 минут): unknown | ok | error.
     status: Mapped[str] = mapped_column(String(16), default="unknown", server_default="unknown")
+    status_error: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class ResumeSource(Base):
+    """Учётная запись работодателя на площадке с резюме (hh.ru, SuperJob).
+
+    Секреты (client_secret, токены) хранятся только зашифрованными (keystore)."""
+    __tablename__ = "resume_sources"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    # hh | superjob (app.sources.KINDS).
+    kind: Mapped[str] = mapped_column(String(16))
+    name: Mapped[str] = mapped_column(String(64))
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    client_id: Mapped[str] = mapped_column(String(255), default="")
+    client_secret_enc: Mapped[str] = mapped_column(Text, default="")
+    key_hint: Mapped[str] = mapped_column(String(8), default="")
+    # Адрес возврата после входа на площадке: должен совпадать с указанным в настройках приложения площадки.
+    redirect_uri: Mapped[str] = mapped_column(String(512), default="")
+    # Параметры без секретов: контактная почта для User-Agent (hh), фильтры по умолчанию.
+    options: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    access_token_enc: Mapped[str] = mapped_column(Text, default="")
+    refresh_token_enc: Mapped[str] = mapped_column(Text, default="")
+    token_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Кто вошёл на площадке: компания, менеджер, их идентификаторы (без контактов).
+    account: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # disconnected | ok | error
+    status: Mapped[str] = mapped_column(String(16), default="disconnected", server_default="disconnected")
     status_error: Mapped[str] = mapped_column(String(255), default="", server_default="")
     checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
