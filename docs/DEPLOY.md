@@ -218,6 +218,6 @@ S3 (SeaweedFS) и проходит сквозной сценарий. Локал
 ```bash
 cd deploy
 docker compose -f docker-compose.prod.yml -f docker-compose.ci.yml --env-file ci.env --profile local-db up -d --build
-python3 ../scripts/smoke_test.py http://localhost --full
+python3 ../scripts/smoke_test.py http://localhost:8080 --full   # в docker-compose.ci.yml стенд слушает 8080
 docker compose -f docker-compose.prod.yml -f docker-compose.ci.yml --env-file ci.env --profile local-db down -v
 ```
