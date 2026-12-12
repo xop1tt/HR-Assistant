@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, setUnauthorizedHandler } from './api'
 import { AuthScreen, ChangePassword, InviteScreen } from './components/Auth'
 import { BudgetNotice } from './components/AISettings'
-import { SettingsPage, sectionsFor } from './components/Settings'
+import { SettingsModal } from './components/Settings'
 import { Reports } from './components/Admin'
 import { RequirementsEditor } from './components/RequirementsEditor'
 import { Compare } from './components/Compare'
@@ -25,9 +25,16 @@ import { SourceSearch, useSourceLoginReturn } from './components/ResumeSources'
 import { Backdrop, PrefsProvider, usePrefs } from './components/Appearance'
 import { MenuButton, OverlayProvider, useConfirm, useToast } from './components/Overlay'
 import type { Candidate, CandidateDetail, Matrix, User, Vacancy, VacancySummary } from './types'
+import { onDesktopOpen, overlayTitlebar } from './desktop'
 
-import { MAX_COMPARE, useRoute } from './router'
+import { MAX_COMPARE, useRoute, type Route, type SettingsSection } from './router'
 import { OwnerContext } from './ui'
+
+// На macOS в программе системный заголовок скрыт: верхняя строка интерфейса служит заголовком окна.
+const TITLEBAR = overlayTitlebar()
+if (TITLEBAR) document.documentElement.classList.add('titlebar-overlay')
+// Пока рабочего места нет (вход, загрузка), окно можно перетаскивать за верхнюю полосу.
+const dragStrip = TITLEBAR ? <div className="drag-strip" data-tauri-drag-region="" /> : null
 
 export default function App() {
   const [user, setUser] = useState<User | null | undefined>(undefined)
@@ -40,14 +47,14 @@ export default function App() {
     api.me().then(setUser).catch(() => setUser(null))
   }, [])
 
-  if (user === undefined) return <div className="empty">Загрузка…</div>
+  if (user === undefined) return <>{dragStrip}<div className="empty">Загрузка…</div></>
   const inviteToken = /^#\/invite\/([\w-]+)/.exec(location.hash)?.[1]
-  if (user === null && inviteToken) return <InviteScreen token={inviteToken} onSignedIn={setUser} />
-  if (user === null) return <AuthScreen notice={notice} onSignedIn={(u) => { setNotice(''); setUser(u) }} />
+  if (user === null && inviteToken) return <>{dragStrip}<InviteScreen token={inviteToken} onSignedIn={setUser} /></>
+  if (user === null) return <>{dragStrip}<AuthScreen notice={notice} onSignedIn={(u) => { setNotice(''); setUser(u) }} /></>
   if (user.must_change_password || changing) {
-    return <ChangePassword forced={user.must_change_password} expired={user.password_expired} rules={user.password_rules}
+    return <>{dragStrip}<ChangePassword forced={user.must_change_password} expired={user.password_expired} rules={user.password_rules}
       onCancel={user.must_change_password ? undefined : () => setChanging(false)}
-      onDone={async () => { setChanging(false); setUser(await api.me()) }} />
+      onDone={async () => { setChanging(false); setUser(await api.me()) }} /></>
   }
   // Настройки внешнего вида хранятся на сервере у пользователя, поэтому подключаем их после входа.
   return (
@@ -62,7 +69,15 @@ export default function App() {
 }
 
 function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout: () => void; onChangePassword: () => void }) {
-  const [route, go] = useRoute()
+  const [current, go] = useRoute()
+  // Настройки открываются окном поверх того, что было на экране: под ним остаётся последняя страница.
+  const lastPage = useRef<Route>({ page: 'today' })
+  if (current.page !== 'settings') lastPage.current = current
+  const settings = current.page === 'settings' ? current : null
+  const route = lastPage.current
+  const closeSettings = useCallback(() => go(lastPage.current), [go])
+  // Меню программы «Настройки…» и «Проверить обновления» открывают нужный раздел.
+  useEffect(() => onDesktopOpen((section) => go({ page: 'settings', section: section as SettingsSection })), [go])
   const { prefs, setUI } = usePrefs()
   const ask = useConfirm()
   const toast = useToast()
@@ -204,11 +219,7 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
       case 'today': return [{ label: 'Сегодня' }]
       case 'candidates': return [{ label: 'Кандидаты' }]
       case 'reports': return [{ label: 'Отчёты' }]
-      case 'settings': {
-        const all = sectionsFor(user)
-        const s = all.find((x) => x.id === route.section) ?? all[0]
-        return [{ label: 'Настройки', to: { page: 'settings' } }, { label: s.label }]
-      }
+      case 'settings': return [{ label: 'Настройки' }]
       case 'triage': return [...vacCrumbs, { label: 'Разбор по одному' }]
       case 'compare': return [...vacCrumbs, { label: compareIds ? 'Сравнение' : 'Матрица' }]
       case 'vacancies':
@@ -270,6 +281,10 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
   )
 
   const loading = <div className="empty">Загрузка…</div>
+  const toggleRail = () => setUI({ rail_collapsed: !prefs.ui.rail_collapsed })
+  const topbar = <TopBar user={user} crumbs={crumbs} vacancies={vacancies} go={go}
+    onNewVacancy={() => setWizard(true)} onChangePassword={onChangePassword}
+    titlebar={TITLEBAR} railCollapsed={prefs.ui.rail_collapsed} onToggleRail={toggleRail} />
 
   const body = (() => {
     switch (route.page) {
@@ -280,7 +295,7 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
       case 'reports':
         return <Reports me={user} vacancies={vacancies} onOpenData={() => go({ page: 'settings', section: 'data' })} />
       case 'settings':
-        return <SettingsPage user={user} section={route.section} go={go} onChangePassword={onChangePassword} onSignedOut={onLogout} />
+        return null
       case 'triage':
         return vacancy && vacancy.id === vacancyId
           ? <Triage key={vacancyId} vacancy={vacancy} candidates={candidates} filters={filters} detail={detail} candId={candId}
@@ -332,24 +347,29 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
   return (
     <OwnerContext.Provider value={admin}>
     <div className={prefs.ui.rail_collapsed ? 'shell rail-collapsed' : 'shell'}>
-      <Rail user={user} route={route} vacancyId={vacancyId} go={go}
-        counts={{ vacancies: vacancies.length, candidates: totalCandidates }}
-        collapsed={prefs.ui.rail_collapsed} onToggle={() => setUI({ rail_collapsed: !prefs.ui.rail_collapsed })} />
-      <div className="frame">
-        <TopBar user={user} crumbs={crumbs} vacancies={vacancies} go={go}
-          onNewVacancy={() => setWizard(true)} onChangePassword={onChangePassword} onLogout={onLogout} />
-        <div className="frame-body">
-          <main className="main" id="main">
-            <div className="main-body">
-              {(route.page === 'vacancies' || route.page === 'compare' || route.page === 'triage') && vacancyId &&
-                <BudgetNotice admin={admin} onOpen={() => go({ page: 'settings', section: 'ai' })} />}
-              {body}
-            </div>
-          </main>
-          {showEvidence && detail && vacancy && <EvidencePane cand={detail} order={vacancy.requirements.map((r) => r.id)}
-            active={activeReq} onActivate={setActiveReq} onClose={toggleEv} />}
+      {TITLEBAR && topbar}
+      <div className="shell-row">
+        <Rail user={user} route={route} vacancyId={vacancyId} go={go} settingsOpen={!!settings}
+          counts={{ vacancies: vacancies.length, candidates: totalCandidates }}
+          collapsed={prefs.ui.rail_collapsed} onToggle={toggleRail} hideToggle={TITLEBAR}
+          onChangePassword={onChangePassword} onLogout={onLogout} />
+        <div className="frame">
+          {!TITLEBAR && topbar}
+          <div className="frame-body">
+            <main className="main" id="main" inert={settings ? true : undefined}>
+              <div className="main-body">
+                {(route.page === 'vacancies' || route.page === 'compare' || route.page === 'triage') && vacancyId &&
+                  <BudgetNotice admin={admin} onOpen={() => go({ page: 'settings', section: 'ai' })} />}
+                {body}
+              </div>
+            </main>
+            {showEvidence && detail && vacancy && <EvidencePane cand={detail} order={vacancy.requirements.map((r) => r.id)}
+              active={activeReq} onActivate={setActiveReq} onClose={toggleEv} />}
+          </div>
         </div>
       </div>
+      {settings && <SettingsModal user={user} section={settings.section} go={go} onClose={closeSettings}
+        onChangePassword={onChangePassword} onSignedOut={onLogout} />}
       <input ref={fileInput} type="file" multiple accept=".pdf,.docx,.doc,.rtf,.odt,.txt,.zip" hidden
         onChange={(e) => { upload(e.target.files); e.target.value = '' }} />
 

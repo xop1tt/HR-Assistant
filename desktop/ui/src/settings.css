@@ -10,10 +10,12 @@
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); }
 main { padding: 20px 24px 24px; }
+main.stack { max-width: 680px; margin: 0 auto; }
 h1 { font-size: 20px; margin: 0; } h2 { font-size: 16px; margin: 0; } p { margin: 0; }
 .stack { display: flex; flex-direction: column; gap: 20px; }
 .stack-s { display: flex; flex-direction: column; gap: 8px; }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.row.between { justify-content: space-between; }
 .b { font-weight: 600; } .muted { color: var(--muted); } .small { font-size: 12.5px; }
 fieldset { border: 0; padding: 0; margin: 0; } legend { margin-bottom: 6px; padding: 0; }
 input[type=url] { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--line2); border-radius: 8px; font: inherit; background: var(--card); color: var(--ink); }

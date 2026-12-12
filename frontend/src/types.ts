@@ -69,12 +69,24 @@ export interface User {
   password_expired?: boolean
   // Только в списке сотрудников: сколько открытых сеансов входа.
   active_sessions?: number | null
+  // Сотрудник зарегистрировался сам и ждёт одобрения владельца.
+  signup_pending?: boolean
 }
+
+export interface AuthConfig {
+  signup_allowed: boolean; first_run: boolean; local_mode?: boolean
+  // Сотрудники могут зарегистрироваться сами (владелец включил в «Безопасности»).
+  join_allowed?: boolean
+}
+
+// Кто может зарегистрироваться сам: никто, с одобрением владельца, сразу.
+export type SignupMode = 'off' | 'approval' | 'open'
 
 // Политика безопасности организации (Настройки → Безопасность). 0 у простоя и срока пароля — выключено.
 export interface SecurityPolicy {
   idle_minutes: number; password_min_length: number; password_classes: number; password_max_age_days: number
   session_hours: number; local_mode: boolean
+  signup_mode: SignupMode; signup_domains: string[]
 }
 
 export interface AuditEvent {

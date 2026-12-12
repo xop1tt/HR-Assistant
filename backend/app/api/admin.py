@@ -13,7 +13,8 @@ from sqlalchemy import select
 from ..audit import audit
 from ..config import get_settings
 from ..models import Analysis, AuditEvent, Candidate, Organization, User
-from ..security import SECURITY_LIMITS, SECURITY_ZERO_OFF, security_policy
+from ..security import (SECURITY_LIMITS, SECURITY_ZERO_OFF, SIGNUP_DOMAINS_MAX, SIGNUP_MODES, normalize_domain,
+                        security_policy, signup_policy)
 from .deps import Ctx, _aware, admin_ctx, ctx
 
 router = APIRouter(prefix="/api")
@@ -55,6 +56,9 @@ class SecurityPolicy(BaseModel):
     password_min_length: int
     password_classes: int
     password_max_age_days: int
+    # Самостоятельная регистрация сотрудников: off | approval | open и домены рабочей почты.
+    signup_mode: str = "off"
+    signup_domains: list[str] = []
     # Только для чтения: верхняя граница сессии из настроек сервера (HRA_SESSION_TTL_HOURS).
     session_hours: int = 0
     local_mode: bool = False
@@ -65,9 +69,24 @@ class SecurityPatch(BaseModel):
     password_min_length: int | None = None
     password_classes: int | None = None
     password_max_age_days: int | None = None
+    signup_mode: str | None = None
+    signup_domains: list[str] | None = None
 
     @model_validator(mode="after")
     def _ranges(self):
+        if self.signup_mode is not None and self.signup_mode not in SIGNUP_MODES:
+            raise ValueError("signup_mode: off, approval или open")
+        if self.signup_domains is not None:
+            if len(self.signup_domains) > SIGNUP_DOMAINS_MAX:
+                raise ValueError(f"Не больше {SIGNUP_DOMAINS_MAX} доменов")
+            clean = []
+            for d in self.signup_domains:
+                n = normalize_domain(d)
+                if n is None:
+                    raise ValueError(f"Неверный домен: {d[:80]}")
+                if n not in clean:
+                    clean.append(n)
+            self.signup_domains = clean
         for k, (lo, hi) in SECURITY_LIMITS.items():
             v = getattr(self, k)
             if v is None or (v == 0 and k in SECURITY_ZERO_OFF):
@@ -79,7 +98,8 @@ class SecurityPatch(BaseModel):
 
 def _security_out(o: Organization) -> SecurityPolicy:
     s = get_settings()
-    return SecurityPolicy(**security_policy(o.security), session_hours=s.session_ttl_hours, local_mode=s.local_mode)
+    return SecurityPolicy(**security_policy(o.security), **signup_policy(o.security),
+                          session_hours=s.session_ttl_hours, local_mode=s.local_mode)
 
 
 @router.get("/organization/security", response_model=SecurityPolicy)
@@ -91,7 +111,9 @@ def get_security(c: Ctx = Depends(admin_ctx)):
 def update_security(body: SecurityPatch, c: Ctx = Depends(admin_ctx)):
     o = c.db.get(Organization, c.org)
     changes = body.model_dump(exclude_none=True)
-    o.security = {**security_policy(o.security), **changes}
+    if get_settings().local_mode and changes.get("signup_mode", "off") != "off":
+        raise HTTPException(403, "Регистрация сотрудников появится после подключения к серверу")
+    o.security = {**security_policy(o.security), **signup_policy(o.security), **changes}
     audit(c.db, c.org, c.user.id, "organization.security", "organization", o.id, **changes)
     c.db.commit()
     return _security_out(o)

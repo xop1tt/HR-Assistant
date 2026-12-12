@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { plural } from '../ui'
 import type { SystemStatus, TransferProgress, User } from '../types'
 import type { Route, SettingsSection } from '../router'
 import { Icon, type IconName } from './Icon'
-import { isDesktop, openDesktopSettings } from '../desktop'
-import { Sheet, SheetMode, useConfirm } from './Overlay'
+import { desktopCommand, isDesktop, useDesktop, type Channel } from '../desktop'
+import { Sheet, SheetMode, useConfirm, useDialogFocus } from './Overlay'
 import { AppearanceSettings } from './Appearance'
 import { AISettings } from './AISettings'
 import { Users } from './Users'
@@ -13,8 +13,9 @@ import { OrgView } from './Admin'
 import { SecuritySettings } from './Security'
 import { SourcesSettings } from './ResumeSources'
 
-// Настройки страницей: слева разделы, справа содержимое выбранного раздела.
+// Настройки — окно поверх рабочего места с затемнённым фоном: слева разделы, справа выбранный раздел.
 // Разделы для организации видит только владелец; в режиме «на этом компьютере» нет пользователей.
+// В настольной программе «Состояние системы» есть у всех: там обновления программы.
 type Sec = { id: SettingsSection; label: string; icon: IconName; group: 'me' | 'org' }
 
 export function sectionsFor(user: User): Sec[] {
@@ -23,6 +24,7 @@ export function sectionsFor(user: User): Sec[] {
     { id: 'appearance', label: 'Внешний вид', icon: 'palette', group: 'me' },
     !user.local_mode && { id: 'account', label: 'Учётная запись', icon: 'user', group: 'me' },
     isDesktop() && { id: 'app', label: 'Программа', icon: 'monitor', group: 'me' },
+    !admin && isDesktop() && { id: 'system', label: 'Обновления', icon: 'pulse', group: 'me' },
     admin && { id: 'ai', label: 'ИИ и расходы', icon: 'chip', group: 'org' },
     admin && { id: 'sources', label: 'Площадки с резюме', icon: 'search', group: 'org' },
     admin && !user.local_mode && { id: 'users', label: 'Пользователи', icon: 'org', group: 'org' },
@@ -34,45 +36,197 @@ export function sectionsFor(user: User): Sec[] {
   return all.filter(Boolean) as Sec[]
 }
 
-export function SettingsPage({ user, section, go, onChangePassword, onSignedOut }: {
-  user: User; section?: SettingsSection; go: (r: Route) => void; onChangePassword: () => void; onSignedOut: () => void
+export function SettingsModal({ user, section, go, onClose, onChangePassword, onSignedOut }: {
+  user: User; section?: SettingsSection; go: (r: Route) => void; onClose: () => void
+  onChangePassword: () => void; onSignedOut: () => void
 }) {
   const secs = sectionsFor(user)
   const cur = secs.find((x) => x.id === section) ?? secs[0]
-  const back = () => go({ page: 'settings', section: 'appearance' })
+  const ref = useRef<HTMLDivElement>(null)
+  useDialogFocus(ref, onClose)
+  const open = (id: SettingsSection) => go({ page: 'settings', section: id })
   const link = (x: Sec) => (
     <button key={x.id} className={x.id === cur.id ? 'rail-link on' : 'rail-link'} aria-current={x.id === cur.id ? 'page' : undefined}
-      onClick={() => go({ page: 'settings', section: x.id })}><Icon name={x.icon} /><span className="label">{x.label}</span></button>
+      onClick={() => open(x.id)}><Icon name={x.icon} /><span className="label">{x.label}</span></button>
   )
   return (
-    <div className="settings-layout">
-      <nav className="subnav" aria-label="Разделы настроек">
-        <div className="rail-sec">Для вас</div>
-        {secs.filter((x) => x.group === 'me').map(link)}
-        {secs.some((x) => x.group === 'org') && <div className="rail-sec">Для организации</div>}
-        {secs.filter((x) => x.group === 'org').map(link)}
-      </nav>
-      <div className="settings-content">
-        <SheetMode.Provider value="page">
-          {cur.id === 'appearance' && <Sheet title="Внешний вид" onClose={back}><AppearanceSettings /></Sheet>}
-          {cur.id === 'account' && <AccountSection user={user} onChangePassword={onChangePassword} onSignedOut={onSignedOut} />}
-          {cur.id === 'app' && <Sheet title="Программа" onClose={back}>
-            <div className="set-block">
-              <p style={{ margin: 0 }}>Обновления, канал stable или beta, режим работы: на этом компьютере или с сервером компании.</p>
-              <div><button className="btn" onClick={openDesktopSettings}><Icon name="gear" />Открыть настройки программы</button></div>
-            </div>
-          </Sheet>}
-          {cur.id === 'ai' && <AISettings onClose={back} />}
-          {cur.id === 'sources' && <SourcesSettings onClose={back} />}
-          {cur.id === 'users' && <Users me={user} onClose={back} />}
-          {cur.id === 'security' && <SecuritySettings onClose={back} />}
-          {cur.id === 'data' && <Sheet title="Журнал и хранение резюме" onClose={back}><OrgView /></Sheet>}
-          {cur.id === 'transfer' && <TransferDialog onClose={back} />}
-          {cur.id === 'system' && <Sheet title="Состояние системы" onClose={back}><div className="set-block"><SystemCard /></div></Sheet>}
-        </SheetMode.Provider>
+    <div className="settings-layer" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+      <div ref={ref} className="settings-card" role="dialog" aria-modal="true" aria-label="Настройки">
+        <nav className="subnav" aria-label="Разделы настроек">
+          <div className="settings-title">Настройки</div>
+          <div className="rail-sec">Для вас</div>
+          {secs.filter((x) => x.group === 'me').map(link)}
+          {secs.some((x) => x.group === 'org') && <div className="rail-sec">Для организации</div>}
+          {secs.filter((x) => x.group === 'org').map(link)}
+        </nav>
+        <div className="settings-content" key={cur.id} tabIndex={-1} data-autofocus>
+          <button className="icon-btn settings-close" aria-label="Закрыть настройки" title="Закрыть (Esc)" onClick={onClose}><Icon name="x" /></button>
+          <SheetMode.Provider value="page">
+            {cur.id === 'appearance' && <Sheet title="Внешний вид" onClose={onClose}><AppearanceSettings /></Sheet>}
+            {cur.id === 'account' && <AccountSection user={user} onChangePassword={onChangePassword} onSignedOut={onSignedOut} />}
+            {cur.id === 'app' && <Sheet title="Программа" onClose={onClose}><ProgramSection onUpdates={() => open('system')} /></Sheet>}
+            {cur.id === 'ai' && <AISettings onClose={onClose} />}
+            {cur.id === 'sources' && <SourcesSettings onClose={onClose} />}
+            {cur.id === 'users' && <Users me={user} onClose={onClose} />}
+            {cur.id === 'security' && <SecuritySettings onClose={onClose} />}
+            {cur.id === 'data' && <Sheet title="Журнал и хранение резюме" onClose={onClose}><OrgView /></Sheet>}
+            {cur.id === 'transfer' && <TransferDialog onClose={onClose} onProgram={() => open('app')} />}
+            {cur.id === 'system' && <Sheet title={cur.label} onClose={onClose}>
+              {isDesktop() && <UpdatesBlock />}
+              <ConnectionWarning user={user} />
+              {user.role === 'admin' && <div className="set-block"><SystemCard /></div>}
+            </Sheet>}
+          </SheetMode.Provider>
+        </div>
       </div>
     </div>
   )
+}
+
+// ---------- Программа: режим работы ----------
+// Настройки самой настольной программы. Команды уходят программе через desktopCommand.
+function ProgramSection({ onUpdates }: { onUpdates: () => void }) {
+  const s = useDesktop()
+  const [wantServer, setWantServer] = useState(false)
+  const [url, setUrl] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => { if (s) setUrl((u) => u || s.settings.server_url) }, [s])
+  if (!s) return <p className="muted" style={{ margin: 0 }}>Загрузка…</p>
+  const server = s.mode === 'server' || wantServer
+  const run = async (params: Record<string, string>) => {
+    setBusy(true); setError('')
+    const err = await desktopCommand('save', params)
+    setBusy(false)
+    if (err) setError(err)
+  }
+  const choose = (m: 'local' | 'server') => {
+    if (m === 'server') { setWantServer(true); return }
+    setWantServer(false)
+    if (s.mode !== 'local') run({ server_url: '' })
+  }
+  const locked = busy || s.connecting
+  return <>
+    <section className="set-block" aria-labelledby="mode-h">
+      <h2 id="mode-h">Режим работы</h2>
+      <div className="mode-pick" role="radiogroup" aria-labelledby="mode-h">
+        <label className={!server ? 'mode-opt on' : 'mode-opt'}>
+          <input type="radio" name="mode" checked={!server} disabled={locked || !s.local_available} onChange={() => choose('local')} />
+          <span><b>На этом компьютере</b><span className="muted small">Данные хранятся здесь, вход не нужен. Подходит для одного рекрутера.</span></span>
+        </label>
+        <label className={server ? 'mode-opt on' : 'mode-opt'}>
+          <input type="radio" name="mode" checked={server} disabled={locked} onChange={() => choose('server')} />
+          <span><b>Сервер компании</b><span className="muted small">Общие вакансии и кандидаты, вход по учётной записи, журнал действий.</span></span>
+        </label>
+      </div>
+      {!s.local_available && <p className="notice n-warn small" style={{ margin: 0 }}>В этой сборке нет локального движка: работа возможна только с сервером компании.</p>}
+      {server && <form className="row" onSubmit={(e) => { e.preventDefault(); run({ server_url: url.trim() }) }}>
+        <input type="url" required value={url} placeholder="https://hr.company.ru" aria-label="Адрес сервера" autoComplete="url"
+          style={{ flex: 1, minWidth: 240 }} disabled={locked} onChange={(e) => setUrl(e.target.value)} />
+        <button className="btn primary" disabled={locked || !url.trim() || (s.mode === 'server' && url.trim() === s.settings.server_url)}>
+          {s.connecting ? 'Подключаюсь…' : s.mode === 'server' ? 'Сохранить адрес' : 'Подключиться'}</button>
+      </form>}
+      {s.connecting && <p className="muted small" role="status" style={{ margin: 0 }}>Подключаюсь… Окно откроет рабочее место заново, когда всё будет готово.</p>}
+      {s.server_error && <div className="error-box" role="alert">{s.server_error}
+        {!s.connecting && <div style={{ marginTop: 8 }}><button className="btn sm" onClick={() => desktopCommand('retry')}>Повторить</button></div>}</div>}
+      {error && <p className="error-box" role="alert">{error}</p>}
+      <p className="muted small" style={{ margin: 0 }}>При смене режима программа откроет рабочее место заново. Данные на этом компьютере сохраняются.</p>
+    </section>
+    <section className="set-block">
+      <div className="row between">
+        <div><h2>Обновления</h2><span className="muted small">Версия {s.app_version} · канал {s.settings.channel === 'beta' ? 'Beta' : 'стабильный'}</span></div>
+        <button className="btn" onClick={onUpdates}>Открыть обновления</button>
+      </div>
+    </section>
+  </>
+}
+
+// ---------- Обновления программы (в «Состоянии системы») ----------
+function UpdatesBlock() {
+  const s = useDesktop()
+  const ask = useConfirm()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  if (!s) return <section className="set-block"><h2>Обновления программы</h2><p className="muted" style={{ margin: 0 }}>Загрузка…</p></section>
+  const cmd = async (c: 'save' | 'check' | 'install', params: Record<string, string | boolean> = {}) => {
+    setBusy(true); setError('')
+    const err = await desktopCommand(c, params)
+    setBusy(false)
+    if (err) setError(err)
+  }
+  const setChannel = async (ch: Channel) => {
+    if (ch === s.settings.channel) return
+    if (ch === 'beta' && !await ask({ title: 'Перейти на канал Beta?', ok: 'Перейти на Beta',
+      text: 'Программа будет получать предварительные версии (pre-release), в них возможны ошибки. Вернуться на стабильный канал можно в любой момент: стабильная версия придёт, когда станет новее установленной.' })) return
+    cmd('save', { channel: ch })
+  }
+  const silent = s.silent_install === true
+  const on = s.updates_supported && !busy
+  const a = s.available
+  const ready = s.phase === 'ready' && !!s.ready_version
+  const idle = s.phase === 'idle' || s.phase === 'ready'
+  let status = s.last_check ? 'Установлена последняя версия канала.' : 'Ещё не проверялось.'
+  if (s.phase === 'checking') status = 'Проверяю канал…'
+  else if (s.phase === 'downloading') status = `Скачиваю ${a?.version ?? 'обновление'} и сверяю контрольную сумму…`
+  else if (s.phase === 'installing') status = 'Запускаю установку…'
+  else if (ready) status = silent && s.settings.auto_install
+    ? `Версия ${s.ready_version} скачана и проверена. Она установится, когда вы закроете программу, или установите сейчас.`
+    : `Версия ${s.ready_version} скачана, контрольная сумма SHA-256 совпала. Установите, когда удобно.`
+  else if (a) status = `Доступна версия ${a.version}${a.version.includes('-') ? ' (Beta)' : ''}.`
+  const notes = a?.notes?.replace(/^#+\s*/gm, '').replace(/\*\*/g, '')
+  return (
+    <section className="set-block" aria-labelledby="upd-h">
+      <div className="row between">
+        <h2 id="upd-h">Обновления программы</h2>
+        <span className="muted small">Установлена версия {s.app_version}</span>
+      </div>
+      {!s.updates_supported && <p className="notice n-warn small" style={{ margin: 0 }}>Для этой системы автоматических обновлений нет. Скачайте программу со страницы релизов.</p>}
+      <div className="mode-pick" role="radiogroup" aria-label="Канал обновлений">
+        <label className={s.settings.channel === 'stable' ? 'mode-opt on' : 'mode-opt'}>
+          <input type="radio" name="channel" checked={s.settings.channel === 'stable'} disabled={!on} onChange={() => setChannel('stable')} />
+          <span><b>Стабильный</b><span className="muted small">Проверенные выпуски. Рекомендуем для работы.</span></span>
+        </label>
+        <label className={s.settings.channel === 'beta' ? 'mode-opt on' : 'mode-opt'}>
+          <input type="radio" name="channel" checked={s.settings.channel === 'beta'} disabled={!on} onChange={() => setChannel('beta')} />
+          <span><b>Beta (pre-release)</b><span className="muted small">Новые возможности раньше, но возможны ошибки.</span></span>
+        </label>
+      </div>
+      <label className="check">
+        <input type="checkbox" checked={s.settings.auto_download} disabled={!on} onChange={(e) => cmd('save', { auto_download: e.target.checked })} />
+        Проверять и скачивать обновления автоматически
+      </label>
+      {silent && <label className="check">
+        <input type="checkbox" checked={s.settings.auto_install} disabled={!on || !s.settings.auto_download}
+          onChange={(e) => cmd('save', { auto_install: e.target.checked })} />
+        Устанавливать скачанное обновление, когда программа закрывается
+      </label>}
+      <div className={ready ? 'ok-box' : 'notice n-info'} role="status">{status}
+        {s.phase === 'downloading' && <progress style={{ display: 'block', width: '100%', marginTop: 8 }}
+          max={s.total ?? undefined} value={s.total ? s.downloaded : undefined} />}
+      </div>
+      {notes && <details><summary className="small">Что нового в {a?.version}</summary><pre className="upd-notes">{notes}</pre></details>}
+      {(s.error || error) && <p className="error-box" role="alert" style={{ margin: 0 }}>{error || s.error}</p>}
+      <div className="row">
+        <button className="btn" disabled={!s.updates_supported || !idle || busy} onClick={() => cmd('check')}><Icon name="refresh" />Проверить сейчас</button>
+        {s.phase === 'idle' && a && !ready && <button className="btn" disabled={busy} onClick={() => cmd('check', { download: true })}><Icon name="download" />Скачать {a.version}</button>}
+        {ready && <button className="btn primary" disabled={busy} onClick={() => cmd('install')}>{s.install_label || 'Установить'}</button>}
+      </div>
+      <p className="muted small" style={{ margin: 0 }}>
+        {s.last_check ? `Последняя проверка: ${new Date(s.last_check * 1000).toLocaleString('ru-RU')}. ` : ''}
+        Установщики скачиваются только со страницы релизов проекта на GitHub, перед установкой сверяются размер и SHA-256.
+      </p>
+    </section>
+  )
+}
+
+// Вход по паролю на адресе без HTTPS: браузер может не сохранить вход, а пароль идёт по сети открытым текстом.
+function ConnectionWarning({ user }: { user: User }) {
+  const host = location.hostname
+  if (user.local_mode || location.protocol !== 'http:' || host === 'localhost' || host === '127.0.0.1' || host === '[::1]') return null
+  return <p className="notice n-warn small" style={{ margin: 0 }}>
+    Сервер открыт по http без шифрования: пароли и данные кандидатов передаются по сети открытым текстом.
+    Включите HTTPS на сервере (инструкция в DEPLOY.md).
+  </p>
 }
 
 function AccountSection({ user, onChangePassword, onSignedOut }: { user: User; onChangePassword: () => void; onSignedOut: () => void }) {
@@ -146,7 +300,7 @@ function SystemCard() {
 }
 
 // Перенос данных с этого компьютера на сервер: вход владельцем сервера, отправка порциями, прогресс.
-function TransferDialog({ onClose }: { onClose: () => void }) {
+function TransferDialog({ onClose, onProgram }: { onClose: () => void; onProgram: () => void }) {
   const [url, setUrl] = useState('https://')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -182,8 +336,8 @@ function TransferDialog({ onClose }: { onClose: () => void }) {
           {p && p.state !== 'idle' && (
             <div className={p.state === 'error' ? 'error-box' : p.state === 'done' ? 'ok-box' : 'notice n-info'} role="status">
               {p.state === 'running' && <>Переношу на {p.server}: вакансий {p.vacancies} из {p.vacancies_total}, резюме {p.candidates} из {p.candidates_total}…</>}
-              {p.state === 'done' && <>Готово: на {p.server} перенесено вакансий {p.vacancies}, резюме {p.candidates}{p.skipped ? ` (из них ${p.skipped} уже были на сервере)` : ''}. Теперь переключите программу на сервер: «Настройки → Программа → Открыть настройки программы → Режим работы».
-                {isDesktop() && <div style={{ marginTop: 8 }}><button className="btn" onClick={openDesktopSettings}>Открыть настройки программы</button></div>}</>}
+              {p.state === 'done' && <>Готово: на {p.server} перенесено вакансий {p.vacancies}, резюме {p.candidates}{p.skipped ? ` (из них ${p.skipped} уже были на сервере)` : ''}. Теперь переключите программу на сервер: «Настройки → Программа → Режим работы».
+                {isDesktop() && <div style={{ marginTop: 8 }}><button className="btn" onClick={onProgram}>Открыть «Программа»</button></div>}</>}
               {p.state === 'error' && <>Перенос остановлен: {p.error}</>}
             </div>
           )}

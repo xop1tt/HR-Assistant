@@ -10,6 +10,8 @@ const PATHS = {
   upload: 'M12 16V4M6 10l6-6 6 6M4 20h16',
   file: 'M6 3h8l4 4v14H6zM14 3v4h4',
   panel: 'M3 4h18v16H3zM15 4v16',
+  sidebar: 'M3 4h18v16H3zM9 4v16',
+  updown: 'M8 9l4-4 4 4M8 15l4 4 4-4',
   collapse: 'M15 6l-6 6 6 6',
   expand: 'M9 6l6 6-6 6',
   back: 'M15 6l-6 6 6 6',

@@ -1,4 +1,4 @@
-import type { SecurityPolicy, AIBudget, AICatalog, AIModels, Analytics, AIProvider, AIProviderIn, AISettings, AIUsage, AnalysisVersion, AuditEvent, Candidate, CandidateDetail, CandidateListItem, Decision, HistoryEvent, Invite, InviteInfo, Matrix, Metrics, Prefs, QueueItem, RejectReason, RequirementIn, SystemStatus, Today, TransferProgress, VacancyPoolSummary, UploadResult, User, Vacancy, VacancySummary, ResumeSource, ResumeSourceIn, SourceBrief, SourceCatalog, SourceContact, SourceSearchIn, SourceSearchPage } from './types'
+import type { AuthConfig, SecurityPolicy, AIBudget, AICatalog, AIModels, Analytics, AIProvider, AIProviderIn, AISettings, AIUsage, AnalysisVersion, AuditEvent, Candidate, CandidateDetail, CandidateListItem, Decision, HistoryEvent, Invite, InviteInfo, Matrix, Metrics, Prefs, QueueItem, RejectReason, RequirementIn, SystemStatus, Today, TransferProgress, VacancyPoolSummary, UploadResult, User, Vacancy, VacancySummary, ResumeSource, ResumeSourceIn, SourceBrief, SourceCatalog, SourceContact, SourceSearchIn, SourceSearchPage } from './types'
 
 export class ApiError extends Error {
   constructor(message: string, public status: number) { super(message) }
@@ -37,10 +37,15 @@ const json = (method: string, body: unknown): RequestInit => ({
 })
 
 export const api = {
-  authConfig: () => req<{ signup_allowed: boolean; first_run: boolean; local_mode?: boolean }>('/auth/config'),
+  authConfig: () => req<AuthConfig>('/auth/config'),
   me: () => req<User>('/auth/me'),
   login: (email: string, password: string) => req<User>('/auth/login', json('POST', { email, password })),
   register: (body: { organization: string; name: string; email: string; password: string }) => req<User>('/auth/register', json('POST', body)),
+  // Сотрудник регистрируется сам, если владелец включил это в «Безопасности». При «с одобрением» входа нет до одобрения.
+  join: (body: { name: string; email: string; password: string }) =>
+    req<{ pending: boolean; organization_name: string; user: User | null }>('/auth/join', json('POST', body)),
+  approveSignup: (id: string) => req<User>(`/users/${id}/approve`, { method: 'POST' }),
+  rejectSignup: (id: string) => req<void>(`/users/${id}/signup`, { method: 'DELETE' }),
   logout: () => req<void>('/auth/logout', { method: 'POST' }),
   changePassword: (current_password: string, new_password: string) => req<void>('/auth/password', json('POST', { current_password, new_password })),
   users: () => req<User[]>('/users'),
@@ -100,7 +105,7 @@ export const api = {
   audit: () => req<AuditEvent[]>('/audit?limit=200'),
   auditExportUrl: (from: string, to: string) => `/api/audit/export?${new URLSearchParams({ ...(from && { date_from: from }), ...(to && { date_to: to }) })}`,
   security: () => req<SecurityPolicy>('/organization/security'),
-  updateSecurity: (body: Partial<Pick<SecurityPolicy, 'idle_minutes' | 'password_min_length' | 'password_classes' | 'password_max_age_days'>>) =>
+  updateSecurity: (body: Partial<Pick<SecurityPolicy, 'idle_minutes' | 'password_min_length' | 'password_classes' | 'password_max_age_days' | 'signup_mode' | 'signup_domains'>>) =>
     req<SecurityPolicy>('/organization/security', json('PATCH', body)),
   logoutAll: () => req<void>('/auth/logout-all', { method: 'POST' }),
   endSessions: (id: string) => req<User>(`/users/${id}/sessions/end`, { method: 'POST' }),

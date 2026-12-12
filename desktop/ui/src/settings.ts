@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 
 type Channel = 'stable' | 'beta'
-interface Settings { server_url: string; channel: Channel; auto_download: boolean }
+interface Settings { server_url: string; channel: Channel; auto_download: boolean; auto_install: boolean }
 interface State {
   app_version: string
   settings: Settings
@@ -19,6 +19,7 @@ interface State {
   connecting: boolean
   mode: 'local' | 'server'
   local_available: boolean
+  silent_install: boolean
 }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
@@ -57,6 +58,10 @@ function render(s: State) {
   const auto = $<HTMLInputElement>('auto-download')
   auto.checked = s.settings.auto_download
   auto.disabled = !updatesOn
+  const autoInstall = $<HTMLInputElement>('auto-install')
+  autoInstall.checked = s.settings.auto_install
+  autoInstall.disabled = !updatesOn || !s.settings.auto_download
+  show($('auto-install-row'), s.silent_install)
 
   const a = s.available
   const ready = s.phase === 'ready' && s.ready_version
@@ -64,7 +69,9 @@ function render(s: State) {
   if (s.phase === 'checking') text = 'Проверяем канал…'
   else if (s.phase === 'downloading') text = `Скачиваем ${a?.version ?? 'обновление'} и сверяем контрольную сумму…`
   else if (s.phase === 'installing') text = 'Запускаем установку…'
-  else if (ready) text = `Версия ${s.ready_version} скачана, контрольная сумма SHA-256 совпала. Установите, когда удобно.`
+  else if (ready) text = s.silent_install && s.settings.auto_install
+    ? `Версия ${s.ready_version} скачана и проверена. Установится, когда вы закроете программу, или установите сейчас.`
+    : `Версия ${s.ready_version} скачана, контрольная сумма SHA-256 совпала. Установите, когда удобно.`
   else if (a) text = `Доступна версия ${a.version}${a.version.includes('-') ? ' (бета)' : ''}.`
   const status = $('status')
   status.textContent = text
@@ -116,6 +123,9 @@ document.querySelectorAll<HTMLInputElement>('input[name=channel]').forEach((r) =
 $('beta-yes').addEventListener('click', () => { show($('beta-confirm'), false); save({ channel: 'beta' }) })
 $('beta-no').addEventListener('click', () => show($('beta-confirm'), false))
 $<HTMLInputElement>('auto-download').addEventListener('change', (e) => save({ auto_download: (e.target as HTMLInputElement).checked }))
+$<HTMLInputElement>('auto-install').addEventListener('change', (e) => save({ auto_install: (e.target as HTMLInputElement).checked }))
+// Назад к рабочему месту: программа открывает его заново (движок или сервер из настроек).
+$('back').addEventListener('click', () => invoke('retry_open'))
 $('server-form').addEventListener('submit', (e) => { e.preventDefault(); save({ server_url: $<HTMLInputElement>('server-url').value }) })
 document.querySelectorAll<HTMLInputElement>('input[name=mode]').forEach((r) => r.addEventListener('change', () => {
   if (!state) return
