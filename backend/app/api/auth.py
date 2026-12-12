@@ -11,8 +11,8 @@ from ..audit import audit
 from ..config import get_settings
 from ..db import set_org
 from ..models import AuthSession, Invite, Organization, User
-from ..security import (hash_password, login_limiter, new_token, password_problem, password_rules, security_policy,
-                        token_hash, verify_password)
+from ..security import (hash_password, login_limiter, new_token, normalize_domain, password_problem, password_rules,
+                        security_policy, signup_policy, token_hash, verify_password)
 from .deps import COOKIE, Ctx, admin_ctx, ctx, current_session, get_db
 
 router = APIRouter(prefix="/api")
@@ -35,6 +35,8 @@ class UserOut(BaseModel):
     password_expired: bool = False
     # Только в списке сотрудников для администратора: сколько открытых сеансов входа.
     active_sessions: int | None = None
+    # Сотрудник зарегистрировался сам и ждёт одобрения администратора.
+    signup_pending: bool = False
 
 
 class LoginIn(BaseModel):
@@ -47,6 +49,19 @@ class RegisterIn(BaseModel):
     name: str = Field(default="", max_length=255)
     email: EmailStr
     password: str = Field(min_length=1, max_length=256)
+
+
+class JoinIn(BaseModel):
+    name: str = Field(default="", max_length=255)
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=256)
+
+
+class JoinOut(BaseModel):
+    # pending: заявка принята и ждёт администратора; иначе сотрудник уже вошёл.
+    pending: bool
+    organization_name: str
+    user: UserOut | None = None
 
 
 class PasswordIn(BaseModel):
@@ -80,17 +95,34 @@ def user_out(db: Session, u: User, sessions: int | None = None) -> UserOut:
     return UserOut(id=u.id, email=u.email, name=u.name, role=u.role, is_active=u.is_active,
                    must_change_password=u.must_change_password, organization_id=u.organization_id,
                    organization_name=org.name if org else "", local_mode=get_settings().local_mode,
-                   password_rules=password_rules(policy), password_expired=expired, active_sessions=sessions)
+                   password_rules=password_rules(policy), password_expired=expired, active_sessions=sessions,
+                   signup_pending=u.signup_pending)
 
 
-def _start_session(db: Session, response: Response, user: User) -> None:
+def _cookie_secure(request: Request | None) -> bool:
+    """Флаг Secure для cookie сеанса.
+
+    Если браузер открыл сервер по обычному http (это видно по заголовку Origin запроса входа),
+    cookie с Secure он молча не сохранит: Safari и программа на macOS и Linux (WebKit) не делают
+    исключения даже для localhost. Тогда вход «проходит», но следующий же запрос возвращает на
+    экран входа. Поэтому по http cookie выдаётся без Secure, а по https — как задано в
+    HRA_COOKIE_SECURE. Пароль в этом случае и так уходил по http: администратор видит
+    предупреждение в «Состоянии системы».
+    """
+    if not get_settings().cookie_secure:
+        return False
+    origin = (request.headers.get("origin") or "") if request is not None else ""
+    return not origin.lower().startswith("http://")
+
+
+def _start_session(db: Session, response: Response, user: User, request: Request | None = None) -> None:
     s = get_settings()
     token, digest = new_token()
     now = datetime.now(timezone.utc)
     db.add(AuthSession(id=digest, user_id=user.id, organization_id=user.organization_id, last_seen_at=now,
                        expires_at=now + timedelta(hours=s.session_ttl_hours)))
     response.set_cookie(COOKIE, token, max_age=s.session_ttl_hours * 3600, httponly=True,
-                        secure=s.cookie_secure, samesite="strict", path="/api")
+                        secure=_cookie_secure(request), samesite="strict", path="/api")
 
 
 LOCAL_EMAIL = "owner@local"
@@ -125,12 +157,75 @@ def _check_password(password: str, policy: dict | None = None) -> None:
         raise HTTPException(422, problem)
 
 
+def _join_targets(db: Session) -> list[tuple[Organization, dict]]:
+    """Организации, где включена самостоятельная регистрация сотрудников."""
+    out = []
+    for org in db.scalars(select(Organization)):
+        policy = signup_policy(org.security)
+        if policy["signup_mode"] != "off":
+            out.append((org, policy))
+    return out
+
+
+def _join_org(db: Session, email: str) -> tuple[Organization, dict] | None:
+    """Куда попадёт сотрудник с этим адресом. Домен почты должен быть в списке организации.
+    Пустой список доменов допустим, только если организация на сервере одна: иначе по адресу
+    нельзя понять, в какую компанию человек просится."""
+    domain = normalize_domain(email.rsplit("@", 1)[-1])
+    if not domain:
+        return None
+    targets = _join_targets(db)
+    matched = [t for t in targets if domain in t[1]["signup_domains"]]
+    if len(matched) == 1:
+        return matched[0]
+    if not matched and len(targets) == 1 and not targets[0][1]["signup_domains"]:
+        if db.scalar(select(func.count()).select_from(Organization)) == 1:
+            return targets[0]
+    return None
+
+
 @router.get("/auth/config")
 def auth_config(db: Session = Depends(get_db)):
     s = get_settings()
     has_orgs = db.scalar(select(func.count()).select_from(User)) > 0
     return {"signup_allowed": not s.local_mode and (s.allow_signup or not has_orgs), "first_run": not has_orgs,
-            "local_mode": s.local_mode}
+            "local_mode": s.local_mode, "join_allowed": not s.local_mode and has_orgs and bool(_join_targets(db))}
+
+
+JOIN_CLOSED = ("Для этого адреса самостоятельная регистрация не включена. "
+               "Попросите администратора прислать приглашение или проверьте адрес рабочей почты.")
+
+
+@router.post("/auth/join", response_model=JoinOut, status_code=201)
+def join(body: JoinIn, request: Request, response: Response, db: Session = Depends(get_db)):
+    """Сотрудник регистрируется сам в организации своей компании (по домену рабочей почты).
+    Роль всегда «рекрутер»; при режиме «с одобрением» войти можно после одобрения администратора."""
+    _local_only()
+    s = get_settings()
+    ip_key = f"join:{request.client.host if request.client else '-'}"
+    # Из одного офиса в первый день могут регистрироваться многие, поэтому лимит мягче, чем у входа.
+    if login_limiter.blocked([ip_key], s.login_max_attempts * 4, s.login_window_seconds):
+        raise HTTPException(429, "Слишком много заявок с этого адреса. Подождите 15 минут.")
+    login_limiter.fail([ip_key])
+    email = body.email.lower()
+    target = _join_org(db, email)
+    if target is None:
+        raise HTTPException(403, JOIN_CLOSED)
+    org, policy = target
+    _check_password(body.password, security_policy(org.security))
+    if db.scalar(select(User).where(func.lower(User.email) == email)):
+        raise HTTPException(409, "Пользователь с таким email уже есть. Войдите или восстановите доступ у администратора.")
+    pending = policy["signup_mode"] == "approval"
+    user = User(organization_id=org.id, email=email, name=body.name.strip(), role="recruiter",
+                password_hash=hash_password(body.password), signup_pending=pending)
+    db.add(user)
+    db.flush()
+    set_org(db, org.id)
+    audit(db, org.id, user.id, "auth.signup", "user", user.id, mode=policy["signup_mode"])
+    if not pending:
+        _start_session(db, response, user, request)
+    db.commit()
+    return JoinOut(pending=pending, organization_name=org.name, user=None if pending else user_out(db, user))
 
 
 @router.get("/auth/local", include_in_schema=False)
@@ -148,7 +243,7 @@ def local_login(token: str, db: Session = Depends(get_db)):
 
 
 @router.post("/auth/register", response_model=UserOut, status_code=201)
-def register(body: RegisterIn, response: Response, db: Session = Depends(get_db)):
+def register(body: RegisterIn, request: Request, response: Response, db: Session = Depends(get_db)):
     _local_only()
     first = db.scalar(select(func.count()).select_from(User)) == 0
     if not (first or get_settings().allow_signup):
@@ -166,7 +261,7 @@ def register(body: RegisterIn, response: Response, db: Session = Depends(get_db)
     db.flush()
     set_org(db, org.id)
     audit(db, org.id, user.id, "organization.create", "organization", org.id)
-    _start_session(db, response, user)
+    _start_session(db, response, user, request)
     db.commit()
     return user_out(db, user)
 
@@ -188,7 +283,10 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
         login_limiter.fail(keys)
         raise HTTPException(401, "Неверный email или пароль")
     login_limiter.reset(keys[:1])
-    _start_session(db, response, user)
+    if user.signup_pending:
+        # Пароль верный, так что сообщить о заявке можно, не раскрывая чужих адресов.
+        raise HTTPException(403, "Заявка на доступ ждёт одобрения администратора вашей компании")
+    _start_session(db, response, user, request)
     set_org(db, user.organization_id)
     audit(db, user.organization_id, user.id, "auth.login", "user", user.id)
     max_age = _policy(db, user.organization_id)["password_max_age_days"]
@@ -305,6 +403,34 @@ def end_user_sessions(user_id: str, c: Ctx = Depends(admin_ctx)):
     return user_out(c.db, u, 0)
 
 
+def _pending_user(c: Ctx, user_id: str) -> User:
+    u = c.db.get(User, user_id)
+    if u is None or u.organization_id != c.org or not u.signup_pending:
+        raise HTTPException(404, "Заявка не найдена")
+    return u
+
+
+@router.post("/users/{user_id}/approve", response_model=UserOut)
+def approve_user(user_id: str, c: Ctx = Depends(admin_ctx)):
+    """Одобрить заявку сотрудника, который зарегистрировался сам: после этого он сможет войти."""
+    u = _pending_user(c, user_id)
+    u.signup_pending = False
+    audit(c.db, c.org, c.user.id, "user.approve", "user", u.id)
+    c.db.commit()
+    return user_out(c.db, u, 0)
+
+
+@router.delete("/users/{user_id}/signup", status_code=204)
+def reject_user(user_id: str, c: Ctx = Depends(admin_ctx)):
+    """Отклонить заявку: учётная запись удаляется, адрес можно будет зарегистрировать снова."""
+    u = _pending_user(c, user_id)
+    audit(c.db, c.org, c.user.id, "user.reject", "user", u.id, email=u.email)
+    c.db.execute(delete(AuthSession).where(AuthSession.user_id == u.id))
+    c.db.delete(u)
+    c.db.commit()
+    return Response(status_code=204)
+
+
 # ---------- Приглашения по ссылке ----------
 
 INVITE_DAYS = 7
@@ -403,7 +529,8 @@ def invite_info(token: str, db: Session = Depends(get_db)):
 
 
 @router.post("/auth/invite/{token}", response_model=UserOut, status_code=201)
-def accept_invite(token: str, body: InviteAcceptIn, response: Response, db: Session = Depends(get_db)):
+def accept_invite(token: str, body: InviteAcceptIn, request: Request, response: Response,
+                  db: Session = Depends(get_db)):
     _local_only()
     i = _active_invite(db, token)
     email = body.email.lower()
@@ -419,6 +546,6 @@ def accept_invite(token: str, body: InviteAcceptIn, response: Response, db: Sess
     i.used_at, i.used_by = datetime.now(timezone.utc), user.id
     set_org(db, i.organization_id)
     audit(db, i.organization_id, user.id, "user.invite_accept", "user", user.id, role=i.role)
-    _start_session(db, response, user)
+    _start_session(db, response, user, request)
     db.commit()
     return user_out(db, user)

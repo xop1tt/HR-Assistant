@@ -8,7 +8,10 @@
 </head>
 <body>
   <main class="stack">
-    <h1>Настройки</h1>
+    <div class="row between">
+      <h1>Настройки программы</h1>
+      <button id="back" class="btn" type="button">Вернуться к работе</button>
+    </div>
 
     <section class="stack-s" aria-labelledby="srv-title">
       <h2 id="srv-title">Режим работы</h2>
@@ -62,9 +65,13 @@
         <input id="auto-download" type="checkbox" />
         <span>Скачивать обновления автоматически</span>
       </label>
+      <label class="row check" id="auto-install-row">
+        <input id="auto-install" type="checkbox" />
+        <span>Устанавливать скачанное обновление, когда программа закрывается</span>
+      </label>
       <p class="muted small">
         Обновления скачиваются только из релизов программы на GitHub по защищённому соединению,
-        а перед установкой программа сверяет контрольную сумму файла. Установку запускаете вы.
+        а перед установкой программа сверяет размер и контрольную сумму файла.
       </p>
       <div class="box stack-s" aria-live="polite">
         <p id="status">Ещё не проверялось</p>

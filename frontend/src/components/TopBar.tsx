@@ -9,12 +9,16 @@ import { MenuButton, useDialogFocus } from './Overlay'
 const SOURCE_URL = 'https://github.com/xop1tt/HR-Assistant'
 export type Crumb = { label: string; to?: Route }
 
-const initials = (s: string) => s.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((x) => x[0]!.toUpperCase()).join('') || '?'
+export const SOURCE_LINK = SOURCE_URL
+export const initials = (s: string) => s.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((x) => x[0]!.toUpperCase()).join('') || '?'
 
-// Верхняя панель: где я (хлебные крошки), поиск и команды (Ctrl+K), уведомления, учётная запись.
-export function TopBar({ user, crumbs, vacancies, go, onNewVacancy, onChangePassword, onLogout }: {
+// Верхняя панель: где я (хлебные крошки), поиск и команды (Ctrl+K), уведомления.
+// На macOS в программе она же заголовок окна: во всю ширину, за неё окно перетаскивают,
+// слева место под кнопки окна и кнопка сворачивания меню.
+export function TopBar({ user, crumbs, vacancies, go, onNewVacancy, onChangePassword, titlebar, railCollapsed, onToggleRail }: {
   user: User; crumbs: Crumb[]; vacancies: VacancySummary[]; go: (r: Route) => void
-  onNewVacancy: () => void; onChangePassword: () => void; onLogout: () => void
+  onNewVacancy: () => void; onChangePassword: () => void
+  titlebar?: boolean; railCollapsed?: boolean; onToggleRail?: () => void
 }) {
   const [palette, setPalette] = useState(false)
   useEffect(() => {
@@ -25,11 +29,16 @@ export function TopBar({ user, crumbs, vacancies, go, onNewVacancy, onChangePass
     return () => window.removeEventListener('keydown', onKey)
   }, [])
   const admin = user.role === 'admin'
-  const roleLabel = user.local_mode ? 'на этом компьютере' : admin ? 'владелец' : 'рекрутер'
+  // Перетаскивание окна: data-tauri-drag-region срабатывает на самом элементе, а не на вложенных.
+  const drag = titlebar ? { 'data-tauri-drag-region': '' } : {}
 
   return (
-    <header className="topbar no-print">
-      <nav className="crumbs" aria-label="Вы здесь">
+    <header className={titlebar ? 'topbar titlebar no-print' : 'topbar no-print'} {...drag}
+      onDoubleClick={titlebar ? (e) => { if (e.target !== e.currentTarget) e.stopPropagation() } : undefined}>
+      {titlebar && onToggleRail && <button className="icon-btn" onClick={onToggleRail}
+        aria-label={railCollapsed ? 'Развернуть меню' : 'Свернуть меню'} title={railCollapsed ? 'Развернуть меню' : 'Свернуть меню'}>
+        <Icon name="sidebar" /></button>}
+      <nav className="crumbs" aria-label="Вы здесь" {...drag}>
         <ol>
           {crumbs.map((c, i) => (
             <li key={i}>{c.to && i < crumbs.length - 1
@@ -41,18 +50,8 @@ export function TopBar({ user, crumbs, vacancies, go, onNewVacancy, onChangePass
       <button className="search-btn" onClick={() => setPalette(true)} aria-label="Поиск вакансий и кандидатов, Ctrl+K">
         <Icon name="search" /><span className="lbl">Поиск вакансий и кандидатов</span><kbd>Ctrl K</kbd>
       </button>
+      {titlebar && <div className="grow" {...drag} />}
       <Notifications go={go} admin={admin} />
-      <MenuButton label="Учётная запись" className="me-btn" icon={<>
-        <span className="avatar" aria-hidden="true">{initials(user.name || user.email)}</span>
-        <span className="who"><b>{user.name || user.email}</b><span>{roleLabel}</span></span></>}>
-        {(close) => <>
-          <div className="menu-head">{user.local_mode ? 'Работа на этом компьютере, данные хранятся здесь' : `${user.email} · ${user.organization_name}`}</div>
-          <button className="menu-item" role="menuitem" onClick={() => { close(); go({ page: 'settings', section: 'appearance' }) }}><Icon name="palette" />Внешний вид</button>
-          {!user.local_mode && <button className="menu-item" role="menuitem" onClick={() => { close(); onChangePassword() }}><Icon name="lock" />Сменить пароль</button>}
-          <a className="menu-item" role="menuitem" href={SOURCE_URL} target="_blank" rel="noreferrer" onClick={close}><Icon name="code" />Исходный код (AGPL-3.0)</a>
-          {!user.local_mode && <><div className="menu-sep" /><button className="menu-item" role="menuitem" onClick={() => { close(); onLogout() }}><Icon name="logout" />Выйти</button></>}
-        </>}
-      </MenuButton>
       {palette && <CommandPalette user={user} vacancies={vacancies} go={go} onNewVacancy={onNewVacancy} onChangePassword={onChangePassword} onClose={() => setPalette(false)} />}
     </header>
   )

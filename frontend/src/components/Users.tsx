@@ -65,6 +65,19 @@ export function Users({ me, onClose }: { me: User; onClose: () => void }) {
     try { await api.endSessions(u.id); load() } catch (err) { setError((err as Error).message) }
   }
 
+  const approve = async (u: User) => {
+    setError('')
+    try { await api.approveSignup(u.id); load() } catch (err) { setError((err as Error).message) }
+  }
+  const reject = async (u: User) => {
+    if (!await ask({ title: `Отклонить заявку ${u.email}?`, ok: 'Отклонить', danger: true,
+      text: 'Заявка и учётная запись удалятся. Человек сможет подать заявку снова, если регистрация останется включённой.' })) return
+    setError('')
+    try { await api.rejectSignup(u.id); load() } catch (err) { setError((err as Error).message) }
+  }
+  const requests = users.filter((u) => u.signup_pending)
+  const members = users.filter((u) => !u.signup_pending)
+
   const update = async (u: User, patch: Partial<{ role: 'admin' | 'recruiter'; is_active: boolean }>) => {
     setError('')
     try { await api.updateUser(u.id, patch); load() } catch (err) { setError((err as Error).message) }
@@ -72,10 +85,30 @@ export function Users({ me, onClose }: { me: User; onClose: () => void }) {
 
   return (
     <Sheet title={`Пользователи · ${me.organization_name}`} onClose={onClose}>
+          {requests.length > 0 && <section className="stack-s" aria-label="Заявки на доступ">
+            <h2>Заявки на доступ · {requests.length}</h2>
+            <table className="users">
+              <tbody>{requests.map((u) => (
+                <tr key={u.id}>
+                  <td><div className="b">{u.name || u.email}</div><div className="muted small">{u.email} · зарегистрировался сам</div></td>
+                  <td>
+                    <select aria-label={`Роль ${u.email}`} value={u.role} onChange={(e) => update(u, { role: e.target.value as 'admin' | 'recruiter' })}>
+                      <option value="recruiter">{ROLE.recruiter}</option>
+                      <option value="admin">{ROLE.admin}</option>
+                    </select>
+                  </td>
+                  <td><div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
+                    <button className="btn sm primary" onClick={() => approve(u)}>Одобрить</button>
+                    <button className="btn sm" onClick={() => reject(u)}>Отклонить</button>
+                  </div></td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </section>}
           <table className="users">
             <thead><tr><th>Пользователь</th><th>Роль</th><th>Статус</th></tr></thead>
             <tbody>
-              {users.map((u) => (
+              {members.map((u) => (
                 <tr key={u.id}>
                   <td><div className="b">{u.name || u.email}</div><div className="muted small">{u.email}</div></td>
                   <td>

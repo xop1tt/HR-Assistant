@@ -6,13 +6,19 @@
 //! - сервер компании (адрес в настройках): окно открывает веб-интерфейс сервера, где одновременно
 //!   работают несколько рекрутеров.
 //!
-//! Окно «Настройки» — локальная страница программы: режим работы, канал обновлений
-//! (стабильный по умолчанию, бета только по выбору пользователя) и автоскачивание. Его открывает
-//! меню, кнопка «Настройки» в интерфейсе (переход на /__desktop/settings) и стартовая страница.
+//! Отдельного окна настроек нет. Настройки программы (режим работы, канал обновлений, автоскачивание
+//! и автоустановка) показывает сам интерфейс в окне настроек поверх рабочего места: «Настройки →
+//! Программа» и «Состояние системы». Интерфейс открыт с адреса движка или сервера и команд Tauri
+//! не получает; вместо этого он переходит на служебные адреса /__desktop/<команда>, программа
+//! перехватывает переход (страница не уходит) и отвечает вызовом window.__hraDesktopState(...)
+//! (см. bridge). Если рабочее место не открылось, те же настройки — локальная страница settings.html
+//! в главном окне.
 //!
 //! Обновления: манифест канала с GitHub Pages, установщик только из GitHub Releases этого
 //! репозитория и только по HTTPS. Программа сверяет размер и SHA-256 скачанного файла с
-//! манифестом и без совпадения его не предлагает. Установку запускает пользователь.
+//! манифестом и без совпадения его не предлагает. С автоустановкой скачанная версия ставится,
+//! когда программу закрывают (Windows — установщик в тихом режиме, macOS — замена приложения
+//! из образа диска, AppImage — замена файла); «Установить сейчас» — сразу с перезапуском.
 //! Цифровой подписи обновлений нет: целостность держится на учётной записи GitHub и HTTPS
 //! (см. docs/RELEASING.md). В стабильном канале бета-версии отклоняются, даже если их
 //! подсунут в манифест.
@@ -34,7 +40,7 @@ use sha2::{Digest, Sha256};
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
     webview::{DownloadEvent, NewWindowResponse},
-    AppHandle, Emitter, Manager, Runtime, State, Url, WebviewUrl, WebviewWindowBuilder, Wry,
+    AppHandle, Emitter, Manager, State, Url, WebviewUrl, WebviewWindowBuilder, Wry,
 };
 use tauri_plugin_opener::OpenerExt;
 
@@ -49,9 +55,8 @@ const MAX_INSTALLER: u64 = 600 * 1024 * 1024;
 const FIRST_CHECK_DELAY: Duration = Duration::from_secs(20);
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
 const MAIN: &str = "main";
-const SETTINGS: &str = "settings";
-/// Адрес кнопки «Настройки» интерфейса: программа перехватывает переход и открывает своё окно.
-const DESKTOP_SETTINGS: &str = "/__desktop/settings";
+/// Служебные адреса интерфейса: переход на них программа перехватывает и выполняет команду.
+const BRIDGE_PREFIX: &str = "/__desktop/";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -76,12 +81,14 @@ pub struct Settings {
     pub server_url: String,
     pub channel: Channel,
     pub auto_download: bool,
+    /// Ставить скачанное обновление при закрытии программы, не спрашивая.
+    pub auto_install: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         // Стабильный канал по умолчанию: на бету пользователь переходит только сам.
-        Self { server_url: String::new(), channel: Channel::Stable, auto_download: true }
+        Self { server_url: String::new(), channel: Channel::Stable, auto_download: true, auto_install: true }
     }
 }
 
@@ -153,11 +160,14 @@ impl Kind {
 
     fn label(self) -> &'static str {
         match self {
-            Kind::WindowsSetup => "Установить и перезапустить",
-            Kind::MacDmg => "Открыть образ диска",
-            Kind::AppImage => "Заменить и перезапустить",
+            Kind::WindowsSetup | Kind::MacDmg | Kind::AppImage => "Установить и перезапустить",
             Kind::Deb => "Открыть пакет для установки",
         }
+    }
+
+    /// Можно ли поставить обновление без участия пользователя (пакет deb требует прав администратора).
+    fn silent(self) -> bool {
+        !matches!(self, Kind::Deb)
     }
 }
 
@@ -191,6 +201,10 @@ pub struct AppState {
     engine: Mutex<Option<engine::Running>>,
     /// Адрес, который главное окно сейчас показывает (движок или сервер); всё остальное — во внешнем браузере.
     allowed: Mutex<Option<Url>>,
+    /// Адреса рабочего места, которым уже разрешено перетаскивать окно за свой заголовок (macOS).
+    drag_origins: Mutex<Vec<String>>,
+    /// Обновление, которое надо поставить после закрытия программы, и перезапускать ли её.
+    install_on_exit: Mutex<Option<(Pending, bool)>>,
 }
 
 #[derive(Clone, Serialize)]
@@ -212,6 +226,8 @@ struct StateOut {
     mode: &'static str,
     /// Есть ли в установке локальный движок.
     local_available: bool,
+    /// Ставит ли программа обновление сама (не deb).
+    silent_install: bool,
 }
 
 fn download_prefix() -> String {
@@ -522,6 +538,7 @@ fn snapshot(app: &AppHandle, st: &AppState) -> StateOut {
         connecting: st.connecting.load(Ordering::SeqCst),
         mode: if st.settings.lock().unwrap().server_url.is_empty() { "local" } else { "server" },
         local_available: engine::engine_dir(app).map(|d| d.join("web").is_dir()).unwrap_or(false),
+        silent_install: Kind::current().map(|(k, _)| k.silent()).unwrap_or(false),
     }
 }
 
@@ -539,7 +556,81 @@ fn emit_state(app: &AppHandle) {
     #[cfg(debug_assertions)]
     eprintln!("update-state: {:?} available={:?} ready={:?} error={:?} server_error={:?}", out.phase,
               out.available.as_ref().map(|a| &a.version), out.ready_version, out.error, out.server_error);
+    push_to_page(app, &out, None);
     let _ = app.emit("update-state", out);
+}
+
+/// Передать состояние интерфейсу рабочего места (страница движка или сервера команд Tauri не получает).
+/// reply — ответ на команду страницы: номер запроса и ошибка (пусто — выполнено).
+fn push_to_page(app: &AppHandle, out: &StateOut, reply: Option<(&str, &str)>) {
+    let Some(w) = app.get_webview_window(MAIN) else { return };
+    if app.state::<AppState>().allowed.lock().unwrap().is_none() {
+        return;
+    }
+    let mut msg = serde_json::json!({ "type": "state", "state": out });
+    if let Some((id, error)) = reply {
+        msg["reply"] = serde_json::json!({ "id": id, "error": error });
+    }
+    let _ = w.eval(format!("window.__hraDesktopState && window.__hraDesktopState({msg})"));
+}
+
+/// Команда интерфейса рабочего места: переход на /__desktop/<команда>?id=…&… (страница остаётся на месте).
+/// Выполняются только команды, которые есть в стартовой странице и окне настроек программы: состояние,
+/// сохранение настроек (адрес сервера проверяется так же), проверка и установка обновлений, повтор.
+fn bridge(app: &AppHandle, u: &Url) {
+    let cmd = u.path().trim_start_matches(BRIDGE_PREFIX).to_string();
+    let q: HashMap<String, String> = u.query_pairs().into_owned().collect();
+    let id = q.get("id").cloned().unwrap_or_default();
+    let flag = |k: &str| q.get(k).map(|v| v == "1" || v == "true");
+    let st = app.state::<AppState>();
+    let result: Result<(), String> = match cmd.as_str() {
+        "state" => Ok(()),
+        "settings" => {
+            // Интерфейс старой версии (сервер компании ещё не обновлён): настройки программы — своей страницей.
+            show_settings_page(app).map_err(|e| e.to_string())
+        }
+        "save" => {
+            let mut s = st.settings.lock().unwrap().clone();
+            if let Some(c) = q.get("channel") {
+                s.channel = match c.as_str() {
+                    "beta" => Channel::Beta,
+                    "stable" => Channel::Stable,
+                    _ => return reply(app, &id, "Неизвестный канал обновлений"),
+                };
+            }
+            if let Some(v) = flag("auto_download") {
+                s.auto_download = v;
+            }
+            if let Some(v) = flag("auto_install") {
+                s.auto_install = v;
+            }
+            if let Some(url) = q.get("server_url") {
+                s.server_url = url.clone();
+            }
+            apply_settings(app, &st, s).map(|_| ())
+        }
+        "check" => {
+            tauri::async_runtime::spawn(check(app.clone(), flag("download").unwrap_or(false)));
+            Ok(())
+        }
+        "install" => install(app, &st, true),
+        "retry" => {
+            tauri::async_runtime::spawn(open_workspace(app.clone()));
+            Ok(())
+        }
+        #[cfg(debug_assertions)]
+        "debug-log" => {
+            eprintln!("page: {}", q.get("msg").map(String::as_str).unwrap_or(""));
+            Ok(())
+        }
+        _ => Err("Неизвестная команда программы".into()),
+    };
+    reply(app, &id, result.err().as_deref().unwrap_or(""));
+}
+
+fn reply(app: &AppHandle, id: &str, error: &str) {
+    let out = snapshot(app, &app.state::<AppState>());
+    push_to_page(app, &out, Some((id, error)));
 }
 
 fn set_phase(app: &AppHandle, f: impl FnOnce(&mut UpdState)) {
@@ -670,6 +761,7 @@ fn show_in_main(app: &AppHandle, server_url: &str) -> tauri::Result<()> {
 }
 
 fn navigate_main(app: &AppHandle, url: Url) -> tauri::Result<()> {
+    allow_window_drag(app, &url);
     let w = match app.get_webview_window(MAIN) {
         Some(w) => w,
         None => create_main(app)?,
@@ -704,6 +796,41 @@ fn show_start_page(app: &AppHandle) -> tauri::Result<()> {
     w.set_focus()
 }
 
+/// Свой заголовок окна: на macOS системный заголовок скрыт, его место занимает верхняя строка
+/// интерфейса (её можно тянуть мышью, двойной щелчок разворачивает окно). В отладочной сборке
+/// включается и на других системах (HRA_DEBUG_TITLEBAR=overlay), чтобы проверить вёрстку.
+fn overlay_titlebar() -> bool {
+    #[cfg(debug_assertions)]
+    if std::env::var("HRA_DEBUG_TITLEBAR").as_deref() == Ok("overlay") {
+        return true;
+    }
+    cfg!(target_os = "macos")
+}
+
+/// Разрешить странице рабочего места (адрес движка или сервера) только перетаскивание окна
+/// за заголовок и разворачивание двойным щелчком (data-tauri-drag-region). Других команд Tauri
+/// у страницы нет.
+fn allow_window_drag(app: &AppHandle, origin: &Url) {
+    if !overlay_titlebar() {
+        return;
+    }
+    let key = origin.origin().ascii_serialization();
+    let st = app.state::<AppState>();
+    let mut known = st.drag_origins.lock().unwrap();
+    if known.contains(&key) {
+        return;
+    }
+    let cap = tauri::ipc::CapabilityBuilder::new(format!("workspace-drag-{}", known.len()))
+        .remote(format!("{key}/*"))
+        .window(MAIN)
+        .permission("core:window:allow-start-dragging")
+        .permission("core:window:allow-internal-toggle-maximize");
+    match app.add_capability(cap) {
+        Ok(()) => known.push(key),
+        Err(e) => eprintln!("Заголовок окна: не удалось разрешить перетаскивание для {key}: {e}"),
+    }
+}
+
 /// Главное окно создаётся сразу при запуске со стартовой страницей; рабочее место открывается в нём,
 /// когда готов движок или ответил сервер.
 fn create_main(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
@@ -711,14 +838,24 @@ fn create_main(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
     let opener_nw = app.clone();
     let nw = app.clone();
     let downloads = app.path().download_dir().ok();
-    WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("start.html".into()))
+    let builder = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("start.html".into()))
         .title("AI-ассистент рекрутера")
         .inner_size(1280.0, 860.0)
         .min_inner_size(960.0, 640.0)
-        // Интерфейс узнаёт, что он внутри программы, и показывает пункт «Программа» в настройках.
-        .initialization_script("window.__HRA_DESKTOP__ = true;")
+        // Интерфейс узнаёт, что он внутри программы: настройки программы и обновления, а на macOS —
+        // свой заголовок окна (системный скрыт, кнопки окна остаются поверх страницы).
+        .initialization_script(format!(
+            "window.__HRA_DESKTOP__ = true; window.__HRA_TITLEBAR__ = {};",
+            if overlay_titlebar() { "'overlay'" } else { "''" }
+        ));
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .traffic_light_position(tauri::LogicalPosition::new(18.0, 22.0));
+    builder
         // Внутри окна — только стартовая страница и текущее рабочее место (движок или сервер);
-        // остальные ссылки открываются в браузере. /__desktop/settings — кнопка «Настройки» интерфейса.
+        // остальные ссылки открываются в браузере. /__desktop/… — команды интерфейса программе.
         .on_navigation(move |u| {
             if is_app_page(u) || u.scheme() == "about" {
                 return true;
@@ -726,8 +863,11 @@ fn create_main(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
             let allowed = nav.state::<AppState>().allowed.lock().unwrap().clone();
             if let Some(base) = allowed {
                 if same_origin(u, &base) {
-                    if u.path() == DESKTOP_SETTINGS {
-                        let _ = open_settings(&nav);
+                    if u.path().starts_with(BRIDGE_PREFIX) {
+                        let app = nav.clone();
+                        let u = u.clone();
+                        // Команда выполняется вне обработчика перехода: он вызывается из потока окна.
+                        tauri::async_runtime::spawn(async move { bridge(&app, &u) });
                         return false;
                     }
                     return true;
@@ -762,17 +902,38 @@ fn create_main(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
         .build()
 }
 
-fn open_settings<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
-    if let Some(w) = app.get_webview_window(SETTINGS) {
-        w.show()?;
-        return w.set_focus();
+/// Настройки программы: в рабочем месте — окно настроек интерфейса (раздел «Программа»);
+/// если рабочее место не открыто или его интерфейс старой версии — локальная страница settings.html
+/// в главном окне.
+fn open_settings(app: &AppHandle, section: &str) -> tauri::Result<()> {
+    let Some(w) = app.get_webview_window(MAIN) else {
+        create_main(app)?;
+        return show_settings_page(app);
+    };
+    if app.state::<AppState>().allowed.lock().unwrap().is_none() {
+        return show_settings_page(app);
     }
-    WebviewWindowBuilder::new(app, SETTINGS, WebviewUrl::App("settings.html".into()))
-        .title("Настройки")
-        .inner_size(580.0, 800.0)
-        .min_inner_size(480.0, 520.0)
-        .build()?;
-    Ok(())
+    let fallback = app_page(app, "settings.html").map(|u| u.to_string()).unwrap_or_default();
+    let section = serde_json::to_string(section).unwrap_or_default();
+    let fallback = serde_json::to_string(&fallback).unwrap_or_default();
+    w.eval(format!(
+        "window.__hraDesktopOpen ? window.__hraDesktopOpen({section}) : location.assign({fallback})"
+    ))?;
+    w.show()?;
+    w.set_focus()
+}
+
+fn show_settings_page(app: &AppHandle) -> tauri::Result<()> {
+    *app.state::<AppState>().allowed.lock().unwrap() = None;
+    let w = match app.get_webview_window(MAIN) {
+        Some(w) => w,
+        None => create_main(app)?,
+    };
+    if let Some(url) = app_page(app, "settings.html") {
+        w.navigate(url)?;
+    }
+    w.show()?;
+    w.set_focus()
 }
 
 #[tauri::command]
@@ -782,6 +943,10 @@ fn get_state(app: AppHandle, state: State<'_, AppState>) -> StateOut {
 
 #[tauri::command]
 fn save_settings(app: AppHandle, state: State<'_, AppState>, settings: Settings) -> Result<StateOut, String> {
+    apply_settings(&app, &state, settings)
+}
+
+fn apply_settings(app: &AppHandle, state: &AppState, settings: Settings) -> Result<StateOut, String> {
     let server_url = validate_server_url(&settings.server_url)?;
     let new = Settings { server_url, ..settings };
     let old = state.settings.lock().unwrap().clone();
@@ -806,8 +971,8 @@ fn save_settings(app: AppHandle, state: State<'_, AppState>, settings: Settings)
     if new.channel != old.channel || (new.auto_download && !old.auto_download) {
         tauri::async_runtime::spawn(check(app.clone(), false));
     }
-    emit_state(&app);
-    Ok(snapshot(&app, &state))
+    emit_state(app);
+    Ok(snapshot(app, state))
 }
 
 /// Стартовая страница: «Повторить» после ошибки запуска.
@@ -816,10 +981,10 @@ fn retry_open(app: AppHandle) {
     tauri::async_runtime::spawn(open_workspace(app));
 }
 
-/// Стартовая страница: «Настройки».
+/// Стартовая страница: «Настройки» (страница настроек программы в том же окне).
 #[tauri::command]
 fn open_settings_window(app: AppHandle) -> Result<(), String> {
-    open_settings(&app).map_err(|e| e.to_string())
+    show_settings_page(&app).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -829,10 +994,11 @@ fn check_now(app: AppHandle, download: bool) {
 
 #[tauri::command]
 fn install_update(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
-    install(&app, &state)
+    install(&app, &state, true)
 }
 
-fn install(app: &AppHandle, state: &AppState) -> Result<(), String> {
+/// Установить скачанное обновление сейчас. relaunch — открыть новую версию после установки.
+fn install(app: &AppHandle, state: &AppState, relaunch: bool) -> Result<(), String> {
     let pending = {
         let mut u = state.upd.lock().unwrap();
         if u.phase != Phase::Ready || u.pending.is_none() {
@@ -843,38 +1009,67 @@ fn install(app: &AppHandle, state: &AppState) -> Result<(), String> {
         u.pending.take().unwrap()
     };
     emit_state(app);
-    match run_installer(app, &pending) {
-        Ok(true) => app.exit(0), // установщик запущен или файл заменён: программа закрывается
-        Ok(false) => {
-            // Образ диска или пакет открыт: дальше установку завершает пользователь.
-            set_phase(app, |u| {
-                u.pending = Some(pending);
-                u.phase = Phase::Ready;
-            });
-        }
-        Err(e) => {
-            let msg = format!("Не удалось установить обновление: {e}. Файл: {}", pending.path.display());
-            set_phase(app, |u| {
-                u.pending = Some(pending);
-                u.phase = Phase::Ready;
-                u.error = msg.clone();
-            });
-            return Err(msg);
-        }
+    if pending.kind.silent() {
+        // Файлы программы и движка заняты, пока она работает: установка — после закрытия (RunEvent::Exit).
+        *state.install_on_exit.lock().unwrap() = Some((pending, relaunch));
+        app.exit(0);
+        return Ok(());
     }
-    Ok(())
+    // Пакет deb: открывается в центре приложений, дальше установку завершает пользователь.
+    let result = app.opener().open_path(pending.path.to_string_lossy(), None::<&str>).map_err(|e| e.to_string());
+    let msg = result
+        .as_ref()
+        .err()
+        .map(|e| format!("Не удалось открыть пакет: {e}. Файл: {}", pending.path.display()));
+    set_phase(app, |u| {
+        u.pending = Some(pending);
+        u.phase = Phase::Ready;
+        u.error = msg.clone().unwrap_or_default();
+    });
+    msg.map_or(Ok(()), Err)
 }
 
-/// Запустить установку. true — программе нужно закрыться (или она уже перезапускается).
-fn run_installer(app: &AppHandle, p: &Pending) -> Result<bool, String> {
+/// При закрытии программы: поставить обновление, если его попросили («Установить сейчас») или
+/// включена автоустановка и версия уже скачана и проверена.
+fn install_at_exit(app: &AppHandle) {
+    let st = app.state::<AppState>();
+    let job = st.install_on_exit.lock().unwrap().take().or_else(|| {
+        let auto = st.settings.lock().unwrap().auto_install;
+        let mut u = st.upd.lock().unwrap();
+        let silent = u.pending.as_ref().map(|p| p.kind.silent()).unwrap_or(false);
+        if auto && silent && u.phase == Phase::Ready {
+            u.pending.take().map(|p| (p, false))
+        } else {
+            None
+        }
+    });
+    if let Some((pending, relaunch)) = job {
+        if let Err(e) = run_installer(&pending, relaunch) {
+            // Окна уже нет: сообщение останется в журнале, а файл — в папке обновлений до следующей проверки.
+            eprintln!("Не удалось установить обновление {}: {e}", pending.version);
+        }
+    }
+}
+
+/// Поставить обновление после закрытия программы (движок уже остановлен).
+fn run_installer(p: &Pending, relaunch: bool) -> Result<(), String> {
     match p.kind {
         Kind::WindowsSetup => {
-            std::process::Command::new(&p.path).spawn().map_err(|e| e.to_string())?;
-            Ok(true)
+            // Установщик NSIS: /S — без окон; /R — запустить программу после установки (шаблон Tauri).
+            let mut cmd = std::process::Command::new(&p.path);
+            cmd.args(["/S", "/UPDATE"]);
+            if relaunch {
+                cmd.arg("/R");
+            }
+            cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
         }
-        Kind::MacDmg | Kind::Deb => {
-            app.opener().open_path(p.path.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())?;
-            Ok(false)
+        Kind::MacDmg => {
+            let bundle = mac_bundle()?;
+            mac_replace_from_dmg(&p.path, &bundle)?;
+            if relaunch {
+                std::process::Command::new("/usr/bin/open").arg("-n").arg(&bundle).spawn().map_err(|e| e.to_string())?;
+            }
+            Ok(())
         }
         Kind::AppImage => {
             let target = PathBuf::from(std::env::var_os("APPIMAGE").ok_or("программа запущена не из AppImage")?);
@@ -889,10 +1084,68 @@ fn run_installer(app: &AppHandle, p: &Pending) -> Result<bool, String> {
                 let _ = fs::remove_file(&tmp);
                 e.to_string()
             })?;
-            std::process::Command::new(&target).spawn().map_err(|e| e.to_string())?;
-            Ok(true)
+            if relaunch {
+                std::process::Command::new(&target).spawn().map_err(|e| e.to_string())?;
+            }
+            Ok(())
         }
+        Kind::Deb => Err("пакет deb устанавливается вручную".into()),
     }
+}
+
+/// Папка приложения .app, из которой запущена программа (…/HR Assistant.app/Contents/MacOS/…).
+fn mac_bundle() -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    exe.ancestors()
+        .find(|p| p.extension().map(|e| e == "app").unwrap_or(false))
+        .map(Path::to_path_buf)
+        .ok_or_else(|| "программа запущена не из приложения .app".into())
+}
+
+/// macOS: подключить образ диска только для чтения, скопировать из него приложение рядом с текущим
+/// и заменить текущее. При любой ошибке текущее приложение остаётся на месте.
+fn mac_replace_from_dmg(dmg: &Path, bundle: &Path) -> Result<(), String> {
+    let run = |cmd: &mut std::process::Command| -> Result<(), String> {
+        let out = cmd.output().map_err(|e| e.to_string())?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+        }
+    };
+    let mount = dmg.with_extension("mount");
+    let _ = fs::remove_dir_all(&mount);
+    fs::create_dir_all(&mount).map_err(|e| e.to_string())?;
+    run(std::process::Command::new("/usr/bin/hdiutil")
+        .args(["attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint"])
+        .arg(&mount)
+        .arg(dmg))
+    .map_err(|e| format!("образ диска не подключился: {e}"))?;
+    let result = (|| {
+        let app = fs::read_dir(&mount)
+            .map_err(|e| e.to_string())?
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .find(|p| p.extension().map(|e| e == "app").unwrap_or(false) && !p.is_symlink())
+            .ok_or("в образе нет приложения")?;
+        let parent = bundle.parent().ok_or("неверная папка приложения")?;
+        let name = bundle.file_name().ok_or("неверная папка приложения")?.to_string_lossy().to_string();
+        let staged = parent.join(format!(".{name}.new"));
+        let old = parent.join(format!(".{name}.old"));
+        let _ = fs::remove_dir_all(&staged);
+        let _ = fs::remove_dir_all(&old);
+        run(std::process::Command::new("/usr/bin/ditto").arg(&app).arg(&staged))
+            .map_err(|e| format!("нет доступа к {}: {e}", parent.display()))?;
+        fs::rename(bundle, &old).map_err(|e| e.to_string())?;
+        if let Err(e) = fs::rename(&staged, bundle) {
+            let _ = fs::rename(&old, bundle);
+            return Err(e.to_string());
+        }
+        let _ = fs::remove_dir_all(&old);
+        Ok(())
+    })();
+    let _ = run(std::process::Command::new("/usr/bin/hdiutil").arg("detach").arg(&mount).arg("-quiet"));
+    let _ = fs::remove_dir(&mount);
+    result
 }
 
 fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuItem<Wry>)> {
@@ -968,6 +1221,8 @@ pub fn run() {
                 connecting: AtomicBool::new(false),
                 engine: Mutex::new(None),
                 allowed: Mutex::new(None),
+                drag_origins: Mutex::new(Vec::new()),
+                install_on_exit: Mutex::new(None),
             });
             // Главное окно — сразу, без вопроса об адресе сервера: по умолчанию программа
             // работает на этом компьютере, сервер указывается в настройках.
@@ -985,20 +1240,20 @@ pub fn run() {
         })
         .on_menu_event(|app, event| match event.id().as_ref() {
             "settings" => {
-                let _ = open_settings(app);
+                let _ = open_settings(app, "app");
             }
             "check" => {
                 tauri::async_runtime::spawn(check(app.clone(), false));
-                let _ = open_settings(app);
+                let _ = open_settings(app, "system");
             }
             "install" => {
                 let st = app.state::<AppState>();
-                let _ = install(app, &st);
+                let _ = install(app, &st, true);
             }
             "browser" => {
                 let url = app.state::<AppState>().settings.lock().unwrap().server_url.clone();
                 if url.is_empty() {
-                    let _ = open_settings(app);
+                    let _ = open_settings(app, "app");
                 } else {
                     let _ = app.opener().open_url(url, None::<&str>);
                 }
@@ -1016,6 +1271,7 @@ pub fn run() {
             if let tauri::RunEvent::Exit = event {
                 // Движок закрывается вместе с программой (иначе установщик обновления не заменит его файлы).
                 stop_local(&app.state::<AppState>());
+                install_at_exit(app);
             }
         });
 }

@@ -1,29 +1,53 @@
 import { useEffect, useState } from 'react'
-import { api } from '../api'
-import type { User } from '../types'
+import { api, ApiError } from '../api'
+import type { AuthConfig, User } from '../types'
+
+type AuthMode = 'login' | 'register' | 'join'
 
 export function AuthScreen({ onSignedIn, notice }: { onSignedIn: (u: User) => void; notice?: string }) {
-  const [mode, setMode] = useState<'login' | 'register'>('login')
-  const [cfg, setCfg] = useState<{ signup_allowed: boolean; first_run: boolean; local_mode?: boolean } | null>(null)
+  const [mode, setMode] = useState<AuthMode>('login')
+  const [cfg, setCfg] = useState<AuthConfig | null>(null)
+  const [cfgError, setCfgError] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [organization, setOrganization] = useState('')
   const [name, setName] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  // Заявка сотрудника отправлена и ждёт одобрения владельца.
+  const [pending, setPending] = useState('')
 
-  useEffect(() => {
-    api.authConfig().then((c) => { setCfg(c); if (c.first_run) setMode('register') }).catch(() => {})
-  }, [])
+  const loadConfig = () => {
+    setCfgError('')
+    api.authConfig()
+      .then((c) => { setCfg(c); if (c.first_run) setMode('register') })
+      .catch((e) => setCfgError((e as Error).message))
+  }
+  useEffect(loadConfig, [])
+
+  const switchTo = (m: AuthMode) => { setMode(m); setError('') }
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     setBusy(true)
     setError('')
     try {
-      const u = mode === 'login'
-        ? await api.login(email, password)
-        : await api.register({ organization, name, email, password })
+      let u: User
+      if (mode === 'join') {
+        const r = await api.join({ name: name.trim(), email: email.trim(), password })
+        if (r.pending || !r.user) { setPending(r.organization_name); setPassword(''); return }
+        u = r.user
+      } else {
+        u = mode === 'login'
+          ? await api.login(email.trim(), password)
+          : await api.register({ organization, name, email: email.trim(), password })
+      }
+      // Сервер принял вход, но браузер мог не сохранить cookie (например, «только для HTTPS» на адресе http).
+      // Тогда следующий же запрос вернётся без входа: говорим об этом прямо, а не показываем форму снова.
+      try { await api.me() } catch (err) {
+        if (err instanceof ApiError && err.status === 401) { setError(cookieProblem()); return }
+        throw err
+      }
       onSignedIn(u)
     } catch (err) {
       setError((err as Error).message)
@@ -43,23 +67,43 @@ export function AuthScreen({ onSignedIn, notice }: { onSignedIn: (u: User) => vo
     )
   }
 
+  if (pending) {
+    return (
+      <div className="auth">
+        <div className="auth-card stack">
+          <div className="brand">AI-ассистент рекрутера</div>
+          <h1>Заявка отправлена</h1>
+          <p>Администратор {pending} получит её в разделе «Пользователи». Как только он одобрит заявку, войдите с этим email и паролем.</p>
+          <button className="btn primary" onClick={() => { setPending(''); switchTo('login') }}>Ко входу</button>
+        </div>
+      </div>
+    )
+  }
+
+  const title = mode === 'login' ? 'Вход'
+    : mode === 'join' ? 'Регистрация сотрудника'
+      : cfg?.first_run ? 'Первый запуск: создайте организацию' : 'Регистрация организации'
+  const action = mode === 'login' ? 'Войти' : mode === 'join' ? 'Зарегистрироваться' : 'Создать и войти'
+
   return (
     <div className="auth">
       <form className="auth-card stack" onSubmit={submit}>
         <div>
           <div className="brand">AI-ассистент рекрутера</div>
-          <h1>{mode === 'login' ? 'Вход' : cfg?.first_run ? 'Первый запуск: создайте организацию' : 'Регистрация организации'}</h1>
+          <h1>{title}</h1>
         </div>
+        {cfgError && <div className="error-box" role="alert">
+          Сервер не ответил: {cfgError}. Проверьте подключение.
+          <div style={{ marginTop: 8 }}><button type="button" className="btn sm" onClick={loadConfig}>Повторить</button></div>
+        </div>}
         {notice && mode === 'login' && <p className="notice n-warn" role="status">{notice}</p>}
-        {mode === 'register' && <>
-          <label className="field">Название компании
-            <input required value={organization} onChange={(e) => setOrganization(e.target.value)} autoComplete="organization" />
-          </label>
-          <label className="field">Ваше имя
-            <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
-          </label>
-        </>}
-        <label className="field">Email
+        {mode === 'register' && <label className="field">Название компании
+          <input required value={organization} onChange={(e) => setOrganization(e.target.value)} autoComplete="organization" />
+        </label>}
+        {mode !== 'login' && <label className="field">Ваше имя
+          <input required={mode === 'join'} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
+        </label>}
+        <label className="field">{mode === 'join' ? 'Рабочий email' : 'Email'}
           <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" />
         </label>
         <label className="field">Пароль
@@ -67,16 +111,27 @@ export function AuthScreen({ onSignedIn, notice }: { onSignedIn: (u: User) => vo
             autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={mode === 'register' ? 10 : undefined} />
         </label>
         {mode === 'register' && <p className="muted small">Не короче 10 символов, буквы и цифры. Вы станете администратором организации.</p>}
+        {mode === 'join' && <p className="muted small">Требования к паролю задаёт администратор компании. Если пароль не подойдёт, мы подскажем, что изменить.</p>}
         {error && <p className="error-box" role="alert">{error}</p>}
-        <button className="btn primary" disabled={busy}>{busy ? 'Подождите…' : mode === 'login' ? 'Войти' : 'Создать и войти'}</button>
-        {cfg?.signup_allowed && !cfg.first_run && (
-          <button type="button" className="btn-link" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError('') }}>
-            {mode === 'login' ? 'Зарегистрировать организацию' : 'У меня уже есть аккаунт'}
-          </button>
-        )}
+        <button className="btn primary" disabled={busy || (!cfg && !cfgError)}>{busy ? 'Подождите…' : action}</button>
+        <div className="auth-links">
+          {mode !== 'login' && !cfg?.first_run && <button type="button" className="btn-link" onClick={() => switchTo('login')}>У меня уже есть аккаунт</button>}
+          {mode !== 'join' && cfg?.join_allowed && <button type="button" className="btn-link" onClick={() => switchTo('join')}>Зарегистрироваться сотрудником компании</button>}
+          {mode !== 'register' && cfg?.signup_allowed && !cfg.first_run && <button type="button" className="btn-link" onClick={() => switchTo('register')}>Зарегистрировать новую организацию</button>}
+        </div>
+        {mode === 'login' && cfg && !cfg.join_allowed && !cfg.first_run &&
+          <p className="muted small" style={{ margin: 0 }}>Нет учётной записи? Попросите администратора компании прислать приглашение.</p>}
       </form>
     </div>
   )
+}
+
+// Почему вход не сохранился: адрес без HTTPS, а сервер просит хранить вход только для HTTPS.
+function cookieProblem() {
+  const http = location.protocol === 'http:'
+  return http
+    ? 'Сервер принял пароль, но браузер не сохранил вход: адрес открыт без HTTPS. Попросите администратора включить HTTPS на сервере или, для внутренней сети, задать HRA_COOKIE_SECURE=false.'
+    : 'Сервер принял пароль, но браузер не сохранил вход. Разрешите cookie для этого адреса и попробуйте снова.'
 }
 
 export function ChangePassword({ forced, expired, rules, onDone, onCancel }: {

@@ -140,9 +140,9 @@ function ConfirmDialog({ title, text, ok, cancel = 'Отмена', danger, onAns
 // ---------- Меню «…» ----------
 // floating — меню в таблице: показываем его поверх страницы (position: fixed), чтобы прокрутка
 // таблицы его не обрезала; у нижнего края экрана меню открывается вверх.
-export function MenuButton({ label, children, icon, className = 'icon-btn', listClassName = '', title, floating }: {
+export function MenuButton({ label, children, icon, className = 'icon-btn', listClassName = '', title, floating, align = 'right' }: {
   label: string; children: (close: () => void) => ReactNode; icon?: ReactNode; className?: string; listClassName?: string; title?: string
-  floating?: boolean
+  floating?: boolean; align?: 'left' | 'right'
 }) {
   const [open, setOpen] = useState(false)
   const [pos, setPos] = useState<React.CSSProperties | undefined>()
@@ -164,7 +164,8 @@ export function MenuButton({ label, children, icon, className = 'icon-btn', list
     if (!open && floating) {
       const r = e.currentTarget.getBoundingClientRect()
       const up = r.bottom + 280 > window.innerHeight && r.top > 280
-      setPos({ position: 'fixed', right: window.innerWidth - r.right, ...(up ? { bottom: window.innerHeight - r.top + 6, top: 'auto' } : { top: r.bottom + 6 }) })
+      const side = align === 'left' ? { left: r.left, right: 'auto' } : { right: window.innerWidth - r.right }
+      setPos({ position: 'fixed', ...side, ...(up ? { bottom: window.innerHeight - r.top + 6, top: 'auto' } : { top: r.bottom + 6 }) })
     }
     setOpen(!open)
   }

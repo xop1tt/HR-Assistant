@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, true
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, false, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -131,6 +131,9 @@ class User(Base):
     role: Mapped[str] = mapped_column(String(16), default="recruiter")  # admin | recruiter
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     must_change_password: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Сотрудник зарегистрировался сам, а организация требует одобрения: войти нельзя, пока администратор
+    # не одобрит заявку в «Настройки → Сотрудники».
+    signup_pending: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Личные настройки интерфейса (внешний вид, свёрнутое меню): хранятся на сервере, а не в браузере,
     # потому что у настольной программы адрес движка меняется при каждом запуске.
     prefs: Mapped[dict | None] = mapped_column(JSON, nullable=True)

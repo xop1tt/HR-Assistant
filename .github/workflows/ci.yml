@@ -106,6 +106,29 @@ jobs:
           python engine/build.py
           python engine/smoke.py engine/dist/hra-engine
 
+  desktop-native:
+    # Код программы для Windows и Mac (заголовок окна на macOS, установка обновлений из .dmg
+    # и NSIS) собирается только на своих системах: без этой проверки ошибка всплыла бы при выпуске.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults: { run: { shell: bash, working-directory: desktop } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: "22", cache: npm, cache-dependency-path: desktop/package-lock.json }
+      - run: npm ci --ignore-scripts
+      - run: npm run ui:build
+      - name: Тесты и проверка сборки
+        working-directory: desktop/src-tauri
+        run: |
+          cargo test --locked
+          cargo clippy --locked --all-targets -- -D warnings
+
   engine:
     # Локальный движок на Windows и Mac собирается так же, как в релизе. Без этой проверки ошибки
     # движка на этих системах всплывали только при выпуске версии, уже после слияния в beta.

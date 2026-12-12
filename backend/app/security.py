@@ -1,5 +1,6 @@
 """Пароли, сессии и ограничение попыток входа."""
 import hashlib
+import re
 import secrets
 import threading
 import time
@@ -51,6 +52,36 @@ def security_policy(raw: dict | None) -> dict[str, int]:
         if isinstance(v, int) and not isinstance(v, bool) and (lo <= v <= hi or (v == 0 and k in SECURITY_ZERO_OFF)):
             out[k] = v
     return out
+
+
+# Самостоятельная регистрация сотрудников (тоже в Organization.security).
+# off — только приглашения и учётные записи от администратора; approval — заявка ждёт одобрения;
+# open — сотрудник с рабочим адресом входит сразу. Роль у таких сотрудников всегда «рекрутер».
+SIGNUP_MODES = ("off", "approval", "open")
+SIGNUP_DOMAINS_MAX = 20
+_DOMAIN_RE = re.compile(r"^(?=.{3,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$")
+
+
+def normalize_domain(value: str) -> str | None:
+    d = value.strip().lower().lstrip("@").rstrip(".")
+    try:
+        d = d.encode("idna").decode("ascii")
+    except UnicodeError:
+        return None
+    return d if _DOMAIN_RE.match(d) else None
+
+
+def signup_policy(raw: dict | None) -> dict:
+    """Режим регистрации и разрешённые домены почты; мусор в БД не включает регистрацию."""
+    mode = (raw or {}).get("signup_mode")
+    domains = (raw or {}).get("signup_domains")
+    clean = []
+    if isinstance(domains, list):
+        for d in domains[:SIGNUP_DOMAINS_MAX]:
+            n = normalize_domain(d) if isinstance(d, str) else None
+            if n and n not in clean:
+                clean.append(n)
+    return {"signup_mode": mode if mode in SIGNUP_MODES else "off", "signup_domains": clean}
 
 
 def _classes(password: str) -> int:
