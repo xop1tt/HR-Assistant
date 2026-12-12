@@ -7,7 +7,6 @@ API сообщений совместим с OpenAI, но вместо пост�
 Сертификаты: если сервер не доверяет сертификату API, администратор сервера задаёт
 HRA_AI_CA_BUNDLE — файл PEM с корневыми сертификатами НУЦ Минцифры.
 """
-import hashlib
 import threading
 import time
 import uuid
@@ -24,13 +23,14 @@ SCOPES = ("GIGACHAT_API_PERS", "GIGACHAT_API_B2B", "GIGACHAT_API_CORP")
 # Обновляем токен за минуту до истечения, чтобы запрос не ушёл с просроченным.
 REFRESH_MARGIN = 60.0
 
-# Кэш токенов в памяти процесса: отпечаток (ключ, scope, адрес OAuth) → (токен, истекает в time.time()).
-_tokens: dict[str, tuple[str, float]] = {}
+# Кэш токенов в памяти процесса: (ключ, scope, адрес OAuth) → (токен, истекает в time.time()).
+# Ключ и так лежит в памяти у провайдера, поэтому его не хэшируем: хэш здесь ничего не защищает.
+_tokens: dict[tuple[str, str, str], tuple[str, float]] = {}
 _lock = threading.Lock()
 
 
-def _fingerprint(auth_key: str, scope: str, oauth_url: str) -> str:
-    return hashlib.sha256(f"{oauth_url}|{scope}|{auth_key}".encode()).hexdigest()
+def _fingerprint(auth_key: str, scope: str, oauth_url: str) -> tuple[str, str, str]:
+    return (oauth_url, scope, auth_key)
 
 
 def _expires(value, now: float) -> float:
@@ -56,7 +56,7 @@ class GigaChatProvider(OpenAICompatibleProvider):
         self.scope = scope
         self.oauth_url = oauth_url
 
-    def _key(self) -> str:
+    def _key(self) -> tuple[str, str, str]:
         return _fingerprint(self.auth_key, self.scope, self.oauth_url)
 
     def _token(self) -> str:
