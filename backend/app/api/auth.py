@@ -11,7 +11,8 @@ from ..audit import audit
 from ..config import get_settings
 from ..db import set_org
 from ..models import AuthSession, Invite, Organization, User
-from ..security import hash_password, login_limiter, new_token, password_problem, token_hash, verify_password
+from ..security import (hash_password, login_limiter, new_token, password_problem, password_rules, security_policy,
+                        token_hash, verify_password)
 from .deps import COOKIE, Ctx, admin_ctx, ctx, current_session, get_db
 
 router = APIRouter(prefix="/api")
@@ -28,6 +29,12 @@ class UserOut(BaseModel):
     organization_name: str = ""
     # Локальный режим настольной программы: один пользователь, без входа и без сотрудников.
     local_mode: bool = False
+    # Требования к паролю по политике организации, чтобы показать их рядом с полем.
+    password_rules: str = ""
+    # Пароль нужно сменить, потому что вышел его срок (а не потому, что он временный).
+    password_expired: bool = False
+    # Только в списке сотрудников для администратора: сколько открытых сеансов входа.
+    active_sessions: int | None = None
 
 
 class LoginIn(BaseModel):
@@ -60,18 +67,28 @@ class UserPatchIn(BaseModel):
     is_active: bool | None = None
 
 
-def user_out(db: Session, u: User) -> UserOut:
+def _policy(db: Session, org_id: str) -> dict:
+    org = db.get(Organization, org_id)
+    return security_policy(org.security if org else None)
+
+
+def user_out(db: Session, u: User, sessions: int | None = None) -> UserOut:
     org = db.get(Organization, u.organization_id)
+    policy = security_policy(org.security if org else None)
+    expired = bool(u.must_change_password and policy["password_max_age_days"] and datetime.now(timezone.utc)
+                   - _aware(u.password_changed_at or u.created_at) > timedelta(days=policy["password_max_age_days"]))
     return UserOut(id=u.id, email=u.email, name=u.name, role=u.role, is_active=u.is_active,
                    must_change_password=u.must_change_password, organization_id=u.organization_id,
-                   organization_name=org.name if org else "", local_mode=get_settings().local_mode)
+                   organization_name=org.name if org else "", local_mode=get_settings().local_mode,
+                   password_rules=password_rules(policy), password_expired=expired, active_sessions=sessions)
 
 
 def _start_session(db: Session, response: Response, user: User) -> None:
     s = get_settings()
     token, digest = new_token()
-    db.add(AuthSession(id=digest, user_id=user.id, organization_id=user.organization_id,
-                       expires_at=datetime.now(timezone.utc) + timedelta(hours=s.session_ttl_hours)))
+    now = datetime.now(timezone.utc)
+    db.add(AuthSession(id=digest, user_id=user.id, organization_id=user.organization_id, last_seen_at=now,
+                       expires_at=now + timedelta(hours=s.session_ttl_hours)))
     response.set_cookie(COOKIE, token, max_age=s.session_ttl_hours * 3600, httponly=True,
                         secure=s.cookie_secure, samesite="strict", path="/api")
 
@@ -102,8 +119,8 @@ def _local_only() -> None:
         raise HTTPException(403, "В локальном режиме вход не нужен")
 
 
-def _check_password(password: str) -> None:
-    problem = password_problem(password)
+def _check_password(password: str, policy: dict | None = None) -> None:
+    problem = password_problem(password, policy)
     if problem:
         raise HTTPException(422, problem)
 
@@ -174,6 +191,12 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
     _start_session(db, response, user)
     set_org(db, user.organization_id)
     audit(db, user.organization_id, user.id, "auth.login", "user", user.id)
+    max_age = _policy(db, user.organization_id)["password_max_age_days"]
+    changed = _aware(user.password_changed_at or user.created_at)
+    if max_age and not user.must_change_password and datetime.now(timezone.utc) - changed > timedelta(days=max_age):
+        # Срок действия пароля вышел: интерфейс сразу попросит сменить его, остальное API закрыто до смены.
+        user.must_change_password = True
+        audit(db, user.organization_id, user.id, "auth.password_expired", "user", user.id, max_age_days=max_age)
     db.commit()
     return user_out(db, user)
 
@@ -182,6 +205,18 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
 def logout(response: Response, db: Session = Depends(get_db), sess: AuthSession = Depends(current_session)):
     db.delete(db.get(AuthSession, sess.id))
     db.commit()
+    response.delete_cookie(COOKIE, path="/api")
+    response.status_code = 204
+    return response
+
+
+@router.post("/auth/logout-all", status_code=204)
+def logout_all(response: Response, c: Ctx = Depends(ctx)):
+    """Выйти на всех устройствах, включая это: например, если остался открытым чужой компьютер."""
+    _local_only()
+    n = c.db.execute(delete(AuthSession).where(AuthSession.user_id == c.user.id)).rowcount
+    audit(c.db, c.org, c.user.id, "auth.logout_all", "user", c.user.id, sessions=n)
+    c.db.commit()
     response.delete_cookie(COOKIE, path="/api")
     response.status_code = 204
     return response
@@ -197,9 +232,12 @@ def change_password(body: PasswordIn, response: Response, c: Ctx = Depends(ctx),
                     sess: AuthSession = Depends(current_session)):
     if not verify_password(c.user.password_hash, body.current_password):
         raise HTTPException(400, "Текущий пароль указан неверно")
-    _check_password(body.new_password)
+    _check_password(body.new_password, _policy(c.db, c.org))
+    if verify_password(c.user.password_hash, body.new_password):
+        raise HTTPException(422, "Новый пароль должен отличаться от текущего")
     user = c.db.get(User, c.user.id)
     user.password_hash = hash_password(body.new_password)
+    user.password_changed_at = datetime.now(timezone.utc)
     user.must_change_password = False
     # Завершить все остальные сессии пользователя.
     c.db.execute(delete(AuthSession).where(AuthSession.user_id == user.id, AuthSession.id != sess.id))
@@ -211,15 +249,18 @@ def change_password(body: PasswordIn, response: Response, c: Ctx = Depends(ctx),
 
 @router.get("/users", response_model=list[UserOut])
 def list_users(c: Ctx = Depends(admin_ctx)):
-    users = c.db.scalars(select(User).where(User.organization_id == c.org).order_by(User.created_at))
-    return [user_out(c.db, u) for u in users]
+    users = c.db.scalars(select(User).where(User.organization_id == c.org).order_by(User.created_at)).all()
+    now = datetime.now(timezone.utc)
+    counts = dict(c.db.execute(select(AuthSession.user_id, func.count()).where(
+        AuthSession.organization_id == c.org, AuthSession.expires_at > now).group_by(AuthSession.user_id)).all())
+    return [user_out(c.db, u, counts.get(u.id, 0)) for u in users]
 
 
 @router.post("/users", response_model=UserOut, status_code=201)
 def create_user(body: UserCreateIn, c: Ctx = Depends(admin_ctx)):
     if get_settings().local_mode:
         raise HTTPException(403, "Сотрудники появятся после подключения к серверу")
-    _check_password(body.temporary_password)
+    _check_password(body.temporary_password, _policy(c.db, c.org))
     email = body.email.lower()
     if c.db.scalar(select(User).where(func.lower(User.email) == email)):
         raise HTTPException(409, "Пользователь с таким email уже есть")
@@ -249,6 +290,21 @@ def update_user(user_id: str, body: UserPatchIn, c: Ctx = Depends(admin_ctx)):
     return user_out(c.db, u)
 
 
+@router.post("/users/{user_id}/sessions/end", response_model=UserOut)
+def end_user_sessions(user_id: str, c: Ctx = Depends(admin_ctx)):
+    """Завершить все сеансы сотрудника: потерянный ноутбук, увольнение, подозрение на чужой вход.
+    Свои сеансы администратор завершает через «Выйти на всех устройствах»."""
+    u = c.db.get(User, user_id)
+    if u is None or u.organization_id != c.org:
+        raise HTTPException(404, "Пользователь не найден")
+    if u.id == c.user.id:
+        raise HTTPException(400, "Свои сеансы завершите кнопкой «Выйти на всех устройствах»")
+    n = c.db.execute(delete(AuthSession).where(AuthSession.user_id == u.id)).rowcount
+    audit(c.db, c.org, c.user.id, "user.sessions_end", "user", u.id, sessions=n)
+    c.db.commit()
+    return user_out(c.db, u, 0)
+
+
 # ---------- Приглашения по ссылке ----------
 
 INVITE_DAYS = 7
@@ -275,6 +331,7 @@ class InviteInfo(BaseModel):
     role: str
     email: str
     expires_at: datetime
+    password_rules: str = ""
 
 
 class InviteAcceptIn(BaseModel):
@@ -341,7 +398,8 @@ def invite_info(token: str, db: Session = Depends(get_db)):
     _local_only()
     i = _active_invite(db, token)
     org = db.get(Organization, i.organization_id)
-    return InviteInfo(organization_name=org.name if org else "", role=i.role, email=i.email, expires_at=i.expires_at)
+    return InviteInfo(organization_name=org.name if org else "", role=i.role, email=i.email, expires_at=i.expires_at,
+                      password_rules=password_rules(org.security if org else None))
 
 
 @router.post("/auth/invite/{token}", response_model=UserOut, status_code=201)
@@ -351,7 +409,7 @@ def accept_invite(token: str, body: InviteAcceptIn, response: Response, db: Sess
     email = body.email.lower()
     if i.email and email != i.email:
         raise HTTPException(403, "Приглашение выписано на другой email")
-    _check_password(body.password)
+    _check_password(body.password, _policy(db, i.organization_id))
     if db.scalar(select(User).where(func.lower(User.email) == email)):
         raise HTTPException(409, "Пользователь с таким email уже есть: войдите под ним")
     user = User(organization_id=i.organization_id, email=email, name=body.name.strip(), role=i.role,

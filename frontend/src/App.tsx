@@ -1,69 +1,77 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, setUnauthorizedHandler } from './api'
 import { AuthScreen, ChangePassword, InviteScreen } from './components/Auth'
-import { Users } from './components/Users'
-import { AISettings, BudgetNotice } from './components/AISettings'
-import { SettingsPage } from './components/Settings'
+import { BudgetNotice } from './components/AISettings'
+import { SettingsPage, sectionsFor } from './components/Settings'
 import { Reports } from './components/Admin'
 import { RequirementsEditor } from './components/RequirementsEditor'
-import { CandidateList } from './components/CandidateList'
 import { Compare } from './components/Compare'
 import { CompareView } from './components/CompareView'
 import { ListFilters } from './components/ListFilters'
-import { Today } from './components/Today'
+import { TodayPage } from './components/Today'
+import { VacanciesPage } from './components/Vacancies'
+import { CandidatesPage } from './components/Candidates'
+import { CandidateTable } from './components/CandidateTable'
 import { Triage } from './components/Triage'
 import { DEFAULT_FILTERS, type Filters } from './listing'
 import { Report } from './components/Report'
 import { Wizard } from './components/Wizard'
 import { Rail } from './components/Rail'
+import { TopBar, type Crumb } from './components/TopBar'
 import { EvidencePane } from './components/EvidencePane'
-import { VacancyOverview, VacancyCards } from './components/VacancyOverview'
+import { VacancyOverview } from './components/VacancyOverview'
 import { Icon } from './components/Icon'
+import { Backdrop, PrefsProvider, usePrefs } from './components/Appearance'
+import { MenuButton, OverlayProvider, useConfirm, useToast } from './components/Overlay'
 import type { Candidate, CandidateDetail, Matrix, User, Vacancy, VacancySummary } from './types'
 
-import { MAX_COMPARE, useRoute, type Route } from './router'
+import { MAX_COMPARE, useRoute } from './router'
 import { OwnerContext } from './ui'
 
 export default function App() {
   const [user, setUser] = useState<User | null | undefined>(undefined)
   const [changing, setChanging] = useState(false)
+  // Почему пришлось войти снова (например, выход при бездействии): показываем на экране входа.
+  const [notice, setNotice] = useState('')
 
   useEffect(() => {
-    setUnauthorizedHandler(() => setUser(null))
+    setUnauthorizedHandler((message) => { setNotice(message); setUser(null) })
     api.me().then(setUser).catch(() => setUser(null))
   }, [])
 
   if (user === undefined) return <div className="empty">Загрузка…</div>
   const inviteToken = /^#\/invite\/([\w-]+)/.exec(location.hash)?.[1]
   if (user === null && inviteToken) return <InviteScreen token={inviteToken} onSignedIn={setUser} />
-  if (user === null) return <AuthScreen onSignedIn={setUser} />
+  if (user === null) return <AuthScreen notice={notice} onSignedIn={(u) => { setNotice(''); setUser(u) }} />
   if (user.must_change_password || changing) {
-    return <ChangePassword forced={user.must_change_password}
+    return <ChangePassword forced={user.must_change_password} expired={user.password_expired} rules={user.password_rules}
       onCancel={user.must_change_password ? undefined : () => setChanging(false)}
       onDone={async () => { setChanging(false); setUser(await api.me()) }} />
   }
-  return <Workspace user={user} onChangePassword={() => setChanging(true)}
-    onLogout={async () => { await api.logout().catch(() => {}); setUser(null) }} />
+  // Настройки внешнего вида хранятся на сервере у пользователя, поэтому подключаем их после входа.
+  return (
+    <PrefsProvider key={user.id}>
+      <OverlayProvider>
+        <Backdrop />
+        <Workspace user={user} onChangePassword={() => setChanging(true)}
+          onLogout={async () => { await api.logout().catch(() => {}); setUser(null) }} />
+      </OverlayProvider>
+    </PrefsProvider>
+  )
 }
-
-const EV_KEY = 'hra.evidenceOpen'
-const readFlag = (key: string, def: boolean) => {
-  try { const v = localStorage.getItem(key); return v === null ? def : v === '1' } catch { return def }
-}
-const saveFlag = (key: string, v: boolean) => { try { localStorage.setItem(key, v ? '1' : '0') } catch { /* нет хранилища */ } }
 
 function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout: () => void; onChangePassword: () => void }) {
   const [route, go] = useRoute()
-  // Последний маршрут рабочего места: к нему возвращаемся после «Пользователей» и «Отчётов».
-  const lastWork = useRef<Route>({ page: 'vacancies' })
-  const isWork = route.page === 'vacancies' || route.page === 'compare' || route.page === 'triage'
-  if (isWork) lastWork.current = route
-  const work = isWork ? route : lastWork.current
-  const vacancyId = 'vacancyId' in work ? work.vacancyId ?? null : null
-  const candId = work.page === 'vacancies' || work.page === 'triage' ? work.candidateId ?? null : null
-  const triaging = work.page === 'triage'
-  const comparing = work.page === 'compare'
-  const compareIds = work.page === 'compare' && work.ids ? work.ids : null
+  const { prefs, setUI } = usePrefs()
+  const ask = useConfirm()
+  const toast = useToast()
+  const admin = user.role === 'admin'
+
+  const vacancyId = 'vacancyId' in route ? route.vacancyId ?? null : null
+  const candId = route.page === 'vacancies' || route.page === 'triage' ? route.candidateId ?? null : null
+  const comparing = route.page === 'compare'
+  const compareIds = route.page === 'compare' && route.ids ? route.ids : null
+  const tab = route.page === 'vacancies' ? route.tab ?? 'candidates' : 'candidates'
 
   const [editOpen, setEditOpen] = useState(false)
   const [vacancies, setVacancies] = useState<VacancySummary[]>([])
@@ -72,13 +80,14 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
   const [detail, setDetail] = useState<CandidateDetail | null>(null)
   const [matrix, setMatrix] = useState<Matrix | null>(null)
   const [wizard, setWizard] = useState(false)
-  const [error, setError] = useState('')
   const [uploading, setUploading] = useState(false)
-  const [evOpen, setEvOpen] = useState(() => readFlag(EV_KEY, window.innerWidth >= 1280))
   const [activeReq, setActiveReq] = useState<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS)
   const [selected, setSelected] = useState<string[]>([])
+  const evOpen = prefs.ui.evidence_open
+  const fail = useCallback((e: unknown) => toast((e as Error).message || 'Не удалось выполнить действие', 'error'), [toast])
+
   const toggleSelect = (id: string) => setSelected((s) =>
     s.includes(id) ? s.filter((x) => x !== id) : s.length >= MAX_COMPARE ? s : [...s, id])
   const compareSelected = () => vacancyId && selected.length >= 2 && go({ page: 'compare', vacancyId, ids: selected })
@@ -89,13 +98,13 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
 
   const activate = (id: string | null) => {
     setActiveReq(id)
-    if (id && !evOpen) { setEvOpen(true); saveFlag(EV_KEY, true) }
+    if (id && !evOpen) setUI({ evidence_open: true })
   }
-  const toggleEv = () => setEvOpen((v) => { saveFlag(EV_KEY, !v); return !v })
+  const toggleEv = () => setUI({ evidence_open: !evOpen })
 
   const loadVacancies = useCallback(async () => {
-    try { setVacancies(await api.vacancies()) } catch (e) { setError((e as Error).message) }
-  }, [])
+    try { setVacancies(await api.vacancies()) } catch (e) { fail(e) }
+  }, [fail])
 
   const loadVacancy = useCallback(async (id: string) => {
     const [v, c] = await Promise.all([api.vacancy(id), api.candidates(id)])
@@ -109,24 +118,28 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
   useEffect(() => {
     setMatrix(null)
     if (!vacancyId) { setVacancy(null); setCandidates([]); return }
-    loadVacancy(vacancyId).catch((e) => setError(e.message))
-  }, [vacancyId, loadVacancy])
+    loadVacancy(vacancyId).catch(fail)
+  }, [vacancyId, loadVacancy, fail])
   useEffect(() => {
     setActiveReq(null)
     if (!candId) { setDetail(null); return }
-    loadDetail(candId).catch((e) => setError(e.message))
-  }, [candId, loadDetail])
+    loadDetail(candId).catch(fail)
+  }, [candId, loadDetail, fail])
+  // Матрица нужна сравнению и колонке «Покрытие» в таблице кандидатов.
+  const onTable = route.page === 'vacancies' && !!vacancyId && !candId && tab === 'candidates'
   useEffect(() => {
-    if (comparing && vacancyId) api.matrix(vacancyId).then(setMatrix).catch((e) => setError(e.message))
-  }, [comparing, vacancyId, candidates])
+    if ((comparing || onTable) && vacancyId) api.matrix(vacancyId).then(setMatrix).catch(fail)
+  }, [comparing, onTable, vacancyId, candidates, fail])
 
   // Пока идёт анализ, обновляем список раз в 2 секунды.
   const pending = candidates.some((c) => c.status === 'uploaded' || c.status === 'processing')
   useEffect(() => {
     if (!pending || !vacancyId) return
     const t = setInterval(async () => {
-      await loadVacancy(vacancyId)
-      if (candId) await loadDetail(candId)
+      try {
+        await loadVacancy(vacancyId)
+        if (candId) await loadDetail(candId)
+      } catch { /* следующая попытка через 2 секунды */ }
     }, 2000)
     return () => clearInterval(t)
   }, [pending, vacancyId, candId, loadVacancy, loadDetail])
@@ -142,9 +155,11 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
     setUploading(true)
     try {
       const r = await api.upload(vacancyId, Array.from(files))
-      if (r.errors.length) setError('Не загружены: ' + r.errors.map((e) => `${e.file_name} (${e.error})`).join('; '))
+      const ok = files.length - r.errors.length
+      if (r.errors.length) toast('Не загружены: ' + r.errors.map((e) => `${e.file_name} (${e.error})`).join('; '), 'error')
+      if (ok > 0) toast(`Загружено резюме: ${ok}. Анализ начался.`)
       await loadVacancy(vacancyId)
-    } catch (e) { setError((e as Error).message) } finally { setUploading(false) }
+    } catch (e) { fail(e) } finally { setUploading(false) }
   }
   const pickFiles = () => fileInput.current?.click()
 
@@ -152,129 +167,188 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
   const openCandidate = (id: string) => vacancyId && go({ page: 'vacancies', vacancyId, candidateId: id })
   const reanalyzeStale = async () => {
     if (!vacancyId) return
-    try { await api.reanalyzeVacancy(vacancyId); await refresh() } catch (e) { setError((e as Error).message) }
+    try { await api.reanalyzeVacancy(vacancyId); await refresh(); toast('Пересчёт запущен') } catch (e) { fail(e) }
   }
-  const duplicate = async () => {
-    if (!vacancyId) return
-    try { const v = await api.duplicateVacancy(vacancyId); await loadVacancies(); openVacancy(v.id); setEditOpen(true) } catch (e) { setError((e as Error).message) }
-  }
-  const removeVacancy = async () => {
-    if (!vacancyId || !vacancy) return
-    if (!confirm(`Удалить вакансию «${vacancy.title}» вместе со всеми резюме и отчётами? Отменить нельзя.`)) return
+  const duplicate = async (id: string) => {
     try {
-      await api.deleteVacancy(vacancyId)
-      go({ page: 'vacancies' }, true)
-      await loadVacancies()
-    } catch (e) { setError((e as Error).message) }
+      const v = await api.duplicateVacancy(id)
+      await loadVacancies(); openVacancy(v.id); setEditOpen(true)
+      toast('Копия вакансии создана, проверьте требования')
+    } catch (e) { fail(e) }
   }
-  const closeModal = () => go(lastWork.current)
+  const removeVacancy = async (id: string, title: string) => {
+    const yes = await ask({
+      title: `Удалить вакансию «${title}»?`,
+      text: 'Вместе с ней удалятся все загруженные резюме и отчёты. Отменить это нельзя.',
+      ok: 'Удалить вакансию', danger: true,
+    })
+    if (!yes) return
+    try {
+      await api.deleteVacancy(id)
+      if (vacancyId === id) go({ page: 'vacancies' }, true)
+      await loadVacancies()
+      toast('Вакансия удалена')
+    } catch (e) { fail(e) }
+  }
+
+  // ---------- Хлебные крошки ----------
+  const vacCrumbs: Crumb[] = [{ label: 'Вакансии', to: { page: 'vacancies' } }]
+  if (vacancyId) vacCrumbs.push({ label: vacancy?.title ?? '…', to: { page: 'vacancies', vacancyId } })
+  const crumbs: Crumb[] = (() => {
+    switch (route.page) {
+      case 'today': return [{ label: 'Сегодня' }]
+      case 'candidates': return [{ label: 'Кандидаты' }]
+      case 'reports': return [{ label: 'Отчёты' }]
+      case 'settings': {
+        const all = sectionsFor(user)
+        const s = all.find((x) => x.id === route.section) ?? all[0]
+        return [{ label: 'Настройки', to: { page: 'settings' } }, { label: s.label }]
+      }
+      case 'triage': return [...vacCrumbs, { label: 'Разбор по одному' }]
+      case 'compare': return [...vacCrumbs, { label: compareIds ? 'Сравнение' : 'Матрица' }]
+      case 'vacancies':
+        if (!vacancyId) return [{ label: 'Вакансии' }]
+        if (candId) return [...vacCrumbs, { label: detail?.display_name || detail?.file_name || '…' }]
+        return [vacCrumbs[0], { label: vacancy?.title ?? '…' }]
+    }
+  })()
 
   const showEvidence = !!detail && evOpen && !comparing
+  const totalCandidates = vacancies.reduce((n, v) => n + v.candidates_total, 0)
+  const stale = candidates.filter((c) => c.stale).length
 
-  return (
-    <OwnerContext.Provider value={user.role === 'admin'}>
-    <div className="shell">
-      <Rail user={user} route={route} vacancyId={vacancyId} go={go}
-        onNewVacancy={() => setWizard(true)} onChangePassword={onChangePassword} onLogout={onLogout} />
+  const vacancyPage = vacancy && vacancy.id === vacancyId && (
+    <div className="page">
+      <div className="page-title">
+        <div>
+          <h1>{vacancy.title}</h1>
+          <div className="sub">{candidates.length} резюме · создана {new Date(vacancy.created_at).toLocaleDateString('ru-RU')}
+            {pending && ' · идёт анализ'}</div>
+        </div>
+        <div className="page-actions">
+          <button className="btn" onClick={() => go({ page: 'triage', vacancyId: vacancy.id })}><Icon name="check" />Разбор по одному</button>
+          <button className="btn" onClick={() => go({ page: 'compare', vacancyId: vacancy.id })}>Матрица</button>
+          <a className="btn" href={api.matrixXlsxUrl(vacancy.id)}><Icon name="download" />Excel</a>
+          <button className="btn primary" disabled={uploading} onClick={pickFiles}>{uploading ? 'Загружаем…' : 'Загрузить резюме'}</button>
+          <MenuButton label="Действия с вакансией" listClassName="right">
+            {(close) => <>
+              <button className="menu-item" role="menuitem" onClick={() => { close(); setEditOpen(true) }}><Icon name="edit" />Изменить требования</button>
+              <button className="menu-item" role="menuitem" onClick={() => { close(); duplicate(vacancy.id) }}><Icon name="copy" />Создать копию</button>
+              {stale > 0 && <button className="menu-item" role="menuitem" onClick={() => { close(); reanalyzeStale() }}><Icon name="refresh" />Пересчитать устаревшие ({stale})</button>}
+              {admin && <><div className="menu-sep" role="separator" />
+                <button className="menu-item danger" role="menuitem" onClick={() => { close(); removeVacancy(vacancy.id, vacancy.title) }}><Icon name="trash" />Удалить вакансию…</button></>}
+            </>}
+          </MenuButton>
+        </div>
+      </div>
+      <div className="tabs" role="tablist" aria-label="Разделы вакансии">
+        <button role="tab" aria-selected={tab === 'candidates'} className={tab === 'candidates' ? 'tab on' : 'tab'}
+          onClick={() => go({ page: 'vacancies', vacancyId: vacancy.id })}>Кандидаты<span className="cnt">{candidates.length}</span></button>
+        <button role="tab" aria-selected={tab === 'overview'} className={tab === 'overview' ? 'tab on' : 'tab'}
+          onClick={() => go({ page: 'vacancies', vacancyId: vacancy.id, tab: 'overview' })}>Обзор и требования<span className="cnt">{vacancy.requirements.length}</span></button>
+      </div>
+      {tab === 'candidates' ? <>
+        {stale > 0 && <div className="stale-box" style={{ borderRadius: 'var(--r-sm)' }}>
+          <Icon name="alert" />У {stale} кандидатов анализ сделан по старым требованиям.
+          <button className="btn-link" onClick={reanalyzeStale}>Пересчитать</button>
+        </div>}
+        <CandidateTable candidates={candidates} requirements={vacancy.requirements} matrix={matrix}
+          filters={filters} onFilters={setFilters} selected={selected} onSelected={setSelected}
+          onOpen={openCandidate} onCompare={(ids) => go({ page: 'compare', vacancyId: vacancy.id, ids })}
+          onChanged={refresh} onUpload={pickFiles} />
+      </> : (
+        <VacancyOverview vacancy={vacancy} candidates={candidates} uploading={uploading}
+          onUpload={pickFiles} onEdit={() => setEditOpen(true)} onReanalyze={reanalyzeStale} onOpenCandidate={openCandidate} />
+      )}
+    </div>
+  )
 
-      <aside className="listpane" aria-label={vacancy ? 'Кандидаты' : 'Вакансии'}>
-        {vacancyId && vacancy ? <>
-          <div className="pane-head">
-            <button className="back" onClick={() => go({ page: 'vacancies' })}>← Все вакансии</button>
-            <button className="btn-link" style={{ padding: 0 }} onClick={() => openVacancy(vacancy.id)}><h2>{vacancy.title}</h2></button>
-            <span className="muted small">{candidates.length} кандидатов</span>
-            <button className="btn wide" disabled={uploading} onClick={pickFiles}>{uploading ? 'Загружаем…' : 'Загрузить резюме'}</button>
-          </div>
-          <ListFilters value={filters} onChange={setFilters} compact />
-          <div className="scroll">
-            <CandidateList candidates={candidates} filters={filters} current={candId}
-              selected={selected} onToggle={toggleSelect} onOpen={openCandidate} />
-          </div>
-          {selected.length > 0 && <div className="pick-bar">
-            <span className="small">Отмечено: {selected.length} из {MAX_COMPARE}</span>
-            <div className="row" style={{ flexWrap: 'nowrap' }}>
-              <button className="btn-link small" onClick={() => setSelected([])}>Сбросить</button>
-              <button className="btn primary" disabled={selected.length < 2} onClick={compareSelected}
-                title={selected.length < 2 ? 'Отметьте ещё хотя бы одного кандидата' : undefined}>Сравнить</button>
-            </div>
-          </div>}
-        </> : <>
-          <div className="pane-head">
-            <h2>Вакансии</h2>
-            <button className="btn primary wide" onClick={() => setWizard(true)}>Новая вакансия</button>
-          </div>
-          <div className="scroll">
-            {vacancies.length === 0 && <p className="muted pad-s">Пока нет вакансий. Создайте первую.</p>}
-            <ul className="list">
-              {vacancies.map((v) => (
-                <li key={v.id}>
-                  <button className="item" onClick={() => openVacancy(v.id)}>
-                    <span className="b">{v.title}</span>
-                    <span className="muted small">{v.candidates_total} резюме · {v.candidates_good} рекомендовано</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </>}
-        <input ref={fileInput} type="file" multiple accept=".pdf,.docx,.doc,.rtf,.odt,.txt,.zip" hidden onChange={(e) => { upload(e.target.files); e.target.value = '' }} />
-      </aside>
+  const loading = <div className="empty">Загрузка…</div>
 
-      <main className="main">
-        {error && <div className="banner" role="alert">{error}<button className="btn-link" onClick={() => setError('')}>Скрыть</button></div>}
-        <div className="main-body">
-          {triaging && vacancyId ? (
-            vacancy && vacancy.id === vacancyId
-              ? <Triage key={vacancyId} vacancy={vacancy} candidates={candidates} filters={filters} detail={detail} candId={candId}
-                  go={go} onChanged={refresh} toggleEv={toggleEv} active={activeReq} onActivate={activate} />
-              : <div className="empty">Загрузка…</div>
-          ) : comparing && vacancyId && compareIds ? (
-            vacancy ? <CompareView ids={compareIds} requirements={vacancy.requirements} vacancyTitle={vacancy.title}
-              xlsxUrl={api.matrixXlsxUrl(vacancyId, compareIds)} onOpen={openCandidate}
-              onRemove={(id) => { const rest = compareIds.filter((x) => x !== id); setSelected(rest); go({ page: 'compare', vacancyId, ids: rest.length >= 2 ? rest : undefined }) }}
-              onBack={() => go({ page: 'compare', vacancyId })} /> : <div className="empty">Загрузка…</div>
-          ) : comparing && vacancyId ? <>
-            <div className="row between" style={{ marginBottom: 16 }}>
-              <h1 style={{ fontSize: 22 }}>Матрица{vacancy ? `: ${vacancy.title}` : ''}</h1>
-              <div className="row no-print">
+  const body = (() => {
+    switch (route.page) {
+      case 'today':
+        return <TodayPage user={user} vacancies={vacancies} go={go} onNew={() => setWizard(true)} />
+      case 'candidates':
+        return <CandidatesPage vacancies={vacancies} go={go} />
+      case 'reports':
+        return <Reports me={user} vacancies={vacancies} onOpenData={() => go({ page: 'settings', section: 'data' })} />
+      case 'settings':
+        return <SettingsPage user={user} section={route.section} go={go} onChangePassword={onChangePassword} onSignedOut={onLogout} />
+      case 'triage':
+        return vacancy && vacancy.id === vacancyId
+          ? <Triage key={vacancyId} vacancy={vacancy} candidates={candidates} filters={filters} detail={detail} candId={candId}
+              go={go} onChanged={refresh} toggleEv={toggleEv} active={activeReq} onActivate={activate} />
+          : loading
+      case 'compare':
+        if (!vacancy || !vacancyId) return loading
+        if (compareIds) {
+          return <CompareView ids={compareIds} requirements={vacancy.requirements} vacancyTitle={vacancy.title}
+            xlsxUrl={api.matrixXlsxUrl(vacancyId, compareIds)} onOpen={openCandidate}
+            onRemove={(id) => { const rest = compareIds.filter((x) => x !== id); setSelected(rest); go({ page: 'compare', vacancyId, ids: rest.length >= 2 ? rest : undefined }) }}
+            onBack={() => go({ page: 'compare', vacancyId })} />
+        }
+        return (
+          <div className="page">
+            <div className="page-title">
+              <div><h1>Матрица требований</h1><div className="sub">{vacancy.title} · отметьте от 2 до {MAX_COMPARE} кандидатов, чтобы сравнить их рядом</div></div>
+              <div className="page-actions no-print">
                 <button className="btn primary" disabled={selected.length < 2} onClick={compareSelected}>
                   Сравнить отмеченных{selected.length ? ` · ${selected.length}` : ''}</button>
                 <button className="btn" onClick={() => window.print()}>Печать или PDF</button>
-                <a className="btn" href={api.matrixXlsxUrl(vacancyId)}>Скачать XLSX</a>
+                <a className="btn" href={api.matrixXlsxUrl(vacancyId)}><Icon name="download" />Excel</a>
               </div>
             </div>
+            <div className="toolbar no-print"><ListFilters value={filters} onChange={setFilters} compact /></div>
             <Compare matrix={matrix} filters={filters} selected={selected} onToggle={toggleSelect} onOpen={openCandidate} />
-          </> : detail && vacancy ? <>
+          </div>
+        )
+      case 'vacancies':
+        if (!vacancyId) {
+          return <VacanciesPage vacancies={vacancies} admin={admin} go={go} onNew={() => setWizard(true)}
+            onDuplicate={duplicate} onDelete={(v) => removeVacancy(v.id, v.title)} />
+        }
+        if (candId) {
+          return detail && vacancy && detail.id === candId ? <>
             {!evOpen && <div className="row no-print" style={{ justifyContent: 'flex-end', marginBottom: 8 }}>
-              <button className="btn-link small" onClick={toggleEv}><span className="row"><Icon name="panel" />Показать резюме</span></button>
+              <button className="btn ghost sm" onClick={toggleEv}><Icon name="panel" />Показать резюме</button>
             </div>}
             <Report key={detail.id} cand={detail} requirements={vacancy.requirements} onChanged={refresh}
               active={activeReq} onActivate={activate}
-              onDeleted={async () => { if (vacancyId) { go({ page: 'vacancies', vacancyId }, true); await loadVacancy(vacancyId) } }}
-              onClose={() => vacancyId && go({ page: 'vacancies', vacancyId })} />
-          </> : vacancy ? (
-            <VacancyOverview vacancy={vacancy} candidates={candidates} uploading={uploading}
-              onUpload={pickFiles} onEdit={() => setEditOpen(true)} onDuplicate={duplicate} onDelete={user.role === 'admin' ? removeVacancy : undefined}
-              onReanalyze={reanalyzeStale} onCompare={() => go({ page: 'compare', vacancyId: vacancy.id })}
-              onTriage={() => go({ page: 'triage', vacancyId: vacancy.id })} onOpenCandidate={openCandidate} />
-          ) : vacancyId ? <div className="empty">Загрузка…</div>
-            : <div className="stack" style={{ gap: 28 }}>
-                <BudgetNotice admin={user.role === 'admin'} onOpen={() => go({ page: 'ai' })} />
-                {vacancies.length > 0 && <Today onOpen={openVacancy} onTriage={(id) => go({ page: 'triage', vacancyId: id })} />}
-                <VacancyCards vacancies={vacancies} onOpen={openVacancy} onNew={() => setWizard(true)} />
-              </div>}
+              onDeleted={async () => { go({ page: 'vacancies', vacancyId }, true); await loadVacancy(vacancyId) }}
+              onClose={() => go({ page: 'vacancies', vacancyId })} />
+          </> : loading
+        }
+        return vacancyPage || loading
+    }
+  })()
+
+  return (
+    <OwnerContext.Provider value={admin}>
+    <div className={prefs.ui.rail_collapsed ? 'shell rail-collapsed' : 'shell'}>
+      <Rail user={user} route={route} vacancyId={vacancyId} go={go}
+        counts={{ vacancies: vacancies.length, candidates: totalCandidates }}
+        collapsed={prefs.ui.rail_collapsed} onToggle={() => setUI({ rail_collapsed: !prefs.ui.rail_collapsed })} />
+      <div className="frame">
+        <TopBar user={user} crumbs={crumbs} vacancies={vacancies} go={go}
+          onNewVacancy={() => setWizard(true)} onChangePassword={onChangePassword} onLogout={onLogout} />
+        <div className="frame-body">
+          <main className="main" id="main">
+            <div className="main-body">
+              {(route.page === 'vacancies' || route.page === 'compare' || route.page === 'triage') && vacancyId &&
+                <BudgetNotice admin={admin} onOpen={() => go({ page: 'settings', section: 'ai' })} />}
+              {body}
+            </div>
+          </main>
+          {showEvidence && detail && vacancy && <EvidencePane cand={detail} order={vacancy.requirements.map((r) => r.id)}
+            active={activeReq} onActivate={setActiveReq} onClose={toggleEv} />}
         </div>
-      </main>
+      </div>
+      <input ref={fileInput} type="file" multiple accept=".pdf,.docx,.doc,.rtf,.odt,.txt,.zip" hidden
+        onChange={(e) => { upload(e.target.files); e.target.value = '' }} />
 
-      {showEvidence && detail && vacancy && <EvidencePane cand={detail} order={vacancy.requirements.map((r) => r.id)}
-        active={activeReq} onActivate={setActiveReq} onClose={toggleEv} />}
-
-      {route.page === 'users' && user.role === 'admin' && <Users me={user} onClose={closeModal} />}
-      {route.page === 'reports' && <Reports me={user} vacancies={vacancies} onClose={closeModal} />}
-      {route.page === 'ai' && user.role === 'admin' && <AISettings onClose={closeModal} />}
-      {route.page === 'settings' && <SettingsPage user={user} go={go} onChangePassword={onChangePassword} onClose={closeModal} />}
-      {editOpen && vacancy && <RequirementsEditor vacancy={vacancy} onClose={() => setEditOpen(false)}
-        onSaved={async () => { setEditOpen(false); await refresh(); await loadVacancies() }} />}
+      {editOpen && vacancy && vacancy.id === vacancyId && <RequirementsEditor vacancy={vacancy} onClose={() => setEditOpen(false)}
+        onSaved={async () => { setEditOpen(false); await refresh(); await loadVacancies(); toast('Требования сохранены') }} />}
       {wizard && <Wizard onCancel={() => setWizard(false)} onDone={async (id) => {
         setWizard(false); await loadVacancies(); openVacancy(id)
       }} />}

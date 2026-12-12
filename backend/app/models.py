@@ -21,6 +21,8 @@ class Organization(Base):
     name: Mapped[str] = mapped_column(String(255))
     # Срок хранения резюме в днях (152-ФЗ: не дольше, чем нужно для цели обработки). 0 — не удалять.
     retention_days: Mapped[int] = mapped_column(Integer, default=180, server_default="180")
+    # Политика безопасности: простой выход, требования к паролю, срок действия пароля (security.SECURITY_DEFAULTS).
+    security: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -122,6 +124,11 @@ class User(Base):
     role: Mapped[str] = mapped_column(String(16), default="recruiter")  # admin | recruiter
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     must_change_password: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Личные настройки интерфейса (внешний вид, свёрнутое меню): хранятся на сервере, а не в браузере,
+    # потому что у настольной программы адрес движка меняется при каждом запуске.
+    prefs: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # Когда пароль меняли в последний раз (для срока действия пароля). У старых записей пусто: берётся created_at.
+    password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=_now)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -150,6 +157,8 @@ class AuthSession(Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Последнее действие человека (не фоновое обновление экрана): для выхода при бездействии.
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     user: Mapped[User] = relationship()
 
@@ -190,6 +199,12 @@ class AIProvider(Base):
     organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
     name: Mapped[str] = mapped_column(String(64))
     base_url: Mapped[str] = mapped_column(String(512))
+    # Как подключаться: openai_compatible — ключ в заголовке Bearer; gigachat — временный токен по ключу авторизации.
+    kind: Mapped[str] = mapped_column(String(32), default="openai_compatible", server_default="openai_compatible")
+    # Шаблон из каталога, по которому учётная запись создана (gigachat, yandex, cloudru, …): для подсказок в интерфейсе.
+    template: Mapped[str] = mapped_column(String(32), default="", server_default="")
+    # Параметры подключения без секретов: scope GigaChat, каталог Yandex.
+    options: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     api_key_enc: Mapped[str] = mapped_column(Text, default="")
     # Последние 4 символа ключа: чтобы администратор узнал ключ, не видя его целиком.
     key_hint: Mapped[str] = mapped_column(String(8), default="")

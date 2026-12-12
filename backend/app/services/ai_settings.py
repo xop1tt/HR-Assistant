@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from .. import keystore
 from ..ai.base import LLMResponse, ProviderError
+from ..ai.gigachat import GigaChatProvider
 from ..ai.openai_compat import OpenAICompatibleProvider
 from ..ai.router import ROLES, AIRouter
 from ..config import get_settings
@@ -73,8 +74,18 @@ def _provider(p: AIProvider, model: str) -> OpenAICompatibleProvider:
         key = keystore.decrypt(p.api_key_enc) if p.api_key_enc else None
     except keystore.SecretError as exc:
         raise ProviderError(f"{p.name}: {exc}", kind="key") from exc
+    opts = p.options or {}
+    if (p.kind or "openai_compatible") == "gigachat":
+        return GigaChatProvider(name=p.name, base_url=p.base_url, model=model, auth_key=key,
+                                scope=opts.get("scope") or "GIGACHAT_API_PERS", json_mode=bool(p.json_mode),
+                                max_concurrency=p.max_concurrency or 4)
+    headers = {}
+    if opts.get("folder_id"):
+        # Yandex AI Studio: каталог, в котором тарифицируются запросы.
+        headers["OpenAI-Project"] = opts["folder_id"]
     return OpenAICompatibleProvider(name=p.name, base_url=p.base_url, model=model, api_key=key,
-                                    json_mode=bool(p.json_mode), max_concurrency=p.max_concurrency or 4)
+                                    json_mode=bool(p.json_mode), max_concurrency=p.max_concurrency or 4,
+                                    extra_headers=headers or None)
 
 
 # Пользователю показываем только готовые формулировки: текст исключения может содержать лишнее.
@@ -99,7 +110,7 @@ def provider_error_text(exc: ProviderError) -> str:
 
 POLICIES = ("ru_only", "any")
 REGIONS = ("ru", "foreign")
-RU_HOST_MARKS = ("yandex", "cloud.ru", "sber", "gigachat", "selectel", "mts", "vk.com", "vkcloud", ".ru")
+RU_HOST_MARKS = ("yandex", "cloud.ru", "sber", "gigachat", "giga.chat", "selectel", "mts", "vk.com", "vkcloud", ".ru")
 
 
 def guess_region(base_url: str) -> str:

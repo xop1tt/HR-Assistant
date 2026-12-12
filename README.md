@@ -75,7 +75,8 @@ npm run dev                          # http://localhost:5173, /api прокси�
 API, воркер и фронтенд на http://localhost:5173. Пароли и ключи в `docker-compose.yml` тестовые.
 Для запуска бэкенда без Docker можно взять настройки из `backend/.env.example`.
 
-Развёртывание на сервере: [docs/DEPLOY.md](docs/DEPLOY.md).
+Развёртывание на сервере, в том числе на корпоративном в закрытом контуре: [docs/DEPLOY.md](docs/DEPLOY.md).
+Защита данных и карта мер по 152-ФЗ для юриста: [docs/SECURITY_152FZ.md](docs/SECURITY_152FZ.md).
 
 По умолчанию данные лежат в SQLite (`backend/data/`), задачи выполняются прямо в API,
 анализ делает мок-модель (сопоставление по ключевым словам), ключи не нужны.
@@ -148,6 +149,8 @@ HRA_DB_APP_ROLE=hra_app pytest
 | `HRA_AI_CONFIG_PATH` | нет (мок) | конфиг провайдеров ИИ сервера (для организаций без своих настроек) |
 | `HRA_SECRET_KEY` | нет | шифрует ключи API из «Настроек ИИ»; без него свои ключи не сохраняются |
 | `HRA_AI_ALLOW_PRIVATE_HOSTS` | `false` | разрешить провайдеров ИИ по http и во внутренней сети (свой vLLM) |
+| `HRA_AI_CA_BUNDLE` | — | файл PEM с корневыми сертификатами для запросов к провайдерам ИИ (например, НУЦ Минцифры для GigaChat) |
+| `HTTPS_PROXY`, `NO_PROXY` | пусто | прокси компании для выхода к облачным провайдерам ИИ из закрытого контура; внутренние адреса — в `NO_PROXY` |
 | `HRA_METRICS_TOKEN` | пусто (выключено) | токен для `/api/metrics` в формате Prometheus, см. [docs/QUALITY.md](docs/QUALITY.md) |
 | `HRA_MAX_UPLOAD_MB` | 10 | лимит размера файла |
 | `HRA_NER_ENABLED` | `true` | искать имена моделью Natasha, если она установлена |

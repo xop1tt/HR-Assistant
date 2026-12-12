@@ -4,6 +4,7 @@ import type { Analytics, AuditEvent, Decision, Recommendation, User } from '../t
 import { plural } from '../ui'
 import { rub } from './AISettings'
 import { REJECT_REASONS } from './RejectDialog'
+import { Icon } from './Icon'
 
 const REASON_LABEL: Record<string, string> = Object.fromEntries(REJECT_REASONS.map((r) => [r.id, r.label.toLowerCase()]))
 
@@ -15,7 +16,12 @@ const ACTIONS: Record<string, string> = {
   'candidate.download': 'Скачан файл резюме', 'candidate.decision': 'Решение по кандидату', 'candidate.consent': 'Согласие кандидата',
   'candidate.export': 'Выгрузка данных кандидата', 'candidate.delete': 'Удалён кандидат', 'candidate.reanalyze': 'Повторный анализ',
   'ai.settings': 'Изменены настройки ИИ', 'ai.provider_add': 'Добавлен провайдер ИИ', 'ai.provider_update': 'Изменён провайдер ИИ',
-  'ai.provider_delete': 'Удалён провайдер ИИ',
+  'ai.provider_delete': 'Удалён провайдер ИИ', 'candidate.second_opinion': 'Второе мнение ИИ', 'vacancy.summary': 'Сводка ИИ по вакансии',
+  'user.invite': 'Создано приглашение', 'user.invite_accept': 'Принято приглашение', 'user.invite_revoke': 'Отозвано приглашение',
+  'org.import': 'Импорт данных', 'org.transfer': 'Перенос данных на сервер', 'user.background': 'Изменён фон интерфейса',
+  'candidate.view': 'Просмотр карточки кандидата', 'auth.logout_all': 'Выход на всех устройствах',
+  'auth.password_expired': 'Истёк срок пароля', 'user.sessions_end': 'Завершены сеансы пользователя',
+  'organization.security': 'Изменена политика безопасности', 'audit.export': 'Выгрузка журнала',
 }
 
 const PERIODS = [{ d: 7, l: '7 дней' }, { d: 30, l: '30 дней' }, { d: 90, l: '90 дней' }, { d: 365, l: 'Год' }, { d: 0, l: 'Всё время' }]
@@ -29,24 +35,16 @@ const pct = (x: number | null) => (x === null ? '—' : `${Math.round(x * 100)}%
 const hours = (h: number | null) => h === null ? '—' : h < 48 ? `${h.toLocaleString('ru-RU')} ч` : `${Math.round(h / 24)} дн.`
 const monthLabel = (m: string) => new Date(m + '-01').toLocaleString('ru-RU', { month: 'short' }).replace('.', '')
 
-export function Reports({ me, vacancies, onClose }: { me: User; vacancies: { id: string; title: string }[]; onClose: () => void }) {
+// Раздел «Отчёты»: аналитика найма. Журнал действий и срок хранения — в «Настройки → Журнал и хранение».
+export function Reports({ me, vacancies, onOpenData }: { me: User; vacancies: { id: string; title: string }[]; onOpenData: () => void }) {
   const admin = me.role === 'admin'
-  const [tab, setTab] = useState<'analytics' | 'org'>('analytics')
   return (
-    <div className="wizard" role="dialog" aria-modal="true" aria-labelledby="rep-title">
-      <div className="wizard-card wide">
-        <header className="wizard-head">
-          <h1 id="rep-title">Отчёты</h1>
-          <button className="btn-link" onClick={onClose}>Закрыть</button>
-        </header>
-        {admin && <div className="tabs" role="tablist" style={{ padding: '0 24px' }}>
-          <button role="tab" aria-selected={tab === 'analytics'} className={tab === 'analytics' ? 'tab on' : 'tab'} onClick={() => setTab('analytics')}>Аналитика</button>
-          <button role="tab" aria-selected={tab === 'org'} className={tab === 'org' ? 'tab on' : 'tab'} onClick={() => setTab('org')}>Хранение и журнал</button>
-        </div>}
-        <div className="wizard-body stack">
-          {tab === 'analytics' ? <AnalyticsView admin={admin} vacancies={vacancies} /> : <OrgView />}
-        </div>
+    <div className="page">
+      <div className="page-title">
+        <div><h1>Отчёты</h1><div className="sub">Воронка решений, скорость, согласие с ИИ и расходы</div></div>
+        {admin && <div className="page-actions"><button className="btn" onClick={onOpenData}><Icon name="shield" />Журнал и хранение резюме</button></div>}
       </div>
+      <div className="panel-card body stack" style={{ padding: '18px 20px' }}><AnalyticsView admin={admin} vacancies={vacancies} /></div>
     </div>
   )
 }
@@ -195,12 +193,15 @@ function MonthChart({ rows }: { rows: { month: string; cost: number }[] }) {
   )
 }
 
-function OrgView() {
+export function OrgView() {
   const [retention, setRetention] = useState<number | ''>('')
   const [due, setDue] = useState<number | null>(null)
   const [saved, setSaved] = useState(false)
   const [audit, setAudit] = useState<AuditEvent[]>([])
   const [error, setError] = useState('')
+  const [from, setFrom] = useState(() => new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10))
+  const [to, setTo] = useState(() => new Date().toISOString().slice(0, 10))
+  const badRange = !!from && !!to && from > to
   const load = () => {
     const fail = (e: Error) => setError(e.message)
     api.organization().then((o) => setRetention(o.retention_days)).catch(fail)
@@ -231,6 +232,14 @@ function OrgView() {
 
     <section className="stack-s">
       <h2>Журнал действий</h2>
+      <p className="muted small" style={{ margin: 0 }}>Входы, изменения настроек, просмотры и выгрузки данных кандидатов. Последние 200 записей; полный журнал за период — в CSV для Excel.</p>
+      <div className="row">
+        <label className="row small" style={{ gap: 6 }}>с<input type="date" aria-label="Начало периода" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label className="row small" style={{ gap: 6 }}>по<input type="date" aria-label="Конец периода" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></label>
+        {badRange
+          ? <span className="small tag-bad-fg">Начало позже конца</span>
+          : <a className="btn" href={api.auditExportUrl(from, to)} download onClick={() => setTimeout(load, 1500)}><Icon name="download" />Скачать CSV</a>}
+      </div>
       <div className="audit">
         <table className="users">
           <thead><tr><th>Когда</th><th>Кто</th><th>Действие</th></tr></thead>

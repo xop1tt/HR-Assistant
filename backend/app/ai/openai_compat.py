@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 
 import httpx
 
+from ..config import get_settings
 from .base import LLMRequest, LLMResponse, ProviderError
 
 # Yandex AI Studio по умолчанию логирует запросы и может использовать их для улучшения сервиса;
@@ -26,6 +27,13 @@ def _slot(base_url: str, limit: int) -> threading.BoundedSemaphore:
         if key not in _slots:
             _slots[key] = threading.BoundedSemaphore(key[1])
         return _slots[key]
+
+
+def tls_options() -> dict:
+    """Свои корневые сертификаты для запросов к ИИ (HRA_AI_CA_BUNDLE), если заданы.
+    Пустой словарь, а не verify=True: так вызовы httpx остаются такими же, как без настройки."""
+    bundle = get_settings().ai_ca_bundle
+    return {"verify": str(bundle)} if bundle else {}
 
 
 def is_yandex(base_url: str) -> bool:
@@ -59,15 +67,43 @@ class OpenAICompatibleProvider:
     def ping(self, timeout: float = 10.0) -> None:
         """Лёгкая проверка доступности без расхода токенов: список моделей (GET /models)."""
         try:
-            resp = httpx.get(f"{self.base_url}/models", headers=self._headers(), timeout=timeout)
+            resp = httpx.get(f"{self.base_url}/models", headers=self._headers(), timeout=timeout, **tls_options())
         except httpx.HTTPError as exc:
             raise ProviderError(f"{self.name}: {exc.__class__.__name__}", kind="timeout"
                                 if isinstance(exc, httpx.TimeoutException) else "network") from exc
         if resp.status_code in (401, 403):
+            self._on_http_error(resp.status_code)
             raise ProviderError(f"{self.name}: HTTP {resp.status_code}", kind="auth")
         if resp.status_code >= 500 or resp.status_code == 429:
             raise ProviderError(f"{self.name}: HTTP {resp.status_code}", kind=_kind(resp.status_code))
         # 404 и прочее: у части совместимых API нет /models, но сервер отвечает — считаем доступным.
+
+    def list_models(self, timeout: float = 15.0) -> list[str]:
+        """Названия моделей из GET /models (формат OpenAI: {"data": [{"id": ...}]}).
+        Пустой список — провайдер список не отдаёт, модель вводят вручную."""
+        try:
+            resp = httpx.get(f"{self.base_url}/models", headers=self._headers(), timeout=timeout, **tls_options())
+        except httpx.HTTPError as exc:
+            raise ProviderError(f"{self.name}: {exc.__class__.__name__}", kind="timeout"
+                                if isinstance(exc, httpx.TimeoutException) else "network") from exc
+        if resp.status_code == 404:
+            return []
+        if resp.status_code >= 400:
+            self._on_http_error(resp.status_code)
+            raise ProviderError(f"{self.name}: HTTP {resp.status_code}", kind=_kind(resp.status_code))
+        try:
+            items = resp.json().get("data") or []
+        except (ValueError, AttributeError):
+            return []
+        names = []
+        for it in items[:500]:
+            mid = it.get("id") if isinstance(it, dict) else None
+            if isinstance(mid, str) and 0 < len(mid) <= 128:
+                names.append(mid)
+        return sorted(set(names))
+
+    def _on_http_error(self, code: int) -> None:
+        """Хук для адаптеров с временным токеном: сбросить токен после 401."""
 
     def complete_json(self, request: LLMRequest) -> LLMResponse:
         headers = self._headers()
@@ -84,7 +120,8 @@ class OpenAICompatibleProvider:
             body["response_format"] = {"type": "json_object"}
         try:
             with _slot(self.base_url, self.max_concurrency):
-                resp = httpx.post(f"{self.base_url}/chat/completions", json=body, headers=headers, timeout=self.timeout)
+                resp = httpx.post(f"{self.base_url}/chat/completions", json=body, headers=headers, timeout=self.timeout,
+                                  **tls_options())
             resp.raise_for_status()
             data = resp.json()
             content = data["choices"][0]["message"]["content"]
@@ -93,6 +130,7 @@ class OpenAICompatibleProvider:
         except httpx.HTTPStatusError as exc:
             # Тело ответа не пересказываем: в нём может быть что угодно с чужого адреса.
             code = exc.response.status_code
+            self._on_http_error(code)
             raise ProviderError(f"{self.name}: HTTP {code}", kind=_kind(code)) from exc
         except httpx.TimeoutException as exc:
             raise ProviderError(f"{self.name}: нет ответа за {self.timeout:.0f} с", kind="timeout") from exc

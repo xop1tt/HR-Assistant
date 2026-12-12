@@ -64,3 +64,23 @@ def test_transfer_starts_in_local_mode(local, monkeypatch):
     # Приглашать и принимать данные в локальном режиме нельзя.
     assert local.post("/api/admin/import", json={}).status_code == 403
     assert local.post("/api/users/invites", json={}).status_code == 403
+
+
+def test_local_mode_ignores_idle_timeout(local):
+    """Настольная программа: один человек на своём компьютере, выход при бездействии не применяется."""
+    from datetime import datetime, timedelta, timezone
+
+    from app.db import SessionLocal
+    from app.models import AuthSession, Organization
+    from app.security import token_hash
+
+    local.get("/api/auth/local", params={"token": "t" * 43}, follow_redirects=False)
+    me = local.get("/api/auth/me").json()
+    db = SessionLocal()
+    db.get(Organization, me["organization_id"]).security = {"idle_minutes": 5}
+    db.get(AuthSession, token_hash(local.cookies.get("hra_session"))).last_seen_at = \
+        datetime.now(timezone.utc) - timedelta(hours=3)
+    db.commit()
+    db.close()
+    assert local.get("/api/auth/me").status_code == 200
+    assert local.post("/api/auth/logout-all").status_code == 403

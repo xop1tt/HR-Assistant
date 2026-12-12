@@ -34,6 +34,11 @@ x-backend: &backend
     # Шифрует ключи API, которые владелец вводит в «Настройках ИИ». Без него свои ключи не сохраняются.
     HRA_SECRET_KEY: ${HRA_SECRET_KEY:-}
     HRA_AI_ALLOW_PRIVATE_HOSTS: ${HRA_AI_ALLOW_PRIVATE_HOSTS:-false}
+    HRA_AI_CA_BUNDLE: ${HRA_AI_CA_BUNDLE:-}
+    # Закрытый контур: выход к облачным провайдерам ИИ только через прокси компании.
+    # Внутренние адреса (S3, база, свой сервер моделей) перечислите в NO_PROXY. Пусто — без прокси.
+    HTTPS_PROXY: ${HTTPS_PROXY:-}
+    NO_PROXY: ${NO_PROXY:-}
     # API доступен только Caddy во внутренней сети, поэтому доверяем X-Forwarded-For
     # (по нему считаются попытки входа с одного адреса).
     FORWARDED_ALLOW_IPS: "*"

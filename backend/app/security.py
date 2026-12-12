@@ -26,11 +26,55 @@ def verify_password(password_hash: str | None, password: str) -> bool:
         return False
 
 
-def password_problem(password: str) -> str | None:
-    if len(password) < MIN_PASSWORD_LENGTH:
-        return f"Пароль должен быть не короче {MIN_PASSWORD_LENGTH} символов"
+# Политика безопасности организации (Organization.security). Пустое значение = эти значения.
+SECURITY_DEFAULTS: dict[str, int] = {
+    "idle_minutes": 0,            # выход при бездействии; 0 — не выходить (сессия всё равно живёт session_ttl_hours)
+    "password_min_length": MIN_PASSWORD_LENGTH,
+    "password_classes": 2,        # сколько разных групп символов: строчные, прописные, цифры, прочие
+    "password_max_age_days": 0,   # срок действия пароля; 0 — без срока
+}
+SECURITY_LIMITS: dict[str, tuple[int, int]] = {
+    "idle_minutes": (5, 720),
+    "password_min_length": (MIN_PASSWORD_LENGTH, 64),
+    "password_classes": (2, 4),
+    "password_max_age_days": (30, 730),
+}
+# Поля, где 0 означает «выключено» и допустимо вне диапазона.
+SECURITY_ZERO_OFF = {"idle_minutes", "password_max_age_days"}
+
+
+def security_policy(raw: dict | None) -> dict[str, int]:
+    """Политика организации с подставленными значениями по умолчанию; мусор в БД не ломает вход."""
+    out = dict(SECURITY_DEFAULTS)
+    for k, (lo, hi) in SECURITY_LIMITS.items():
+        v = (raw or {}).get(k)
+        if isinstance(v, int) and not isinstance(v, bool) and (lo <= v <= hi or (v == 0 and k in SECURITY_ZERO_OFF)):
+            out[k] = v
+    return out
+
+
+def _classes(password: str) -> int:
+    return sum((any(ch.islower() for ch in password), any(ch.isupper() for ch in password),
+                any(ch.isdigit() for ch in password), any(not ch.isalnum() for ch in password)))
+
+
+def password_rules(policy: dict | None = None) -> str:
+    p = security_policy(policy)
+    text = f"не короче {p['password_min_length']} символов, буквы и цифры или символы"
+    if p["password_classes"] > 2:
+        text += f"; минимум {p['password_classes']} группы из четырёх: строчные, прописные буквы, цифры, прочие символы"
+    return text
+
+
+def password_problem(password: str, policy: dict | None = None) -> str | None:
+    p = security_policy(policy)
+    if len(password) < p["password_min_length"]:
+        return f"Пароль должен быть не короче {p['password_min_length']} символов"
     if password.isdigit() or password.isalpha():
         return "Пароль должен содержать и буквы, и цифры или символы"
+    if _classes(password) < p["password_classes"]:
+        return (f"В пароле нужны символы минимум из {p['password_classes']} групп: "
+                "строчные буквы, прописные буквы, цифры, прочие символы")
     return None
 
 

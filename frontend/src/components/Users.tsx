@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import type { Invite, User } from '../types'
+import { Sheet, useConfirm } from './Overlay'
+import { plural } from '../ui'
 
 const ROLE = { admin: 'Владелец', recruiter: 'Рекрутер' } as const
 
@@ -55,19 +57,21 @@ export function Users({ me, onClose }: { me: User; onClose: () => void }) {
     } catch (err) { setError((err as Error).message) }
   }
 
+  const ask = useConfirm()
+  const endSessions = async (u: User) => {
+    if (!await ask({ title: `Завершить сеансы ${u.name || u.email}?`, ok: 'Завершить', danger: true,
+      text: 'Сотрудник выйдет на всех устройствах и должен будет войти снова. Пароль не меняется: если его могли узнать, отключите пользователя.' })) return
+    setError('')
+    try { await api.endSessions(u.id); load() } catch (err) { setError((err as Error).message) }
+  }
+
   const update = async (u: User, patch: Partial<{ role: 'admin' | 'recruiter'; is_active: boolean }>) => {
     setError('')
     try { await api.updateUser(u.id, patch); load() } catch (err) { setError((err as Error).message) }
   }
 
   return (
-    <div className="wizard" role="dialog" aria-modal="true" aria-labelledby="users-title">
-      <div className="wizard-card">
-        <header className="wizard-head">
-          <h1 id="users-title">Пользователи · {me.organization_name}</h1>
-          <button className="btn-link" onClick={onClose}>Закрыть</button>
-        </header>
-        <div className="wizard-body stack">
+    <Sheet title={`Пользователи · ${me.organization_name}`} onClose={onClose}>
           <table className="users">
             <thead><tr><th>Пользователь</th><th>Роль</th><th>Статус</th></tr></thead>
             <tbody>
@@ -87,7 +91,11 @@ export function Users({ me, onClose }: { me: User; onClose: () => void }) {
                         {u.is_active ? 'Отключить' : 'Включить'}
                       </button>
                     )}
-                    {u.must_change_password && u.is_active && <div className="muted small">ещё не сменил временный пароль</div>}
+                    {u.must_change_password && u.is_active && <div className="muted small">{u.password_expired ? 'истёк срок пароля' : 'ещё не сменил временный пароль'}</div>}
+                    {u.id !== me.id && !!u.active_sessions && <div className="small">
+                      <span className="muted">{u.active_sessions} {plural(u.active_sessions, 'сеанс', 'сеанса', 'сеансов')} · </span>
+                      <button className="btn-link" onClick={() => endSessions(u)}>Завершить</button>
+                    </div>}
                     {!u.is_active && <div className="small tag-bad-fg">отключён</div>}
                   </td>
                 </tr>
@@ -149,8 +157,6 @@ export function Users({ me, onClose }: { me: User; onClose: () => void }) {
             </div>
           )}
           {error && <p className="error-box" role="alert">{error}</p>}
-        </div>
-      </div>
-    </div>
+    </Sheet>
   )
 }

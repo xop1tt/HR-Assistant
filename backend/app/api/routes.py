@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
@@ -11,7 +11,7 @@ from .. import jobs
 from ..ai.base import ProviderError
 from ..audit import audit
 from ..config import get_settings
-from ..models import Candidate, Requirement, Vacancy
+from ..models import AuditEvent, Candidate, Requirement, Vacancy
 from ..services import ai_settings
 from ..services import analysis as analysis_service
 from ..services.anonymize import anonymize
@@ -236,6 +236,17 @@ def list_candidates(vacancy_id: str, c: Ctx = Depends(ctx)):
     return sorted(items, key=lambda x: (x.score is None, -(x.score or 0)))
 
 
+@router.get("/candidates", response_model=list[s.CandidateListItem])
+def all_candidates(limit: int = 1000, c: Ctx = Depends(ctx)):
+    """Все кандидаты организации по всем вакансиям, сначала новые (раздел «Кандидаты»)."""
+    limit = max(1, min(limit, 5000))
+    rows = c.db.scalars(
+        select(Candidate).where(Candidate.organization_id == c.org)
+        .order_by(Candidate.created_at.desc()).limit(limit)
+    ).all()
+    return [s.CandidateListItem(**_cand_out(x).model_dump(), vacancy_title=x.vacancy.title) for x in rows]
+
+
 @router.get("/vacancies/{vacancy_id}/matrix", response_model=s.MatrixOut)
 def matrix(vacancy_id: str, c: Ctx = Depends(ctx)):
     v = _vacancy(c.db, c.org, vacancy_id)
@@ -251,9 +262,25 @@ def matrix(vacancy_id: str, c: Ctx = Depends(ctx)):
     return s.MatrixOut(requirements=v.requirements, rows=rows)
 
 
+# Просмотр карточки кандидата — доступ к персональным данным (152-ФЗ, ст. 19: учёт действий с ПДн).
+# Одна запись на человека и кандидата в окне, чтобы обновления экрана не заваливали журнал.
+VIEW_AUDIT_WINDOW = timedelta(minutes=30)
+
+
+def _audit_view(c: Ctx, candidate_id: str) -> None:
+    since = datetime.now(timezone.utc) - VIEW_AUDIT_WINDOW
+    seen = c.db.scalar(select(AuditEvent.id).where(
+        AuditEvent.organization_id == c.org, AuditEvent.user_id == c.user.id, AuditEvent.action == "candidate.view",
+        AuditEvent.object_id == candidate_id, AuditEvent.created_at >= since).limit(1))
+    if seen is None:
+        audit(c.db, c.org, c.user.id, "candidate.view", "candidate", candidate_id)
+        c.db.commit()
+
+
 @router.get("/candidates/{candidate_id}", response_model=s.CandidateDetail)
 def get_candidate(candidate_id: str, c: Ctx = Depends(ctx)):
     cand = _candidate(c.db, c.org, candidate_id)
+    _audit_view(c, cand.id)
     a = cand.latest_analysis
     return s.CandidateDetail(**_cand_out(cand).model_dump(),
                              analysis=s.AnalysisOut.model_validate(a) if a else None,
