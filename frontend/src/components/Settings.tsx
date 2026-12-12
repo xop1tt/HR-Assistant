@@ -2,49 +2,101 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { plural } from '../ui'
 import type { SystemStatus, TransferProgress, User } from '../types'
-import type { Route } from '../router'
+import type { Route, SettingsSection } from '../router'
 import { Icon, type IconName } from './Icon'
 import { isDesktop, openDesktopSettings } from '../desktop'
+import { Sheet, SheetMode, useConfirm } from './Overlay'
+import { AppearanceSettings } from './Appearance'
+import { AISettings } from './AISettings'
+import { Users } from './Users'
+import { OrgView } from './Admin'
+import { SecuritySettings } from './Security'
 
-// Общая точка входа в настройки: программа (обновления, подключение к серверу), ИИ, сотрудники.
-export function SettingsPage({ user, go, onChangePassword, onClose }: {
-  user: User; go: (r: Route) => void; onChangePassword: () => void; onClose: () => void
-}) {
+// Настройки страницей: слева разделы, справа содержимое выбранного раздела.
+// Разделы для организации видит только владелец; в режиме «на этом компьютере» нет пользователей.
+type Sec = { id: SettingsSection; label: string; icon: IconName; group: 'me' | 'org' }
+
+export function sectionsFor(user: User): Sec[] {
   const admin = user.role === 'admin'
-  const [transfer, setTransfer] = useState(false)
-  if (transfer) return <TransferDialog onClose={() => setTransfer(false)} />
-  const item = (icon: IconName, title: string, text: string, onClick: () => void) => (
-    <button className="settings-item" onClick={onClick}>
-      <Icon name={icon} />
-      <span><span className="b">{title}</span><br /><span className="muted small">{text}</span></span>
-    </button>
+  const all: (Sec | false | undefined)[] = [
+    { id: 'appearance', label: 'Внешний вид', icon: 'palette', group: 'me' },
+    !user.local_mode && { id: 'account', label: 'Учётная запись', icon: 'user', group: 'me' },
+    isDesktop() && { id: 'app', label: 'Программа', icon: 'monitor', group: 'me' },
+    admin && { id: 'ai', label: 'ИИ и расходы', icon: 'chip', group: 'org' },
+    admin && !user.local_mode && { id: 'users', label: 'Пользователи', icon: 'org', group: 'org' },
+    admin && !user.local_mode && { id: 'security', label: 'Безопасность', icon: 'lock', group: 'org' },
+    admin && { id: 'data', label: 'Журнал и хранение резюме', icon: 'shield', group: 'org' },
+    admin && user.local_mode && { id: 'transfer', label: 'Перенос на сервер', icon: 'server', group: 'org' },
+    admin && { id: 'system', label: 'Состояние системы', icon: 'pulse', group: 'org' },
+  ]
+  return all.filter(Boolean) as Sec[]
+}
+
+export function SettingsPage({ user, section, go, onChangePassword, onSignedOut }: {
+  user: User; section?: SettingsSection; go: (r: Route) => void; onChangePassword: () => void; onSignedOut: () => void
+}) {
+  const secs = sectionsFor(user)
+  const cur = secs.find((x) => x.id === section) ?? secs[0]
+  const back = () => go({ page: 'settings', section: 'appearance' })
+  const link = (x: Sec) => (
+    <button key={x.id} className={x.id === cur.id ? 'rail-link on' : 'rail-link'} aria-current={x.id === cur.id ? 'page' : undefined}
+      onClick={() => go({ page: 'settings', section: x.id })}><Icon name={x.icon} /><span className="label">{x.label}</span></button>
   )
   return (
-    <div className="wizard" role="dialog" aria-modal="true" aria-labelledby="settings-title">
-      <div className="wizard-card">
-        <header className="wizard-head">
-          <h1 id="settings-title">Настройки</h1>
-          <button className="btn-link" onClick={onClose}>Закрыть</button>
-        </header>
-        <div className="wizard-body stack">
-          <p className="muted">
-            {user.local_mode
-              ? 'Программа работает на этом компьютере: данные хранятся только здесь, сервер не нужен.'
-              : `Сервер организации «${user.organization_name}».`}
-          </p>
-          <div className="settings-list">
-            {isDesktop() && item('gear', 'Программа', 'Обновления, канал stable или beta, подключение к серверу компании', openDesktopSettings)}
-            {admin && item('chip', 'ИИ и расходы', 'Провайдеры и ключи, модели, бюджет и лимиты', () => go({ page: 'ai' }))}
-            {admin && !user.local_mode && item('org', 'Пользователи', 'Приглашения по ссылке, роли, отключение доступа', () => go({ page: 'users' }))}
-            {admin && user.local_mode && item('upload', 'Перенести на сервер', 'Отправить вакансии, резюме и отчёты с этого компьютера на сервер компании', () => setTransfer(true))}
-            {item('chart', 'Отчёты и данные', 'Аналитика, журнал действий, срок хранения резюме', () => go({ page: 'reports' }))}
-            {!user.local_mode && item('lock', 'Пароль', 'Сменить пароль входа', onChangePassword)}
-          </div>
-          {admin && <SystemCard />}
-          {!isDesktop() && user.local_mode && <p className="muted small">Настройки программы открываются в окне программы.</p>}
-        </div>
+    <div className="settings-layout">
+      <nav className="subnav" aria-label="Разделы настроек">
+        <div className="rail-sec">Для вас</div>
+        {secs.filter((x) => x.group === 'me').map(link)}
+        {secs.some((x) => x.group === 'org') && <div className="rail-sec">Для организации</div>}
+        {secs.filter((x) => x.group === 'org').map(link)}
+      </nav>
+      <div className="settings-content">
+        <SheetMode.Provider value="page">
+          {cur.id === 'appearance' && <Sheet title="Внешний вид" onClose={back}><AppearanceSettings /></Sheet>}
+          {cur.id === 'account' && <AccountSection user={user} onChangePassword={onChangePassword} onSignedOut={onSignedOut} />}
+          {cur.id === 'app' && <Sheet title="Программа" onClose={back}>
+            <div className="set-block">
+              <p style={{ margin: 0 }}>Обновления, канал stable или beta, режим работы: на этом компьютере или с сервером компании.</p>
+              <div><button className="btn" onClick={openDesktopSettings}><Icon name="gear" />Открыть настройки программы</button></div>
+            </div>
+          </Sheet>}
+          {cur.id === 'ai' && <AISettings onClose={back} />}
+          {cur.id === 'users' && <Users me={user} onClose={back} />}
+          {cur.id === 'security' && <SecuritySettings onClose={back} />}
+          {cur.id === 'data' && <Sheet title="Журнал и хранение резюме" onClose={back}><OrgView /></Sheet>}
+          {cur.id === 'transfer' && <TransferDialog onClose={back} />}
+          {cur.id === 'system' && <Sheet title="Состояние системы" onClose={back}><div className="set-block"><SystemCard /></div></Sheet>}
+        </SheetMode.Provider>
       </div>
     </div>
+  )
+}
+
+function AccountSection({ user, onChangePassword, onSignedOut }: { user: User; onChangePassword: () => void; onSignedOut: () => void }) {
+  const ask = useConfirm()
+  const [error, setError] = useState('')
+  const everywhere = async () => {
+    if (!await ask({ title: 'Выйти на всех устройствах?', ok: 'Выйти везде', danger: true,
+      text: 'Закроются все входы под вашей учётной записью, включая этот. На каждом устройстве нужно будет войти заново.' })) return
+    try { await api.logoutAll(); onSignedOut() } catch (e) { setError((e as Error).message) }
+  }
+  return (
+    <Sheet title="Учётная запись" onClose={() => {}}>
+      <div className="set-block">
+        <dl className="kv">
+          <dt>Имя</dt><dd>{user.name || '—'}</dd>
+          <dt>Email</dt><dd>{user.email}</dd>
+          <dt>Организация</dt><dd>{user.organization_name}</dd>
+          <dt>Роль</dt><dd>{user.role === 'admin' ? 'Владелец' : 'Рекрутер'}</dd>
+        </dl>
+        <div className="row">
+          <button className="btn" onClick={onChangePassword}><Icon name="lock" />Сменить пароль</button>
+          <button className="btn" onClick={everywhere}><Icon name="logout" />Выйти на всех устройствах</button>
+        </div>
+        <p className="muted small" style={{ margin: 0 }}>Если вы входили с чужого компьютера или потеряли ноутбук, выйдите на всех устройствах и смените пароль.</p>
+        {error && <p className="error-box" role="alert">{error}</p>}
+      </div>
+    </Sheet>
   )
 }
 
@@ -59,7 +111,7 @@ function SystemCard() {
     const t = setInterval(load, 15000)
     return () => clearInterval(t)
   }, [])
-  if (!s) return null
+  if (!s) return <p className="muted" style={{ margin: 0 }}>Загрузка…</p>
   const events = Object.values(s.router).reduce((a, x) => {
     Object.entries(x).forEach(([k, v]) => { a[k] = (a[k] ?? 0) + v })
     return a
@@ -67,9 +119,9 @@ function SystemCard() {
   const errors = Object.entries(events).filter(([k]) => k.startsWith('error_')).reduce((a, [, v]) => a + v, 0)
   const warn = s.queue.failed_24h > 0 || s.candidates.error > 0 || s.queue.oldest_queued_seconds > 600 || s.providers.some((p) => p.status === 'down')
   return (
-    <section className="stack-s system-card" aria-labelledby="sys-h">
+    <section className="stack-s" aria-label="Состояние системы">
       <div className="row between">
-        <h2 id="sys-h">Состояние системы</h2>
+        <h2>Сводка</h2>
         <span className={`small b ${warn ? 'tag-bad-fg' : 'tag-good-fg'}`}>{warn ? 'есть что проверить' : 'всё работает'}</span>
       </div>
       <ul className="system-list small">
@@ -110,13 +162,7 @@ function TransferDialog({ onClose }: { onClose: () => void }) {
   }
   const running = p?.state === 'running'
   return (
-    <div className="wizard" role="dialog" aria-modal="true" aria-labelledby="tr-title">
-      <div className="wizard-card">
-        <header className="wizard-head">
-          <h1 id="tr-title">Перенести данные на сервер</h1>
-          <button className="btn-link" onClick={onClose}>{running ? 'Свернуть' : 'Закрыть'}</button>
-        </header>
-        <div className="wizard-body stack">
+    <Sheet title="Перенести данные на сервер" onClose={onClose} closeLabel={running ? 'Свернуть' : 'Закрыть'}>
           <p className="muted small" style={{ margin: 0 }}>Программа войдёт на сервер вашей учётной записью владельца и отправит туда вакансии, требования, резюме, отчёты и решения. Данные на этом компьютере останутся. Ключи ИИ и расходы не переносятся: на сервере свои настройки. Если связь прервётся, запустите перенос ещё раз — он продолжит с того же места.</p>
           <form className="stack-s" onSubmit={start}>
             <label className="field">Адрес сервера
@@ -133,14 +179,12 @@ function TransferDialog({ onClose }: { onClose: () => void }) {
           {p && p.state !== 'idle' && (
             <div className={p.state === 'error' ? 'error-box' : p.state === 'done' ? 'ok-box' : 'notice n-info'} role="status">
               {p.state === 'running' && <>Переношу на {p.server}: вакансий {p.vacancies} из {p.vacancies_total}, резюме {p.candidates} из {p.candidates_total}…</>}
-              {p.state === 'done' && <>Готово: на {p.server} перенесено вакансий {p.vacancies}, резюме {p.candidates}{p.skipped ? ` (из них ${p.skipped} уже были на сервере)` : ''}. Теперь переключите программу на сервер: «Настройки → Программа → Режим работы».
+              {p.state === 'done' && <>Готово: на {p.server} перенесено вакансий {p.vacancies}, резюме {p.candidates}{p.skipped ? ` (из них ${p.skipped} уже были на сервере)` : ''}. Теперь переключите программу на сервер: «Настройки → Программа → Открыть настройки программы → Режим работы».
                 {isDesktop() && <div style={{ marginTop: 8 }}><button className="btn" onClick={openDesktopSettings}>Открыть настройки программы</button></div>}</>}
               {p.state === 'error' && <>Перенос остановлен: {p.error}</>}
             </div>
           )}
           {error && <p className="error-box" role="alert">{error}</p>}
-        </div>
-      </div>
-    </div>
+    </Sheet>
   )
 }

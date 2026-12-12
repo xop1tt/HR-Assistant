@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     # Разрешить адреса провайдеров по http и во внутренней сети (свой vLLM на сервере компании).
     # В SaaS оставьте выключенным: иначе через настройки ИИ можно обращаться к внутренним адресам.
     ai_allow_private_hosts: bool = False
+    # Файл с корневыми сертификатами (PEM) для запросов к провайдерам ИИ, например сертификаты
+    # НУЦ Минцифры для GigaChat. Пусто — системное хранилище сертификатов.
+    ai_ca_bundle: Path | None = None
     max_upload_mb: int = 10
 
     # Локальный режим настольной программы: один пользователь на своём компьютере, без сервера.
@@ -70,7 +73,7 @@ class Settings(BaseSettings):
     login_max_attempts: int = 5
     login_window_seconds: int = 900
 
-    @field_validator("ai_config_path", "s3_endpoint_url", "static_dir", mode="before")
+    @field_validator("ai_config_path", "ai_ca_bundle", "s3_endpoint_url", "static_dir", mode="before")
     @classmethod
     def _empty_is_none(cls, v):
         # Пустая переменная окружения (например, из docker compose) — то же, что не задана.

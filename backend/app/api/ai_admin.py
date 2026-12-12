@@ -1,5 +1,6 @@
 """Настройки ИИ организации (владелец): провайдеры и ключи, модели по ролям, цены, бюджет, лимиты, расход."""
 import logging
+import re
 from collections import defaultdict
 from datetime import datetime, timezone
 
@@ -9,9 +10,11 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 
 from .. import keystore
+from ..ai import catalog, gigachat
 from ..ai.base import LLMRequest, ProviderError
 from ..ai.router import ROLES
 from ..audit import audit
+from ..config import get_settings
 from ..models import AIProvider, AIUsage, User
 from ..services import ai_settings as svc
 from ..services import analysis as analysis_service
@@ -25,6 +28,9 @@ class ProviderOut(BaseModel):
     id: str
     name: str
     base_url: str
+    kind: str
+    template: str
+    options: dict
     key_hint: str
     has_key: bool
     region: str
@@ -36,9 +42,37 @@ class ProviderOut(BaseModel):
     checked_at: datetime | None
 
 
+FOLDER_RE = re.compile(r"^[a-z0-9]{1,64}$")
+
+
+class ProviderOptions(BaseModel):
+    # GigaChat: область доступа (тип договора).
+    scope: str = ""
+    # Yandex AI Studio: каталог, в котором тарифицируются запросы.
+    folder_id: str = ""
+
+    @field_validator("scope")
+    @classmethod
+    def _scope(cls, v: str) -> str:
+        if v and v not in gigachat.SCOPES:
+            raise ValueError("Неизвестный тип доступа GigaChat")
+        return v
+
+    @field_validator("folder_id")
+    @classmethod
+    def _folder(cls, v: str) -> str:
+        v = v.strip()
+        if v and not FOLDER_RE.match(v):
+            raise ValueError("Идентификатор каталога: строчные латинские буквы и цифры")
+        return v
+
+
 class ProviderIn(BaseModel):
     name: str = Field(min_length=1, max_length=64)
     base_url: str = Field(min_length=8, max_length=512)
+    kind: str = "openai_compatible"
+    template: str = ""
+    options: ProviderOptions = ProviderOptions()
     # Пустая строка при изменении — оставить прежний ключ.
     api_key: str = Field(default="", max_length=4096)
     # Пусто — определить по адресу.
@@ -52,6 +86,26 @@ class ProviderIn(BaseModel):
         if v and v not in svc.REGIONS:
             raise ValueError("Регион: ru или foreign")
         return v
+
+    @field_validator("kind")
+    @classmethod
+    def _kind(cls, v: str) -> str:
+        if v not in catalog.KINDS:
+            raise ValueError("Тип подключения: openai_compatible или gigachat")
+        return v
+
+    @field_validator("template")
+    @classmethod
+    def _template(cls, v: str) -> str:
+        if v and v not in catalog.BY_ID:
+            raise ValueError("Неизвестный шаблон провайдера")
+        return v
+
+    def clean_options(self) -> dict:
+        """Только параметры, которые относятся к типу подключения."""
+        if self.kind == "gigachat":
+            return {"scope": self.options.scope or "GIGACHAT_API_PERS"}
+        return {"folder_id": self.options.folder_id} if self.options.folder_id else {}
 
 
 class RoleIn(BaseModel):
@@ -126,7 +180,8 @@ class BudgetOut(BaseModel):
 
 
 def _provider_out(p: AIProvider) -> ProviderOut:
-    return ProviderOut(id=p.id, name=p.name, base_url=p.base_url, key_hint=p.key_hint, has_key=bool(p.api_key_enc),
+    return ProviderOut(id=p.id, name=p.name, base_url=p.base_url, kind=p.kind or "openai_compatible",
+                       template=p.template or "", options=p.options or {}, key_hint=p.key_hint, has_key=bool(p.api_key_enc),
                        region=p.region or "ru", max_concurrency=p.max_concurrency or 4, json_mode=bool(p.json_mode),
                        status=p.status or "unknown", status_error=p.status_error or "", checked_at=p.checked_at)
 
@@ -204,12 +259,14 @@ def put_ai_settings(body: SettingsIn, c: Ctx = Depends(admin_ctx)):
 def add_provider(body: ProviderIn, c: Ctx = Depends(admin_ctx)):
     url = _url(body.base_url)
     p = AIProvider(organization_id=c.org, name=body.name.strip(), base_url=url, api_key_enc="", key_hint="",
+                   kind=body.kind, template=body.template, options=body.clean_options(),
                    region=body.region or svc.guess_region(url), max_concurrency=body.max_concurrency,
                    json_mode=body.json_mode, status="unknown")
     _set_key(p, body.api_key)
     c.db.add(p)
     c.db.flush()
-    audit(c.db, c.org, c.user.id, "ai.provider_add", "ai_provider", p.id, name=p.name, base_url=p.base_url)
+    audit(c.db, c.org, c.user.id, "ai.provider_add", "ai_provider", p.id, name=p.name, base_url=p.base_url,
+          kind=p.kind, template=p.template)
     c.db.commit()
     return _provider_out(p)
 
@@ -224,9 +281,14 @@ def update_provider(provider_id: str, body: ProviderIn, c: Ctx = Depends(admin_c
             and any((r or {}).get("provider_id") == p.id for r in (st.roles or {}).values()):
         raise HTTPException(409, "Провайдер назначен на роль, а политика организации — «только РФ»: "
                                  "сначала смените политику или назначьте роль другому провайдеру")
-    if url != p.base_url or body.api_key.strip():
+    options = body.clean_options()
+    if url != p.base_url or body.api_key.strip() or body.kind != (p.kind or "openai_compatible") \
+            or options != (p.options or {}):
         p.status, p.status_error, p.checked_at = "unknown", "", None
     p.name, p.base_url, p.region = body.name.strip(), url, region
+    p.kind, p.options = body.kind, options
+    if body.template:
+        p.template = body.template
     p.max_concurrency, p.json_mode = body.max_concurrency, body.json_mode
     _set_key(p, body.api_key)
     # Сам ключ в журнал не попадает, только факт замены.
@@ -249,6 +311,27 @@ def delete_provider(provider_id: str, c: Ctx = Depends(admin_ctx)):
 
 
 TEST_FAILURES = svc.FAILURE_TEXT
+
+
+@router.get("/catalog")
+def get_catalog(c: Ctx = Depends(admin_ctx)):
+    """Шаблоны провайдеров для формы «Добавить учётную запись» и что разрешено на этом сервере."""
+    s = get_settings()
+    return {"templates": catalog.TEMPLATES, "private_hosts": bool(s.ai_allow_private_hosts),
+            "ca_bundle": bool(s.ai_ca_bundle), "secret_ready": keystore.available()}
+
+
+@router.get("/providers/{provider_id}/models")
+def list_provider_models(provider_id: str, c: Ctx = Depends(admin_ctx)):
+    """Модели, которые провайдер отдаёт по этому ключу. Пустой список — вводить вручную."""
+    p = _get_provider(c, provider_id)
+    try:
+        models = svc._provider(p, "").list_models()
+    except ProviderError as exc:
+        log.info("AI provider models failed: %s", exc)
+        return {"ok": False, "models": [], "message": svc.provider_error_text(exc)}
+    return {"ok": True, "models": models,
+            "message": "" if models else "Провайдер не отдаёт список моделей: введите название вручную"}
 
 
 class TestIn(BaseModel):

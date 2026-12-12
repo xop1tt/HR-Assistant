@@ -1,14 +1,19 @@
 """Настройки организации, журнал действий и отчёты (только администратор)."""
+import csv
+import io
 import statistics
 from collections import Counter, defaultdict
-from datetime import datetime
+from datetime import date, datetime, time, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from fastapi.responses import Response
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 
 from ..audit import audit
+from ..config import get_settings
 from ..models import Analysis, AuditEvent, Candidate, Organization, User
+from ..security import SECURITY_LIMITS, SECURITY_ZERO_OFF, security_policy
 from .deps import Ctx, _aware, admin_ctx, ctx
 
 router = APIRouter(prefix="/api")
@@ -45,6 +50,53 @@ def update_org(body: OrgPatch, c: Ctx = Depends(admin_ctx)):
     return OrgOut(id=o.id, name=o.name, retention_days=o.retention_days)
 
 
+class SecurityPolicy(BaseModel):
+    idle_minutes: int
+    password_min_length: int
+    password_classes: int
+    password_max_age_days: int
+    # Только для чтения: верхняя граница сессии из настроек сервера (HRA_SESSION_TTL_HOURS).
+    session_hours: int = 0
+    local_mode: bool = False
+
+
+class SecurityPatch(BaseModel):
+    idle_minutes: int | None = None
+    password_min_length: int | None = None
+    password_classes: int | None = None
+    password_max_age_days: int | None = None
+
+    @model_validator(mode="after")
+    def _ranges(self):
+        for k, (lo, hi) in SECURITY_LIMITS.items():
+            v = getattr(self, k)
+            if v is None or (v == 0 and k in SECURITY_ZERO_OFF):
+                continue
+            if not lo <= v <= hi:
+                raise ValueError(f"{k}: от {lo} до {hi}" + (" или 0" if k in SECURITY_ZERO_OFF else ""))
+        return self
+
+
+def _security_out(o: Organization) -> SecurityPolicy:
+    s = get_settings()
+    return SecurityPolicy(**security_policy(o.security), session_hours=s.session_ttl_hours, local_mode=s.local_mode)
+
+
+@router.get("/organization/security", response_model=SecurityPolicy)
+def get_security(c: Ctx = Depends(admin_ctx)):
+    return _security_out(c.db.get(Organization, c.org))
+
+
+@router.patch("/organization/security", response_model=SecurityPolicy)
+def update_security(body: SecurityPatch, c: Ctx = Depends(admin_ctx)):
+    o = c.db.get(Organization, c.org)
+    changes = body.model_dump(exclude_none=True)
+    o.security = {**security_policy(o.security), **changes}
+    audit(c.db, c.org, c.user.id, "organization.security", "organization", o.id, **changes)
+    c.db.commit()
+    return _security_out(o)
+
+
 class AuditOut(BaseModel):
     id: str
     created_at: datetime
@@ -67,6 +119,48 @@ def list_audit(limit: int = 100, before: datetime | None = None, c: Ctx = Depend
     return [AuditOut(id=r.id, created_at=r.created_at, user_email=emails.get(r.user_id or "", "система"),
                      action=r.action, object_type=r.object_type, object_id=r.object_id, details=r.details)
             for r in rows]
+
+
+# Первый символ, с которого Excel и LibreOffice начинают формулу: такие значения экранируем апострофом.
+_FORMULA = ("=", "+", "-", "@", "\t", "\r")
+AUDIT_EXPORT_MAX = 100_000
+
+
+def _cell(v) -> str:
+    text = v if isinstance(v, str) else str(v)
+    return "'" + text if text.startswith(_FORMULA) else text
+
+
+@router.get("/audit/export")
+def export_audit(date_from: date | None = None, date_to: date | None = None, c: Ctx = Depends(admin_ctx)):
+    """Журнал действий за период в CSV (UTF-8 с BOM, разделитель «;» — так его открывает Excel в русской локали).
+    Даты включительно, по UTC. Сама выгрузка тоже попадает в журнал."""
+    if date_from and date_to and date_from > date_to:
+        raise HTTPException(422, "Начало периода позже конца")
+    q = select(AuditEvent).where(AuditEvent.organization_id == c.org)
+    if date_from:
+        q = q.where(AuditEvent.created_at >= datetime.combine(date_from, time.min, timezone.utc))
+    if date_to:
+        q = q.where(AuditEvent.created_at < datetime.combine(date_to + timedelta(days=1), time.min, timezone.utc))
+    rows = c.db.scalars(q.order_by(AuditEvent.created_at).limit(AUDIT_EXPORT_MAX + 1)).all()
+    if len(rows) > AUDIT_EXPORT_MAX:
+        raise HTTPException(422, f"Больше {AUDIT_EXPORT_MAX:,} записей: выберите период короче".replace(",", " "))
+    emails = {u.id: u.email for u in c.db.scalars(select(User).where(User.organization_id == c.org))}
+    buf = io.StringIO()
+    w = csv.writer(buf, delimiter=";", lineterminator="\r\n")
+    w.writerow(["Время (UTC)", "Пользователь", "Действие", "Объект", "ID объекта", "Подробности"])
+    for r in rows:
+        when = r.created_at if r.created_at.tzinfo else r.created_at.replace(tzinfo=timezone.utc)
+        details = "; ".join(f"{k}={v}" for k, v in sorted((r.details or {}).items()))
+        w.writerow([_cell(x) for x in (when.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
+                                       emails.get(r.user_id or "", "система"), r.action, r.object_type,
+                                       r.object_id, details)])
+    audit(c.db, c.org, c.user.id, "audit.export", "organization", c.org, rows=len(rows),
+          date_from=date_from.isoformat() if date_from else "", date_to=date_to.isoformat() if date_to else "")
+    c.db.commit()
+    name = f"audit_{date_from or 'start'}_{date_to or date.today()}.csv"
+    return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
 
 
 @router.get("/reports/ai-usage")

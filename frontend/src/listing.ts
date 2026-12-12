@@ -24,7 +24,7 @@ export function isFiltered(f: Filters): boolean {
   return f.q.trim() !== '' || f.decision !== 'all'
 }
 
-export function applyFilters(list: Candidate[], f: Filters): Candidate[] {
+export function applyFilters<T extends Candidate>(list: T[], f: Filters): T[] {
   const q = f.q.trim().toLowerCase()
   const out = list.filter((c) => {
     if (q && !c.display_name.toLowerCase().includes(q) && !c.file_name.toLowerCase().includes(q)) return false
@@ -32,7 +32,7 @@ export function applyFilters(list: Candidate[], f: Filters): Candidate[] {
     if (f.decision !== 'all') return c.decision === f.decision
     return true
   })
-  const byName = (a: Candidate, b: Candidate) => a.display_name.localeCompare(b.display_name, 'ru')
+  const byName = (a: T, b: T) => a.display_name.localeCompare(b.display_name, 'ru')
   if (f.sort === 'name') return out.sort(byName)
   if (f.sort === 'date') return out.sort((a, b) => b.created_at.localeCompare(a.created_at))
   return out.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || byName(a, b))

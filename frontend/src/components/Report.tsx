@@ -5,6 +5,7 @@ import { DECISION, REC, STATUS_LABEL, StatusIcon, useOwner } from '../ui'
 import { CandidateHistory } from './CandidateHistory'
 import { Icon } from './Icon'
 import { RejectDialog } from './RejectDialog'
+import { useConfirm } from './Overlay'
 
 export type Tab = 'dossier' | 'q' | 'h'
 type Item = { req: Requirement; check: RequirementCheck | undefined; n: number }
@@ -23,6 +24,7 @@ export function Report({ cand, requirements, active, onActivate, onChanged, onDe
   onChanged: () => void; onDeleted: () => void; onClose?: () => void
 }) {
   const owner = useOwner()
+  const ask = useConfirm()
   const [ownTab, setOwnTab] = useState<Tab>('dossier')
   const tab = tabProp ?? ownTab
   const setTab = (t: Tab) => { setOwnTab(t); onTabChange?.(t) }
@@ -67,7 +69,7 @@ export function Report({ cand, requirements, active, onActivate, onChanged, onDe
     try { await api.secondOpinion(cand.id); onChanged() } catch (e) { setOpinionError((e as Error).message) }
   })
   const withdraw = async () => {
-    if (!confirm('Кандидат отозвал согласие? Все его данные (файл, текст, анализ) будут удалены без возможности восстановления.')) return
+    if (!await ask({ title: 'Кандидат отозвал согласие?', text: 'Все его данные (файл, текст, анализ и история решений по нему) будут удалены без возможности восстановления. Отметка об удалении останется в журнале.', ok: 'Удалить данные', danger: true })) return
     await run(async () => { await api.setConsent(cand.id, 'withdrawn'); onDeleted() })
   }
 
@@ -136,7 +138,8 @@ export function Report({ cand, requirements, active, onActivate, onChanged, onDe
           <h1>{cand.display_name}</h1>
         </div>
         <div className="d-score">
-          <div className="score">{a.score}</div>
+          <div className="score-big" aria-label={`${a.score} из 100`}><b>{a.score}</b><span>/ 100</span></div>
+          <div className="score-note">совпадение с требованиями вакансии, это не вероятность успеха кандидата</div>
           <div className={`small b ${rec.cls}-fg`}>ИИ: {rec.label}</div>
         </div>
         {onClose && <CloseBtn onClick={onClose} />}

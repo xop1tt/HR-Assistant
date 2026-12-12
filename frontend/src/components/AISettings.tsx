@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
-import type { AIBudget, AIPolicy, AIPreset, AIPrice, AIProvider, AIProviderIn, AIRole, AIRoleSetting, AISettings as Settings, AIUsage } from '../types'
+import type { AIBudget, AICatalog, AIModels, AIPolicy, AIPreset, AIPrice, AIRole, AIRoleSetting, AISettings as Settings, AIUsage } from '../types'
 import { plural } from '../ui'
+import { AccountsSection, templateOf } from './AIAccounts'
+import { Sheet } from './Overlay'
 
 const ROLES: { id: AIRole; label: string; hint: string }[] = [
   { id: 'fast', label: 'Быстрая', hint: 'разбор текста вакансии на требования' },
@@ -55,12 +57,6 @@ export function BudgetNotice({ admin, onOpen }: { admin: boolean; onOpen: () => 
   )
 }
 
-type Draft = AIProviderIn
-const EMPTY: Draft = { name: '', base_url: 'https://', api_key: '', region: '', max_concurrency: 4, json_mode: true }
-const STATUS: Record<AIProvider['status'], { label: string; cls: string }> = {
-  ok: { label: 'отвечает', cls: 'tag-good-fg' }, down: { label: 'недоступен', cls: 'tag-bad-fg' }, unknown: { label: 'не проверялся', cls: 'muted' },
-}
-
 export function AISettings({ onClose }: { onClose: () => void }) {
   const [s, setS] = useState<Settings | null>(null)
   const [budget, setBudget] = useState<AIBudget | null>(null)
@@ -70,8 +66,9 @@ export function AISettings({ onClose }: { onClose: () => void }) {
   const [prices, setPrices] = useState<Record<string, AIPrice>>({})
   const [limits, setLimits] = useState({ monthly_budget: 0, user_daily_limit: 0, warn_percent: 80 })
   const [policy, setPolicy] = useState<AIPolicy>('ru_only')
-  const [draft, setDraft] = useState<Draft>(EMPTY)
-  const [editing, setEditing] = useState<string | null>(null)
+  const [catalog, setCatalog] = useState<AICatalog | null>(null)
+  // Модели, которые отдаёт каждая учётная запись: загружаются при выборе учётной записи для роли.
+  const [lists, setLists] = useState<Record<string, AIModels | 'run'>>({})
   const [tests, setTests] = useState<Partial<Record<AIRole, { ok: boolean; message: string } | 'run'>>>({})
   const [dirty, setDirty] = useState(false)
   const [saved, setSaved] = useState(false)
@@ -87,8 +84,17 @@ export function AISettings({ onClose }: { onClose: () => void }) {
     api.aiSettings().then(apply).catch(fail)
     api.aiBudget().then(setBudget).catch(fail)
     api.aiUsageMonth().then(setUsage).catch(fail)
+    api.aiCatalog().then(setCatalog).catch(fail)
   }
   useEffect(load, [])
+  const loadModels = (id: string, force = false) => {
+    if (!id || (!force && lists[id])) return
+    setLists((l) => ({ ...l, [id]: 'run' }))
+    api.aiModels(id).then((m) => setLists((l) => ({ ...l, [id]: m })))
+      .catch((e) => setLists((l) => ({ ...l, [id]: { ok: false, models: [], message: (e as Error).message } })))
+  }
+  // Списки моделей для уже назначенных ролей — сразу после загрузки настроек.
+  useEffect(() => { Object.values(roles).forEach((r) => r?.provider_id && loadModels(r.provider_id)) }, [s?.providers.length]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Цены нужны для каждой выбранной модели, даже если её ещё нет в сохранённых настройках.
   const models = useMemo(() => {
@@ -106,6 +112,7 @@ export function AISettings({ onClose }: { onClose: () => void }) {
     const next = { ...cur, ...patch }
     setRoles({ ...roles, [role]: next.provider_id ? next : undefined })
     setTests({ ...tests, [role]: undefined })
+    if (patch.provider_id) loadModels(patch.provider_id)
     touch()
   }
 
@@ -123,21 +130,8 @@ export function AISettings({ onClose }: { onClose: () => void }) {
     } catch (e) { fail(e as Error) }
   }
 
-  const submitProvider = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setError('')
-    try {
-      if (editing) await api.updateAiProvider(editing, draft)
-      else await api.addAiProvider(draft)
-      setDraft(EMPTY); setEditing(null)
-      const x = await api.aiSettings()
-      setS({ ...x }) // роли и лимиты в черновике не трогаем
-    } catch (err) { fail(err as Error) }
-  }
-  const removeProvider = async (p: AIProvider) => {
-    if (!confirm(`Удалить провайдера «${p.name}» вместе с ключом?`)) return
-    setError('')
-    try { await api.deleteAiProvider(p.id); setS({ ...s, providers: s.providers.filter((x) => x.id !== p.id) }) } catch (e) { fail(e as Error) }
+  const reloadProviders = async () => {
+    try { const x = await api.aiSettings(); setS({ ...x }) } catch (e) { fail(e as Error) } // роли и лимиты в черновике не трогаем
   }
   const test = async (role: AIRole) => {
     const r = roles[role]
@@ -168,57 +162,11 @@ export function AISettings({ onClose }: { onClose: () => void }) {
         </div>}
       </section>
 
+      <AccountsSection providers={s.providers} catalog={catalog} secretReady={s.secret_ready}
+        onChanged={() => { setLists({}); reloadProviders() }} onError={setError} />
+
       <section className="stack-s">
-        <h2>Провайдеры</h2>
-        <p className="muted small">Любой OpenAI-совместимый API: Cloud.ru Foundation Models, Yandex AI Studio, свой vLLM. Ключ хранится зашифрованным и после сохранения не показывается. Доступность провайдеров проверяется каждые 5 минут; если основной недоступен, анализы сразу идут на резервную модель. Запросам к Yandex AI Studio выставляется запрет на логирование данных.</p>
-        {!s.secret_ready && <div className="notice n-warn">На сервере не задан HRA_SECRET_KEY, поэтому ключи сохранить нельзя. Его задаёт тот, кто разворачивал сервер (см. docs/DEPLOY.md).</div>}
-        {s.providers.length > 0 && <table className="users">
-          <thead><tr><th>Название</th><th>Адрес API</th><th>Ключ</th><th>Где</th><th>Состояние</th><th /></tr></thead>
-          <tbody>{s.providers.map((p) => (
-            <tr key={p.id}>
-              <td className="b">{p.name}</td>
-              <td className="small mono">{p.base_url}</td>
-              <td className="small">{p.has_key ? `••••${p.key_hint}` : <span className="muted">без ключа</span>}</td>
-              <td className="small">{p.region === 'ru' ? 'Россия' : 'за рубежом'}</td>
-              <td className="small">
-                <span className={STATUS[p.status].cls} title={p.status_error || undefined}>{STATUS[p.status].label}</span>
-                {p.checked_at && <div className="muted small">{new Date(p.checked_at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</div>}
-                {p.status === 'down' && p.status_error && <div className="muted small">{p.status_error}</div>}
-              </td>
-              <td className="row" style={{ justifyContent: 'flex-end' }}>
-                <button className="btn-link" onClick={() => { setEditing(p.id); setDraft({ name: p.name, base_url: p.base_url, api_key: '', region: p.region, max_concurrency: p.max_concurrency, json_mode: p.json_mode }) }}>Изменить</button>
-                <button className="btn-link tag-bad-fg" onClick={() => removeProvider(p)}>Удалить</button>
-              </td>
-            </tr>
-          ))}</tbody>
-        </table>}
-        <form className="ai-prov" onSubmit={submitProvider}>
-          <input required aria-label="Название" placeholder="Название, например Cloud.ru" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
-          <input required aria-label="Адрес API" placeholder="https://…/v1" value={draft.base_url} onChange={(e) => setDraft({ ...draft, base_url: e.target.value })} />
-          <input type="password" autoComplete="off" aria-label="Ключ API" placeholder={editing ? 'Новый ключ (пусто — оставить)' : 'Ключ API'}
-            value={draft.api_key} onChange={(e) => setDraft({ ...draft, api_key: e.target.value })} />
-          <button className="btn primary">{editing ? 'Сохранить' : 'Добавить'}</button>
-          {editing && <button type="button" className="btn-link" onClick={() => { setEditing(null); setDraft(EMPTY) }}>Отмена</button>}
-          <div className="ai-prov-more">
-            <label className="small">Где обрабатываются данные
-              <select value={draft.region} onChange={(e) => setDraft({ ...draft, region: e.target.value as Draft['region'] })}>
-                <option value="">определить по адресу</option>
-                <option value="ru">в России</option>
-                <option value="foreign">за рубежом</option>
-              </select>
-            </label>
-            <label className="small">Запросов одновременно
-              <input type="number" min={1} max={64} value={draft.max_concurrency} style={{ width: 80 }}
-                onChange={(e) => setDraft({ ...draft, max_concurrency: Math.min(64, Math.max(1, Number(e.target.value) || 1)) })} />
-            </label>
-            <label className="small check">
-              <input type="checkbox" checked={draft.json_mode} onChange={(e) => setDraft({ ...draft, json_mode: e.target.checked })} />
-              Режим JSON (выключите, если провайдер его не поддерживает)
-            </label>
-          </div>
-        </form>
-        <div className="stack-s">
-          <div className="b">Куда можно отправлять резюме</div>
+          <h2>Куда можно отправлять резюме</h2>
           <div className="seg-pick" role="radiogroup" aria-label="Куда можно отправлять резюме">
             {([['ru_only', 'Только в Россию', 'зарубежные провайдеры не получают резюме даже обезличенными (152-ФЗ)'],
                ['any', 'Любые провайдеры', 'включайте, если трансграничная передача у вас оформлена']] as const).map(([id, label, hint]) => (
@@ -228,7 +176,6 @@ export function AISettings({ onClose }: { onClose: () => void }) {
               </button>
             ))}
           </div>
-        </div>
       </section>
 
       <section className="stack-s">
@@ -242,7 +189,7 @@ export function AISettings({ onClose }: { onClose: () => void }) {
           ))}
         </div>
         <table className="users ai-roles">
-          <thead><tr><th>Роль</th><th>Провайдер</th><th>Модель</th><th /></tr></thead>
+          <thead><tr><th>Роль</th><th>Учётная запись</th><th>Модель</th><th /></tr></thead>
           <tbody>{ROLES.map((r) => {
             const cur = roles[r.id]
             const t = tests[r.id]
@@ -250,7 +197,7 @@ export function AISettings({ onClose }: { onClose: () => void }) {
               <tr key={r.id}>
                 <td><div className="b">{r.label}</div><div className="muted small">{r.hint}</div></td>
                 <td>
-                  <select aria-label={`Провайдер: ${r.label}`} value={cur?.provider_id ?? ''} onChange={(e) => setRole(r.id, { provider_id: e.target.value })}>
+                  <select aria-label={`Учётная запись: ${r.label}`} value={cur?.provider_id ?? ''} onChange={(e) => setRole(r.id, { provider_id: e.target.value })}>
                     <option value="">{r.id === 'fallback' ? 'без резерва' : 'модель сервера'}</option>
                     {s.providers.map((p) => {
                       const blocked = policy === 'ru_only' && p.region === 'foreign'
@@ -258,8 +205,11 @@ export function AISettings({ onClose }: { onClose: () => void }) {
                     })}
                   </select>
                 </td>
-                <td><input aria-label={`Модель: ${r.label}`} placeholder="название модели" disabled={!cur?.provider_id} value={cur?.model ?? ''}
-                  onChange={(e) => setRole(r.id, { model: e.target.value })} /></td>
+                <td><ModelPicker role={r.label} value={cur?.model ?? ''} disabled={!cur?.provider_id}
+                  list={cur?.provider_id ? lists[cur.provider_id] : undefined}
+                  hint={cur?.provider_id ? templateOf(catalog, s.providers.find((p) => p.id === cur.provider_id) ?? { template: '', kind: 'openai_compatible' })?.model_hint : undefined}
+                  onReload={() => cur?.provider_id && loadModels(cur.provider_id, true)}
+                  onChange={(model) => setRole(r.id, { model })} /></td>
                 <td>
                   <button className="btn" disabled={!cur?.provider_id || !cur.model.trim() || t === 'run'} onClick={() => test(r.id)}>
                     {t === 'run' ? 'Проверяю…' : 'Проверить'}</button>
@@ -325,6 +275,29 @@ export function AISettings({ onClose }: { onClose: () => void }) {
   )
 }
 
+function ModelPicker({ role, value, disabled, list, hint, onChange, onReload }: {
+  role: string; value: string; disabled: boolean; list?: AIModels | 'run'; hint?: string
+  onChange: (v: string) => void; onReload: () => void
+}) {
+  const id = `models-${role}`
+  const models = list && list !== 'run' ? list.models : []
+  return (
+    <div className="stack-s" style={{ gap: 4 }}>
+      <input aria-label={`Модель: ${role}`} list={models.length ? id : undefined} disabled={disabled} value={value}
+        placeholder={hint || (models.length ? 'выберите или введите' : 'название модели')} className="mono"
+        onChange={(e) => onChange(e.target.value)} />
+      {models.length > 0 && <datalist id={id}>{models.map((m) => <option key={m} value={m} />)}</datalist>}
+      {!disabled && <span className="muted small">
+        {list === 'run' ? 'Загружаю список моделей…'
+          : list && !list.ok ? <span className="tag-bad-fg">{list.message}</span>
+          : list && models.length ? `${models.length} ${plural(models.length, 'модель', 'модели', 'моделей')} у провайдера`
+          : list ? list.message : null}
+        {list && list !== 'run' && <> <button type="button" className="btn-link small" onClick={onReload}>Обновить</button></>}
+      </span>}
+    </div>
+  )
+}
+
 function UsageTable({ title, rows }: { title: string; rows: AIUsage['by_model'] }) {
   return (
     <table className="users ai-usage">
@@ -337,15 +310,5 @@ function UsageTable({ title, rows }: { title: string; rows: AIUsage['by_model'] 
 }
 
 function Shell({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
-  return (
-    <div className="wizard" role="dialog" aria-modal="true" aria-labelledby="ai-title">
-      <div className="wizard-card wide">
-        <header className="wizard-head">
-          <h1 id="ai-title">Настройки ИИ</h1>
-          <button className="btn-link" onClick={onClose}>Закрыть</button>
-        </header>
-        <div className="wizard-body stack">{children}</div>
-      </div>
-    </div>
-  )
+  return <Sheet title="ИИ и расходы" onClose={onClose} size="wide">{children}</Sheet>
 }

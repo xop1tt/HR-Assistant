@@ -61,6 +61,18 @@ export interface User {
   must_change_password: boolean; organization_id: string; organization_name: string
   // Локальный режим настольной программы: один пользователь, без входа и сотрудников.
   local_mode?: boolean
+  // Требования к паролю по политике организации, текстом для подсказки.
+  password_rules?: string
+  // Пароль нужно сменить, потому что вышел его срок.
+  password_expired?: boolean
+  // Только в списке сотрудников: сколько открытых сеансов входа.
+  active_sessions?: number | null
+}
+
+// Политика безопасности организации (Настройки → Безопасность). 0 у простоя и срока пароля — выключено.
+export interface SecurityPolicy {
+  idle_minutes: number; password_min_length: number; password_classes: number; password_max_age_days: number
+  session_hours: number; local_mode: boolean
 }
 
 export interface AuditEvent {
@@ -98,12 +110,26 @@ export type AIRole = 'fast' | 'strong' | 'fallback'
 export type AIPreset = 'economy' | 'balanced' | 'quality' | 'screening'
 export type AIRegion = 'ru' | 'foreign'
 export type AIPolicy = 'ru_only' | 'any'
+export type AIKind = 'openai_compatible' | 'gigachat'
+export interface AIProviderOptions { scope?: string; folder_id?: string }
 export interface AIProvider {
-  id: string; name: string; base_url: string; key_hint: string; has_key: boolean
+  id: string; name: string; base_url: string; kind: AIKind; template: string; options: AIProviderOptions
+  key_hint: string; has_key: boolean
   region: AIRegion; max_concurrency: number; json_mode: boolean
   status: 'ok' | 'down' | 'unknown'; status_error: string; checked_at: string | null
 }
-export interface AIProviderIn { name: string; base_url: string; api_key: string; region: AIRegion | ''; max_concurrency: number; json_mode: boolean }
+export interface AIProviderIn {
+  name: string; base_url: string; api_key: string; region: AIRegion | ''; max_concurrency: number; json_mode: boolean
+  kind: AIKind; template: string; options: AIProviderOptions
+}
+export interface AITemplateChoice { value: string; label: string }
+export interface AITemplate {
+  id: string; title: string; vendor: string; kind: AIKind; base_url: string; region: AIRegion | ''; json_mode: boolean
+  key_label: string; key_help: string; note?: string; model_hint?: string; private?: boolean
+  options: { scope?: { label: string; choices: AITemplateChoice[]; default: string }; folder_id?: { label: string; placeholder: string } }
+}
+export interface AICatalog { templates: AITemplate[]; private_hosts: boolean; ca_bundle: boolean; secret_ready: boolean }
+export interface AIModels { ok: boolean; models: string[]; message: string }
 export interface AIRoleSetting { provider_id: string; model: string }
 export interface AIPrice { in: number; out: number }
 export interface AISettings {
@@ -148,7 +174,7 @@ export interface PoolSummary {
 export interface VacancyPoolSummary { summary: PoolSummary | null; stale: boolean; pool: number }
 
 export interface Invite { id: string; role: 'admin' | 'recruiter'; email: string; created_at: string; expires_at: string; token: string | null }
-export interface InviteInfo { organization_name: string; role: 'admin' | 'recruiter'; email: string; expires_at: string }
+export interface InviteInfo { organization_name: string; role: 'admin' | 'recruiter'; email: string; expires_at: string; password_rules?: string }
 
 export interface SystemStatus {
   version: string; uptime_seconds: number; mode: 'local' | 'server'; jobs_mode: string; database: string
@@ -163,3 +189,16 @@ export interface TransferProgress {
   state: 'idle' | 'running' | 'done' | 'error'; server: string; error: string
   vacancies: number; vacancies_total: number; candidates: number; candidates_total: number; skipped: number
 }
+
+// Личные настройки: внешний вид и состояние интерфейса (хранятся на сервере у пользователя).
+export type BgMode = 'none' | 'image' | 'color' | 'gradient'
+export type Density = 'compact' | 'normal' | 'comfortable'
+export type Column = 'score' | 'coverage' | 'recommendation' | 'decision' | 'uploaded' | 'consent'
+export interface Appearance {
+  bg_mode: BgMode; bg_image: string; bg_color: string; gradient: string[]; gradient_angle: number
+  dim: number; panel_opacity: number; blur: boolean; accent: string; density: Density; font_scale: number
+  motion: 'system' | 'reduce'; contrast: 'normal' | 'high'
+}
+export interface UIState { rail_collapsed: boolean; evidence_open: boolean; columns: Column[] }
+export interface Prefs { appearance: Appearance; ui: UIState; background_version: number }
+export interface CandidateListItem extends Candidate { vacancy_title: string }

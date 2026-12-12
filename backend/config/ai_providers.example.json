@@ -4,6 +4,7 @@
     {"name": "cloudru-fast", "type": "openai_compatible", "base_url": "https://foundation-models.api.cloud.ru/v1", "model": "openai/gpt-oss-120b", "api_key_env": "CLOUDRU_API_KEY"},
     {"name": "cloudru-strong", "type": "openai_compatible", "base_url": "https://foundation-models.api.cloud.ru/v1", "model": "GigaChat/GigaChat-Ultra", "api_key_env": "CLOUDRU_API_KEY"},
     {"name": "yandex-fallback", "type": "openai_compatible", "base_url": "https://llm.api.cloud.yandex.net/v1", "model": "gpt://<folder_id>/yandexgpt/latest", "api_key_env": "YANDEX_API_KEY"},
+    {"name": "gigachat", "type": "gigachat", "model": "GigaChat-2-Max", "scope": "GIGACHAT_API_CORP", "auth_key_env": "GIGACHAT_AUTH_KEY"},
     {"name": "mock", "type": "mock"}
   ],
   "roles": {"fast": "cloudru-fast", "strong": "cloudru-strong", "fallback": "yandex-fallback"}

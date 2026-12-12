@@ -7,6 +7,7 @@
 """
 import json
 import logging
+import os
 import threading
 import time
 from collections import Counter
@@ -16,7 +17,9 @@ from typing import TypeVar
 
 from pydantic import BaseModel, ValidationError
 
+from . import gigachat
 from .base import TRANSIENT, LLMRequest, LLMResponse, Provider, ProviderError
+from .gigachat import GigaChatProvider
 from .mock import MockProvider
 from .openai_compat import OpenAICompatibleProvider
 
@@ -35,6 +38,15 @@ def build_provider(cfg: dict) -> Provider:
             api_key_env=cfg.get("api_key_env"), timeout=cfg.get("timeout", 120.0),
             json_mode=cfg.get("json_mode", True), extra_headers=cfg.get("headers"),
             max_concurrency=cfg.get("max_concurrency", 8),
+        )
+    if kind == "gigachat":
+        # Ключ авторизации — из переменной окружения, как и ключи остальных провайдеров в конфиге сервера.
+        env = cfg.get("auth_key_env") or cfg.get("api_key_env")
+        return GigaChatProvider(
+            name=cfg["name"], model=cfg["model"], auth_key=os.environ.get(env, "") if env else "",
+            scope=cfg.get("scope", "GIGACHAT_API_PERS"), base_url=cfg.get("base_url", gigachat.API_URL),
+            timeout=cfg.get("timeout", 120.0), json_mode=cfg.get("json_mode", False),
+            max_concurrency=cfg.get("max_concurrency", 4),
         )
     raise ValueError(f"Неизвестный тип провайдера: {kind}")
 

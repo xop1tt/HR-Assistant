@@ -93,6 +93,12 @@ class CandidateOut(BaseModel):
     consent: str = "unknown"
 
 
+class CandidateListItem(CandidateOut):
+    """Кандидат в общем списке по всем вакансиям."""
+
+    vacancy_title: str
+
+
 class CandidateDetail(CandidateOut):
     analysis: AnalysisOut | None
     anonymized_text: str
