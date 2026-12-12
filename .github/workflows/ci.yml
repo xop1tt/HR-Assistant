@@ -106,6 +106,36 @@ jobs:
           python engine/build.py
           python engine/smoke.py engine/dist/hra-engine
 
+  engine:
+    # Локальный движок на Windows и Mac собирается так же, как в релизе. Без этой проверки ошибки
+    # движка на этих системах всплывали только при выпуске версии, уже после слияния в beta.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults: { run: { shell: bash, working-directory: desktop } }
+    env:
+      # Консоль раннера Windows в cp1252: русские сообщения сборки и проверки движка без этого падают.
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: "22", cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.13", cache: pip, cache-dependency-path: "backend/requirements.txt" }
+      - name: Локальный движок собирается и работает
+        run: |
+          # Те же условия, что в release.yml: на Mac только готовая сборка cryptography.
+          EXTRA=""
+          [ "$RUNNER_OS" = macOS ] && EXTRA="--only-binary=cryptography"
+          # shellcheck disable=SC2086
+          python -m pip install $EXTRA -r ../backend/requirements.txt -r engine/requirements.txt
+          python engine/build.py
+          python engine/smoke.py engine/dist/hra-engine
+
   stack:
     # Прод-стенд целиком, как на VPS: образы из Dockerfile, PostgreSQL с ролью приложения
     # без владения таблицами, S3 (SeaweedFS вместо облачного), воркер очереди, Caddy.
@@ -125,7 +155,7 @@ jobs:
       - name: Сборка и запуск
         run: $COMPOSE up -d --build
       - name: Смоук-тест
-        run: python3 ../scripts/smoke_test.py http://localhost --full --wait 240
+        run: python3 ../scripts/smoke_test.py http://localhost:8080 --full --wait 240
       - name: Логи при ошибке
         if: failure()
         run: $COMPOSE ps -a && $COMPOSE logs --no-color --tail=200

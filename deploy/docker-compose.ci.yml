@@ -9,3 +9,9 @@ services:
     restart: on-failure:10   # SeaweedFS поднимается несколько секунд
     depends_on:
       s3: { condition: service_started }
+  web:
+    # На раннерах CI порты 80 и 443 бывают заняты другими службами: стенд слушает только 8080
+    # на localhost, HTTPS здесь не нужен (SITE_ADDRESS=:80 в ci.env).
+    ports: !override
+      - "127.0.0.1:8080:80"
+
