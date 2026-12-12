@@ -1,4 +1,5 @@
 """Этап 3: каталог провайдеров, список моделей, GigaChat, несколько учётных записей одного провайдера."""
+import base64
 import json
 
 import httpx
@@ -8,7 +9,8 @@ from app.ai import gigachat
 from app.config import get_settings
 
 KEY = "sk-test-0123456789abcd"
-AUTH = "Z2lnYS1jbGllbnQ6c2VjcmV0LXNlY3JldA=="
+# Фиктивный ключ авторизации GigaChat (base64 от «client_id:secret»), собирается в коде.
+AUTH = base64.b64encode(b"giga-client:secret-secret").decode()
 
 
 @pytest.fixture
