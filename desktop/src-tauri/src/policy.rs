@@ -230,6 +230,15 @@ mod tests {
     }
 
     #[test]
+    fn example_policy_from_docs_is_valid() {
+        let (p, bad) = parse_json(include_bytes!("../../../deploy/desktop-policy/policy.example.json")).unwrap();
+        let (p, problems) = p.validated();
+        assert!(bad.is_empty() && problems.is_empty(), "{bad:?} {problems:?}");
+        let l = p.locked();
+        assert!(l.server_url && l.channel && l.updates && l.auto_download && l.auto_install && l.proxy);
+    }
+
+    #[test]
     fn empty_server_url_means_local_only() {
         let (p, problems) = parse_json(br#"{"server_url":""}"#).unwrap().0.validated();
         assert!(problems.is_empty());

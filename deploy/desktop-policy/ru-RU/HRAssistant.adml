@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitionResources xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                           revision="1.0" schemaVersion="1.0"
+                           xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <displayName>HR Assistant</displayName>
+  <description>Настольная программа HR Assistant</description>
+  <resources>
+    <stringTable>
+      <string id="SUPPORTED_HRA_1">HR Assistant с поддержкой политики</string>
+      <string id="HRAssistant">HR Assistant</string>
+      <string id="Updates">Обновления</string>
+      <string id="ServerUrl">Адрес сервера компании</string>
+      <string id="ServerUrl_Explain">Программа работает только с этим сервером: https://адрес (http — только localhost). Оставьте поле пустым, чтобы программа работала только на этом компьютере (локальный режим). Пользователь не может изменить режим работы и адрес.
+
+Не задано: режим и адрес выбирает пользователь в настройках.</string>
+      <string id="ProxyUrl">Прокси-сервер</string>
+      <string id="ProxyUrl_Explain">Прокси для окна программы, проверки обновлений и запросов локального движка к провайдерам ИИ и площадкам с резюме: http://хост:порт или socks5://хост:порт. Логин и пароль в адресе не поддерживаются: разрешите адреса программы на прокси без проверки пользователя или используйте системный прокси.
+
+Не задано: системные настройки прокси. На macOS окно программы всегда идёт через системный прокси.</string>
+      <string id="UpdatesEnabled">Обновления программы</string>
+      <string id="UpdatesEnabled_Explain">Отключено: программа не обращается за обновлениями, новые версии ставит администратор (например, MSI через групповую политику, SCCM или Intune).
+Включено: программа проверяет обновления (если установлена на компьютер в Program Files, только сообщает о новой версии).
+Не задано: решает пользователь.</string>
+      <string id="UpdateChannel">Канал обновлений</string>
+      <string id="UpdateChannel_Explain">Стабильный или бета-канал. Пользователь не может его сменить.</string>
+      <string id="ChannelStable">Стабильный</string>
+      <string id="ChannelBeta">Бета (предварительные версии)</string>
+      <string id="AutoDownload">Скачивать обновления автоматически</string>
+      <string id="AutoDownload_Explain">Включено или отключено: так и будет, пользователь не изменит. Не задано: решает пользователь.</string>
+      <string id="AutoInstall">Устанавливать обновление при закрытии программы</string>
+      <string id="AutoInstall_Explain">Включено или отключено: так и будет, пользователь не изменит. Не задано: решает пользователь.</string>
+    </stringTable>
+    <presentationTable>
+      <presentation id="ServerUrl"><textBox refId="ServerUrl"><label>Адрес сервера (пусто — только этот компьютер):</label></textBox></presentation>
+      <presentation id="ProxyUrl"><textBox refId="ProxyUrl"><label>Адрес прокси:</label></textBox></presentation>
+      <presentation id="UpdateChannel"><dropdownList refId="UpdateChannel" noSort="true" defaultItem="0">Канал:</dropdownList></presentation>
+    </presentationTable>
+  </resources>
+</policyDefinitionResources>
