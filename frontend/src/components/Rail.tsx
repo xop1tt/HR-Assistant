@@ -5,10 +5,10 @@ import { MenuButton } from './Overlay'
 import { SOURCE_LINK, initials } from './TopBar'
 
 // Полоса разделов слева: сверху учётная запись, затем разделы с количеством, внизу настройки.
-// Кнопка сворачивания внизу, а на macOS в программе — в заголовке окна (hideToggle).
-export function Rail({ user, route, vacancyId, counts, collapsed, onToggle, hideToggle, settingsOpen, go, onChangePassword, onLogout }: {
+// Кнопка сворачивания внизу.
+export function Rail({ user, route, vacancyId, counts, collapsed, onToggle, settingsOpen, go, onChangePassword, onLogout }: {
   user: User; route: Route; vacancyId: string | null; counts: { vacancies: number; candidates: number }
-  collapsed: boolean; onToggle: () => void; hideToggle?: boolean; settingsOpen?: boolean; go: (r: Route) => void
+  collapsed: boolean; onToggle: () => void; settingsOpen?: boolean; go: (r: Route) => void
   onChangePassword: () => void; onLogout: () => void
 }) {
   const inVacancy = route.page === 'vacancies' && !!route.vacancyId
@@ -47,7 +47,7 @@ export function Rail({ user, route, vacancyId, counts, collapsed, onToggle, hide
       {link('chart', 'Отчёты', route.page === 'reports', () => go({ page: 'reports' }))}
       <div className="rail-bottom">
         {link('gear', 'Настройки', !!settingsOpen || route.page === 'settings', () => go({ page: 'settings' }))}
-        {!hideToggle && link(collapsed ? 'expand' : 'collapse', collapsed ? 'Развернуть меню' : 'Свернуть меню', false, onToggle)}
+        {link(collapsed ? 'expand' : 'collapse', collapsed ? 'Развернуть меню' : 'Свернуть меню', false, onToggle)}
       </div>
     </nav>
   )

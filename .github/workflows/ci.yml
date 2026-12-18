@@ -75,45 +75,8 @@ jobs:
         run: npm audit --audit-level=high
 
   desktop:
-    # Настольный клиент (Tauri): тесты Rust, сборка окна настроек, отладочная сборка под Linux
-    # и локальный движок (backend в PyInstaller) с проверкой «запуск → вход → анализ резюме».
-    runs-on: ubuntu-22.04
-    timeout-minutes: 30
-    defaults: { run: { working-directory: desktop } }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: { node-version: "22", cache: npm, cache-dependency-path: desktop/package-lock.json }
-      - name: Системные библиотеки для Tauri
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev
-      - run: npm ci --ignore-scripts
-      - run: npm run ui:build
-      - name: Тесты и сборка
-        working-directory: desktop/src-tauri
-        run: |
-          cargo test --locked
-          cargo build --locked
-      - name: Аудит зависимостей npm
-        run: npm audit --audit-level=high
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with: { python-version: "3.13", cache: pip, cache-dependency-path: "backend/requirements*.txt" }
-      - name: Локальный движок собирается и работает
-        run: |
-          python -m pip install -r ../backend/requirements.txt -c ../backend/requirements-lock.txt -r engine/requirements.txt
-          python engine/build.py
-          python engine/smoke.py engine/dist/hra-engine
-
-  desktop-native:
-    # Код программы для Windows и Mac (заголовок окна на macOS, установка обновлений из .dmg
-    # и NSIS) собирается только на своих системах: без этой проверки ошибка всплыла бы при выпуске.
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    # Настольная программа (Tauri, только Windows): тесты Rust, clippy, окно настроек, аудит npm.
+    runs-on: windows-latest
     timeout-minutes: 30
     defaults: { run: { shell: bash, working-directory: desktop } }
     steps:
@@ -128,15 +91,13 @@ jobs:
         run: |
           cargo test --locked
           cargo clippy --locked --all-targets -- -D warnings
+      - name: Аудит зависимостей npm
+        run: npm audit --audit-level=high
 
   engine:
-    # Локальный движок на Windows и Mac собирается так же, как в релизе. Без этой проверки ошибки
-    # движка на этих системах всплывали только при выпуске версии, уже после слияния в beta.
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-15-intel]
-    runs-on: ${{ matrix.os }}
+    # Локальный движок (backend в PyInstaller) собирается так же, как в релизе, и проходит проверку
+    # «запуск → вход → анализ резюме»; установщик MSI тоже собирается.
+    runs-on: windows-latest
     timeout-minutes: 60
     defaults: { run: { shell: bash, working-directory: desktop } }
     env:
@@ -151,17 +112,12 @@ jobs:
         with: { python-version: "3.13", cache: pip, cache-dependency-path: "backend/requirements*.txt" }
       - name: Локальный движок собирается и работает
         run: |
-          # Те же условия, что в release.yml: на Mac только готовая сборка cryptography.
-          EXTRA=""
-          [ "$RUNNER_OS" = macOS ] && EXTRA="--only-binary=cryptography"
-          # shellcheck disable=SC2086
-          python -m pip install $EXTRA -r ../backend/requirements.txt -c ../backend/requirements-lock.txt -r engine/requirements.txt
+          python -m pip install -r ../backend/requirements.txt -c ../backend/requirements-lock.txt -r engine/requirements.txt
           python engine/build.py
           python engine/smoke.py engine/dist/hra-engine
-      - name: Установщик MSI собирается (Windows)
+      - name: Установщик MSI собирается
         # MSI выпускается только в стабильном канале (слияние в main): без этой проверки ошибка
         # в его настройке (WiX) всплыла бы уже при выпуске стабильной версии.
-        if: runner.os == 'Windows'
         run: |
           npm ci --ignore-scripts
           npx tauri build --ci --config '{"version":"0.0.1"}' --config src-tauri/tauri.engine.json --bundles msi

@@ -56,8 +56,6 @@ def main() -> None:
         cmd += ["--collect-submodules", m]
     for m in EXCLUDE:
         cmd += ["--exclude-module", m]
-    if sys.platform == "darwin":
-        cmd += ["--osx-bundle-identifier", "dev.xop1tt.hr-assistant.engine"]
     cmd.append(str(HERE / "entry.py"))
     run(cmd, BACKEND)
 

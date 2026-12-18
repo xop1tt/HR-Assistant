@@ -13,12 +13,9 @@ export const SOURCE_LINK = SOURCE_URL
 export const initials = (s: string) => s.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((x) => x[0]!.toUpperCase()).join('') || '?'
 
 // Верхняя панель: где я (хлебные крошки), поиск и команды (Ctrl+K), уведомления.
-// На macOS в программе она же заголовок окна: во всю ширину, за неё окно перетаскивают,
-// слева место под кнопки окна и кнопка сворачивания меню.
-export function TopBar({ user, crumbs, vacancies, go, onNewVacancy, onChangePassword, titlebar, railCollapsed, onToggleRail }: {
+export function TopBar({ user, crumbs, vacancies, go, onNewVacancy, onChangePassword }: {
   user: User; crumbs: Crumb[]; vacancies: VacancySummary[]; go: (r: Route) => void
   onNewVacancy: () => void; onChangePassword: () => void
-  titlebar?: boolean; railCollapsed?: boolean; onToggleRail?: () => void
 }) {
   const [palette, setPalette] = useState(false)
   useEffect(() => {
@@ -29,16 +26,10 @@ export function TopBar({ user, crumbs, vacancies, go, onNewVacancy, onChangePass
     return () => window.removeEventListener('keydown', onKey)
   }, [])
   const admin = user.role === 'admin'
-  // Перетаскивание окна: data-tauri-drag-region срабатывает на самом элементе, а не на вложенных.
-  const drag = titlebar ? { 'data-tauri-drag-region': '' } : {}
 
   return (
-    <header className={titlebar ? 'topbar titlebar no-print' : 'topbar no-print'} {...drag}
-      onDoubleClick={titlebar ? (e) => { if (e.target !== e.currentTarget) e.stopPropagation() } : undefined}>
-      {titlebar && onToggleRail && <button className="icon-btn" onClick={onToggleRail}
-        aria-label={railCollapsed ? 'Развернуть меню' : 'Свернуть меню'} title={railCollapsed ? 'Развернуть меню' : 'Свернуть меню'}>
-        <Icon name="sidebar" /></button>}
-      <nav className="crumbs" aria-label="Вы здесь" {...drag}>
+    <header className="topbar no-print">
+      <nav className="crumbs" aria-label="Вы здесь">
         <ol>
           {crumbs.map((c, i) => (
             <li key={i}>{c.to && i < crumbs.length - 1
@@ -50,7 +41,6 @@ export function TopBar({ user, crumbs, vacancies, go, onNewVacancy, onChangePass
       <button className="search-btn" onClick={() => setPalette(true)} aria-label="Поиск вакансий и кандидатов, Ctrl+K">
         <Icon name="search" /><span className="lbl">Поиск вакансий и кандидатов</span><kbd>Ctrl K</kbd>
       </button>
-      {titlebar && <div className="grow" {...drag} />}
       <Notifications go={go} admin={admin} />
       {palette && <CommandPalette user={user} vacancies={vacancies} go={go} onNewVacancy={onNewVacancy} onChangePassword={onChangePassword} onClose={() => setPalette(false)} />}
     </header>

@@ -25,16 +25,11 @@ import { SourceSearch, useSourceLoginReturn } from './components/ResumeSources'
 import { Backdrop, PrefsProvider, usePrefs } from './components/Appearance'
 import { MenuButton, OverlayProvider, useConfirm, useToast } from './components/Overlay'
 import type { Candidate, CandidateDetail, Matrix, User, Vacancy, VacancySummary } from './types'
-import { onDesktopOpen, overlayTitlebar } from './desktop'
+import { onDesktopOpen } from './desktop'
 
 import { MAX_COMPARE, useRoute, type Route, type SettingsSection } from './router'
 import { OwnerContext } from './ui'
 
-// На macOS в программе системный заголовок скрыт: верхняя строка интерфейса служит заголовком окна.
-const TITLEBAR = overlayTitlebar()
-if (TITLEBAR) document.documentElement.classList.add('titlebar-overlay')
-// Пока рабочего места нет (вход, загрузка), окно можно перетаскивать за верхнюю полосу.
-const dragStrip = TITLEBAR ? <div className="drag-strip" data-tauri-drag-region="" /> : null
 
 export default function App() {
   const [user, setUser] = useState<User | null | undefined>(undefined)
@@ -47,14 +42,14 @@ export default function App() {
     api.me().then(setUser).catch(() => setUser(null))
   }, [])
 
-  if (user === undefined) return <>{dragStrip}<div className="empty">Загрузка…</div></>
+  if (user === undefined) return <div className="empty">Загрузка…</div>
   const inviteToken = /^#\/invite\/([\w-]+)/.exec(location.hash)?.[1]
-  if (user === null && inviteToken) return <>{dragStrip}<InviteScreen token={inviteToken} onSignedIn={setUser} /></>
-  if (user === null) return <>{dragStrip}<AuthScreen notice={notice} onSignedIn={(u) => { setNotice(''); setUser(u) }} /></>
+  if (user === null && inviteToken) return <InviteScreen token={inviteToken} onSignedIn={setUser} />
+  if (user === null) return <AuthScreen notice={notice} onSignedIn={(u) => { setNotice(''); setUser(u) }} />
   if (user.must_change_password || changing) {
-    return <>{dragStrip}<ChangePassword forced={user.must_change_password} expired={user.password_expired} rules={user.password_rules}
+    return <ChangePassword forced={user.must_change_password} expired={user.password_expired} rules={user.password_rules}
       onCancel={user.must_change_password ? undefined : () => setChanging(false)}
-      onDone={async () => { setChanging(false); setUser(await api.me()) }} /></>
+      onDone={async () => { setChanging(false); setUser(await api.me()) }} />
   }
   // Настройки внешнего вида хранятся на сервере у пользователя, поэтому подключаем их после входа.
   return (
@@ -283,8 +278,7 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
   const loading = <div className="empty">Загрузка…</div>
   const toggleRail = () => setUI({ rail_collapsed: !prefs.ui.rail_collapsed })
   const topbar = <TopBar user={user} crumbs={crumbs} vacancies={vacancies} go={go}
-    onNewVacancy={() => setWizard(true)} onChangePassword={onChangePassword}
-    titlebar={TITLEBAR} railCollapsed={prefs.ui.rail_collapsed} onToggleRail={toggleRail} />
+    onNewVacancy={() => setWizard(true)} onChangePassword={onChangePassword} />
 
   const body = (() => {
     switch (route.page) {
@@ -347,14 +341,13 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
   return (
     <OwnerContext.Provider value={admin}>
     <div className={prefs.ui.rail_collapsed ? 'shell rail-collapsed' : 'shell'}>
-      {TITLEBAR && topbar}
       <div className="shell-row">
         <Rail user={user} route={route} vacancyId={vacancyId} go={go} settingsOpen={!!settings}
           counts={{ vacancies: vacancies.length, candidates: totalCandidates }}
-          collapsed={prefs.ui.rail_collapsed} onToggle={toggleRail} hideToggle={TITLEBAR}
+          collapsed={prefs.ui.rail_collapsed} onToggle={toggleRail}
           onChangePassword={onChangePassword} onLogout={onLogout} />
         <div className="frame">
-          {!TITLEBAR && topbar}
+          {topbar}
           <div className="frame-body">
             <main className="main" id="main" inert={settings ? true : undefined}>
               <div className="main-body">

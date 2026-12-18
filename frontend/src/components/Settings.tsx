@@ -171,7 +171,7 @@ function UpdatesBlock() {
   const lk = lockedOf(s)
   // Программу поставил администратор (или выключил обновления политикой): только сообщаем о новой версии.
   const notifyOnly = (s.update_mode ?? 'auto') !== 'auto'
-  const silent = s.silent_install === true && !notifyOnly
+  const silent = !notifyOnly
   const on = s.updates_supported && !busy
   const a = s.available
   const ready = s.phase === 'ready' && !!s.ready_version

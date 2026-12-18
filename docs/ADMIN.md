@@ -1,6 +1,6 @@
 # Руководство администратора: HR Assistant в компании
 
-Для системных администраторов: как установить настольную программу на рабочие места,
+Для системных администраторов: как установить настольную программу (только Windows) на рабочие места,
 задать её настройки централизованно, пропустить через прокси компании и куда смотреть
 при обращении в поддержку. Сервер для нескольких рекрутеров ставится отдельно, по [DEPLOY.md](DEPLOY.md).
 
@@ -8,7 +8,6 @@
 
 - [Что ставится](#что-ставится)
 - [Установка на Windows](#установка-на-windows)
-- [Установка на macOS и Linux](#установка-на-macos-и-linux)
 - [Централизованная настройка (политика)](#централизованная-настройка-политика)
 - [Обновления в компании](#обновления-в-компании)
 - [Сеть: прокси, проверка HTTPS, какие адреса открыть](#сеть-прокси-проверка-https-какие-адреса-открыть)
@@ -32,12 +31,9 @@
 |---|---|
 | `HR-Assistant_X.Y.Z_windows_x86_64.msi` | Windows, установка **на компьютер** (Program Files), для групповой политики, SCCM, Intune. Только стабильные версии |
 | `HR-Assistant_X.Y.Z_windows_x86_64-setup.exe` | Windows, установка **для одного пользователя** (профиль, без прав администратора), обновляется сама |
-| `HR-Assistant_X.Y.Z_macos_universal.dmg` | macOS (Intel и Apple Silicon) |
-| `HR-Assistant_X.Y.Z_linux_x86_64.deb`, `.AppImage` | Linux |
 | `SHA256SUMS` | контрольные суммы всех файлов |
 
-Требования: Windows 10 или 11, x64; macOS на Intel или Apple Silicon (на Apple Silicon
-локальному движку нужен Rosetta 2); Linux x86_64 с WebKitGTK 4.1.
+Требования: Windows 10 или 11, x64.
 
 ## Установка на Windows
 
@@ -95,15 +91,6 @@ HR-Assistant_X.Y.Z_windows_x86_64-setup.exe /S /D=C:\Apps\HR Assistant
 Как только у проекта появится сертификат, релизы будут подписываться автоматически
 (см. [RELEASING.md](RELEASING.md#3-подпись-windows-кода-по-желанию-нужен-сертификат)).
 
-## Установка на macOS и Linux
-
-* macOS: откройте `.dmg` и перенесите HR Assistant в «Программы» (для Jamf и аналогов — скопируйте
-  `HR Assistant.app` в `/Applications`). Пока программа не нотаризована, при первом запуске macOS
-  предупредит о неизвестном разработчике; после проверки по `SHA256SUMS` можно снять карантин:
-  `xattr -dr com.apple.quarantine "/Applications/HR Assistant.app"`.
-* Linux: `sudo apt install ./HR-Assistant_X.Y.Z_linux_x86_64.deb` (ставится для всех) или файл
-  `.AppImage` в папке пользователя (обновляется сам).
-
 ## Централизованная настройка (политика)
 
 Администратор может задать настройки программы для всех рабочих мест. **Заданный параметр
@@ -122,12 +109,9 @@ HR-Assistant_X.Y.Z_windows_x86_64-setup.exe /S /D=C:\Apps\HR Assistant
 
 Где программа ищет политику (для каждого параметра побеждает первый источник, где он задан):
 
-1. Windows: `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\HR Assistant` (политика компьютера);
-2. Windows: `HKEY_CURRENT_USER\SOFTWARE\Policies\HR Assistant` (политика пользователя);
-3. файл `policy.json`:
-   * Windows: `%ProgramData%\HR Assistant\policy.json`;
-   * macOS: `/Library/Application Support/HR Assistant/policy.json`;
-   * Linux: `/etc/hr-assistant/policy.json`.
+1. `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\HR Assistant` (политика компьютера);
+2. `HKEY_CURRENT_USER\SOFTWARE\Policies\HR Assistant` (политика пользователя);
+3. файл `%ProgramData%\HR Assistant\policy.json`.
 
 Неверное значение (например, адрес сервера по `http://` или прокси без порта) пропускается, остальные
 параметры действуют; причина записывается в журнал программы `desktop.log`.
@@ -150,7 +134,7 @@ Preferences) или файлом [policy.example.reg](../deploy/desktop-policy/p
 Intune: те же параметры можно развернуть через импорт ADMX (Configuration profiles → Templates →
 Imported Administrative templates) или скриптом PowerShell, который пишет значения в реестр.
 
-### Файл policy.json (macOS, Linux, Windows без домена)
+### Файл policy.json (компьютеры без домена)
 
 ```json
 {
@@ -162,14 +146,13 @@ Imported Administrative templates) или скриптом PowerShell, кото�
 ```
 
 Пример со всеми параметрами: [policy.example.json](../deploy/desktop-policy/policy.example.json).
-Файл должен быть доступен на чтение всем и на запись только администраторам (на macOS и Linux —
-владелец root, права 644).
+Файл должен быть доступен на чтение всем и на запись только администраторам.
 
 ## Обновления в компании
 
 | Как установлена программа | Что делают обновления |
 |---|---|
-| setup.exe, `.dmg`, AppImage (папка доступна пользователю на запись) | Проверка канала через 20 секунд после запуска и раз в 6 часов, скачивание, установка при закрытии или по кнопке |
+| setup.exe (папка доступна пользователю на запись) | Проверка канала через 20 секунд после запуска и раз в 6 часов, скачивание, установка при закрытии или по кнопке |
 | MSI в Program Files, или папка программы недоступна на запись | Программа только сообщает о новой версии; ставит её администратор |
 | Политика `UpdatesEnabled = 0` | Программа не обращается за обновлениями вообще |
 
@@ -184,17 +167,16 @@ Imported Administrative templates) или скриптом PowerShell, кото�
 ## Сеть: прокси, проверка HTTPS, какие адреса открыть
 
 **Прокси.** Без политики программа использует системный прокси: окно — настройки Windows
-(в том числе PAC и WPAD) и системный прокси macOS; проверка обновлений и локальный движок — системные
-настройки прокси Windows и macOS или переменные `HTTPS_PROXY`, `NO_PROXY`. Автонастройку прокси
+(в том числе PAC и WPAD); проверка обновлений и локальный движок — системные
+настройки прокси Windows или переменные `HTTPS_PROXY`, `NO_PROXY`. Автонастройку прокси
 (PAC, WPAD) понимает только окно программы, поэтому если в компании прокси задаётся PAC-файлом,
-укажите прокси явно параметром `ProxyUrl`. Он действует на окно (кроме macOS: там окно всегда идёт
-через системный прокси), проверку обновлений, проверку сервера и запросы движка. Прокси с проверкой
+укажите прокси явно параметром `ProxyUrl`. Он действует на окно, проверку обновлений, проверку сервера и запросы движка. Прокси с проверкой
 пользователя (NTLM, Kerberos, логин и пароль) поддерживает только окно программы: для остальных
 запросов разрешите адреса ниже без проверки пользователя. К локальному движку (127.0.0.1)
 программа всегда обращается напрямую.
 
 **Проверка HTTPS (подмена сертификатов прокси).** Окно, проверка обновлений и локальный движок доверяют
-системному хранилищу корневых сертификатов (Windows, Keychain в macOS, `/etc/ssl` в Linux). Корневой
+системному хранилищу корневых сертификатов Windows. Корневой
 сертификат прокси, разосланный групповой политикой, подходит без дополнительной настройки.
 
 **Адреса, которые должны быть доступны:**
@@ -218,11 +200,7 @@ Imported Administrative templates) или скриптом PowerShell, кото�
   подключение к серверу, проверка, скачивание и установка обновлений;
 * `engine.log` — локальный движок (ошибки запуска, миграции базы, сбои запросов к ИИ).
 
-| Система | Папка журналов |
-|---|---|
-| Windows | `%LOCALAPPDATA%\dev.xop1tt.hr-assistant\logs` |
-| macOS | `~/Library/Logs/dev.xop1tt.hr-assistant` |
-| Linux | `~/.local/share/dev.xop1tt.hr-assistant/logs` |
+Папка журналов: `%LOCALAPPDATA%\dev.xop1tt.hr-assistant\logs`.
 
 `desktop.log` больше 2 МБ при запуске переименовывается в `desktop.prev.log`, `engine.log` — в
 `engine.prev.log` при каждом запуске движка. Пароли, токены и ключи в журналы не пишутся.
@@ -230,11 +208,11 @@ Imported Administrative templates) или скриптом PowerShell, кото�
 
 ## Где хранятся данные
 
-| Что | Windows | macOS | Linux |
-|---|---|---|---|
-| Настройки пользователя (`settings.json`) | `%APPDATA%\dev.xop1tt.hr-assistant` | `~/Library/Application Support/dev.xop1tt.hr-assistant` | `~/.config/dev.xop1tt.hr-assistant` |
-| Данные локального режима (база SQLite, файлы резюме, ключ шифрования `secret.key`) | `%LOCALAPPDATA%\dev.xop1tt.hr-assistant\local` | `~/Library/Application Support/dev.xop1tt.hr-assistant/local` | `~/.local/share/dev.xop1tt.hr-assistant/local` |
-| Скачанные обновления | `%LOCALAPPDATA%\dev.xop1tt.hr-assistant\updates` | `~/Library/Caches/dev.xop1tt.hr-assistant/updates` | `~/.cache/dev.xop1tt.hr-assistant/updates` |
+| Что | Папка |
+|---|---|
+| Настройки пользователя (`settings.json`) | `%APPDATA%\dev.xop1tt.hr-assistant` |
+| Данные локального режима (база SQLite, файлы резюме, ключ шифрования `secret.key`) | `%LOCALAPPDATA%\dev.xop1tt.hr-assistant\local` |
+| Скачанные обновления | `%LOCALAPPDATA%\dev.xop1tt.hr-assistant\updates` |
 
 Данные локального режима хранятся в локальном (не перемещаемом) профиле Windows: база SQLite в
 перемещаемом профиле или сетевой папке может испортиться. Прежние версии хранили их в `%APPDATA%`;

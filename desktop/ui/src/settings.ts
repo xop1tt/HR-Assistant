@@ -19,7 +19,6 @@ interface State {
   connecting: boolean
   mode: 'local' | 'server'
   local_available: boolean
-  silent_install: boolean
   update_mode: 'auto' | 'notify' | 'off'
   locked: { server_url: boolean; channel: boolean; updates: boolean; auto_download: boolean; auto_install: boolean; proxy: boolean }
   managed: boolean
@@ -87,7 +86,7 @@ function render(s: State) {
   autoInstall.checked = s.settings.auto_install
   autoInstall.disabled = !updatesOn || !s.settings.auto_download || s.locked.auto_install
   lock(autoInstall.closest('label')!, s.locked.auto_install)
-  show($('auto-install-row'), s.silent_install && !notifyOnly)
+  show($('auto-install-row'), !notifyOnly)
 
   const a = s.available
   const ready = s.phase === 'ready' && s.ready_version
@@ -95,7 +94,7 @@ function render(s: State) {
   if (s.phase === 'checking') text = 'Проверяем канал…'
   else if (s.phase === 'downloading') text = `Скачиваем ${a?.version ?? 'обновление'} и сверяем контрольную сумму…`
   else if (s.phase === 'installing') text = 'Запускаем установку…'
-  else if (ready) text = s.silent_install && s.settings.auto_install
+  else if (ready) text = s.settings.auto_install
     ? `Версия ${s.ready_version} скачана и проверена. Установится, когда вы закроете программу, или установите сейчас.`
     : `Версия ${s.ready_version} скачана, контрольная сумма SHA-256 совпала. Установите, когда удобно.`
   else if (a) text = `Доступна версия ${a.version}${a.version.includes('-') ? ' (бета)' : ''}.`
