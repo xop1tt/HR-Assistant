@@ -3,6 +3,7 @@
 Документация: https://api.hh.ru/openapi/redoc. Поиск и просмотр резюме доступны только
 работодателю с платным доступом к базе резюме; приложение регистрируется на dev.hh.ru.
 """
+import re
 from urllib.parse import urlencode, urlparse
 
 import httpx
@@ -17,6 +18,11 @@ ORDER = {"relevance", "publication_time", "salary_desc", "salary_asc"}
 # Ошибки авторизации, после которых нужно войти заново (токен не обновить).
 RELOGIN = {"token_revoked", "bad_authorization", "application_not_found", "bad-auth-type", "token-revoked",
            "client-id-deleted"}
+
+
+# Идентификатор резюме hh.ru: латиница, цифры и дефис. Он подставляется в путь запроса к API,
+# поэтому «../», «?», «#» и не-ASCII символы (str.isalnum() их пропускает) недопустимы.
+RESUME_ID = re.compile(r"[A-Za-z0-9-]{1,128}")
 
 
 def _api() -> str:
@@ -250,7 +256,7 @@ class HHConnector(Connector):
                           pages=int(body.get("pages") or 0))
 
     def _resume_json(self, token: str, resume_id: str) -> dict:
-        if not resume_id.replace("-", "").isalnum():
+        if not RESUME_ID.fullmatch(resume_id):
             raise SourceError("Неверный идентификатор резюме", "not_found")
         return self._call("GET", f"/resumes/{resume_id}", token).json()
 
@@ -274,7 +280,8 @@ class HHConnector(Connector):
             full = r
         elif url:
             # Ссылку даёт сам hh.ru; ходим по ней, только если она ведёт на тот же API.
-            if urlparse(url).netloc != urlparse(_api()).netloc:
+            target, api = urlparse(url), urlparse(_api())
+            if target.netloc != api.netloc or target.scheme != api.scheme:
                 raise SourceError("hh.ru вернул неожиданную ссылку на контакты", "error")
             full = self._call("GET", url, token).json()
         else:

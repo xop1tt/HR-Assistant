@@ -75,6 +75,8 @@ export interface User {
 
 export interface AuthConfig {
   signup_allowed: boolean; first_run: boolean; local_mode?: boolean
+  // Первый запуск защищён кодом (HRA_SETUP_TOKEN): без него организацию не создать.
+  setup_token_required?: boolean
   // Сотрудники могут зарегистрироваться сами (владелец включил в «Безопасности»).
   join_allowed?: boolean
 }

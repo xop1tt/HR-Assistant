@@ -251,7 +251,7 @@ class SuperJobConnector(Connector):
         return SearchPage(items=items, found=total, page=max(0, query.page), pages=pages)
 
     def _resume_json(self, token: str, resume_id: str) -> dict:
-        if not resume_id.isdigit():
+        if not (resume_id.isascii() and resume_id.isdigit() and len(resume_id) <= 32):
             raise SourceError("Неверный идентификатор резюме", "not_found")
         return self._call("GET", f"/2.0/resumes/{resume_id}/", token).json()
 
@@ -267,7 +267,7 @@ class SuperJobConnector(Connector):
                          url=str(r.get("link") or ""), updated_at=updated)
 
     def contacts(self, token: str, resume_id: str) -> list[Contact]:
-        if not resume_id.isdigit():
+        if not (resume_id.isascii() and resume_id.isdigit() and len(resume_id) <= 32):
             raise SourceError("Неверный идентификатор резюме", "not_found")
         # Открытие в пределах тарифа. Отдельную покупку резюме за деньги программа не делает.
         body = self._call("GET", f"/2.0/hr/resumes/{resume_id}/open/", token).json()

@@ -25,7 +25,9 @@ def safe_name(name: str) -> str:
     return base[-200:]
 
 
-def unpack_zip(data: bytes) -> list[tuple[str, bytes, str]]:
+def unpack_zip(data: bytes, limit: int = MAX_FILES) -> list[tuple[str, bytes, str]]:
+    """Резюме из архива. limit — сколько ещё файлов можно принять в этой загрузке: распаковывается
+    не больше limit + 1 файла (лишний — чтобы вызывающий увидел превышение и сообщил о лимите)."""
     if len(data) > ZIP_MAX_BYTES:
         raise ZipError("Архив больше 100 МБ")
     try:
@@ -46,13 +48,18 @@ def unpack_zip(data: bytes) -> list[tuple[str, bytes, str]]:
                 continue
             if info.file_size > per_file:
                 continue
-            total += info.file_size
-            if total > ZIP_MAX_UNPACKED or len(out) >= MAX_FILES:
+            if len(out) > limit:
+                break  # места в этой загрузке больше нет: вызывающий сообщит о лимите, остальное не распаковываем
+            if total + info.file_size > ZIP_MAX_UNPACKED or len(out) >= MAX_FILES:
                 raise ZipError(f"В архиве слишком много данных: не больше {MAX_FILES} резюме и 200 МБ")
             with zf.open(info) as fh:
                 content = fh.read(per_file + 1)  # не доверяем заявленному размеру
+            # Считаем то, что реально распаковалось: заявленный в архиве размер можно подделать.
+            total += len(content)
             if len(content) > per_file:
                 continue
+            if total > ZIP_MAX_UNPACKED:
+                raise ZipError(f"В архиве слишком много данных: не больше {MAX_FILES} резюме и 200 МБ")
             out.append((name, content, CONTENT_TYPES[ext]))
     if not out:
         raise ZipError("В архиве нет резюме в PDF, DOCX, DOC, RTF, ODT или TXT")

@@ -47,9 +47,9 @@ def _expires(value, now: float) -> float:
 class GigaChatProvider(OpenAICompatibleProvider):
     def __init__(self, name: str, model: str, auth_key: str | None, scope: str = "GIGACHAT_API_PERS",
                  base_url: str = API_URL, oauth_url: str = OAUTH_URL, timeout: float = 120.0,
-                 json_mode: bool = False, max_concurrency: int = 4):
+                 json_mode: bool = False, max_concurrency: int = 4, guard_private: bool = False):
         super().__init__(name=name, base_url=base_url, model=model, api_key=None, timeout=timeout,
-                         json_mode=json_mode, max_concurrency=max_concurrency)
+                         json_mode=json_mode, max_concurrency=max_concurrency, guard_private=guard_private)
         if scope not in SCOPES:
             raise ProviderError(f"{name}: неизвестная область доступа {scope}", kind="key")
         self.auth_key = (auth_key or "").strip()

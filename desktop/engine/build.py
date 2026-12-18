@@ -31,7 +31,8 @@ COLLECT = ["app", "uvicorn", "alembic", "sqlalchemy.dialects.sqlite", "truststor
 
 def run(cmd: list[str], cwd: Path) -> None:
     print("+", " ".join(cmd), flush=True)
-    subprocess.run(cmd, cwd=cwd, check=True, shell=os.name == "nt" and cmd[0] == "npm")
+    # shell только для npm в Windows (там это npm.cmd); команды — постоянные списки этого скрипта сборки.
+    subprocess.run(cmd, cwd=cwd, check=True, shell=os.name == "nt" and cmd[0] == "npm")  # nosec B602
 
 
 def main() -> None:

@@ -1,0 +1,9 @@
+# Осознанные исключения Trivy (workflow Security). У каждого — причина; пересматривайте при изменениях.
+misconfigurations:
+  - id: DS-0002
+    paths: ["frontend/Dockerfile"]
+    statement: >-
+      Образ веб-сервера (Caddy) работает от root, как официальный образ caddy: ему нужны порты 80/443 и
+      запись сертификатов в существующий том caddy_data. Права урезаны в deploy/docker-compose.prod.yml:
+      cap_drop ALL, только NET_BIND_SERVICE, no-new-privileges. Переход на непривилегированного пользователя
+      требует переноса прав на томах у уже установленных серверов (docs/SECURITY_AUDIT.md).

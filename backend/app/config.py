@@ -81,6 +81,12 @@ class Settings(BaseSettings):
     # Вход. Регистрация новой организации: всегда разрешена для самой первой,
     # дальше — только если allow_signup (например, для SaaS).
     allow_signup: bool = False
+    # Код первого запуска: если задан, первую организацию (и её администратора) можно создать только с ним.
+    # Без кода первым администратором станет любой, кто первым откроет только что развёрнутый сервер.
+    setup_token: str = ""
+    # Документация API (/api/docs, /api/openapi.json). На сервере в интернете её лучше выключить:
+    # она перечисляет все адреса API для любого посетителя.
+    api_docs: bool = True
     session_ttl_hours: int = 12
     cookie_secure: bool = True  # в разработке по http выставьте HRA_COOKIE_SECURE=false
     login_max_attempts: int = 5

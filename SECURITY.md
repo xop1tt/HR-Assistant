@@ -24,3 +24,10 @@ GitHub Security Advisory; если хотите, укажем вас в благ
 Продукт обрабатывает резюме, то есть персональные данные. Никогда не прикладывайте
 настоящие резюме к issue, pull request или отчёту об уязвимости: используйте
 выдуманные данные.
+
+## Автоматические проверки
+
+Каждый pull request и еженедельное расписание проверяют код, зависимости, образы Docker и сами
+workflow: CodeQL, Bandit, Semgrep (свои правила `scripts/semgrep/hra.yml`), pip-audit, npm audit,
+cargo deny и cargo audit, gitleaks, Trivy, zizmor и actionlint. Что именно проверяется, пороги,
+результаты последнего аудита и оставшиеся риски — [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md).

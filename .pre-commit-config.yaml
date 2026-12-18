@@ -11,3 +11,9 @@ repos:
         args: ["--maxkb=1024"]
       - id: detect-private-key
       - id: check-merge-conflict
+  - repo: https://github.com/PyCQA/bandit
+    rev: 1.9.4
+    hooks:
+      - id: bandit
+        # Как в CI (workflow Security): средняя и высокая серьёзность при средней и высокой уверенности.
+        args: ["-ll", "-ii", "-x", "scripts/semgrep,backend/tests"]

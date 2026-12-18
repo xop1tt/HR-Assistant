@@ -11,7 +11,7 @@ from ..audit import audit
 from ..models import Candidate, ResumeSource
 from ..services import sources as svc
 from ..sources import CATALOG, CONNECTORS, UNAVAILABLE, SourceError
-from ..sources.base import SearchQuery
+from ..sources.base import SearchQuery, web_url
 from . import schemas as s
 from .deps import Ctx, admin_ctx, ctx
 from .routes import _cand_out, _candidate, _limit, _limit_message, _vacancy
@@ -320,7 +320,8 @@ def search_resumes(vacancy_id: str, source_id: str, body: SearchIn, c: Ctx = Dep
     audit(c.db, c.org, c.user.id, "source.search", "vacancy", v.id, source=src.kind, text=body.text[:200],
           found=page.found)
     c.db.commit()
-    return SearchOut(items=[SearchItemOut(**it.__dict__, imported=it.id in done) for it in page.items],
+    return SearchOut(items=[SearchItemOut(**{**it.__dict__, "url": web_url(it.url)}, imported=it.id in done)
+                            for it in page.items],
                      found=page.found, page=page.page, pages=page.pages)
 
 

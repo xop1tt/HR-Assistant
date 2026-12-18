@@ -182,3 +182,15 @@ def clean(value) -> str:
     text = html.unescape(text)
     lines = [re.sub(r"[ \t ]+", " ", ln).strip() for ln in text.splitlines()]
     return "\n".join(ln for ln in lines if ln)
+
+
+def web_url(value) -> str:
+    """Ссылка из ответа площадки или чужих данных для показа в интерфейсе: только http(s).
+    javascript:, data: и прочие схемы отбрасываются, чтобы ссылка не стала XSS в карточке кандидата."""
+    from urllib.parse import urlparse
+
+    text = str(value or "").strip()
+    if not text or any(ch.isspace() or not ch.isprintable() for ch in text):
+        return ""
+    u = urlparse(text)
+    return text if u.scheme in ("https", "http") and u.netloc else ""
