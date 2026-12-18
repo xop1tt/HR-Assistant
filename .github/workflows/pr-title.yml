@@ -1,0 +1,28 @@
+name: PR title
+# В beta слияние только squash: заголовок PR становится сообщением коммита, по нему
+# workflow Release считает версию. Формат Conventional Commits:
+#   feat: …  fix: …  perf: …  docs: …  chore: …  ci: …  test: …  refactor: …  build: …
+#   feat(api)!: …  — несовместимое изменение (или строка «BREAKING CHANGE: …» в описании PR)
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  conventional-title:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Заголовок в формате Conventional Commits
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          re='^(feat|fix|perf|security|docs|chore|ci|test|refactor|build|style|revert)(\([^)]+\))?!?: .+'
+          if [[ "$TITLE" =~ $re ]]; then
+            echo "ok: $TITLE"
+          else
+            echo "::error::Заголовок PR «$TITLE» не в формате Conventional Commits, например «feat: выбор канала обновлений». От него зависит номер следующей версии."
+            exit 1
+          fi

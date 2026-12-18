@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Шаблон групповой политики настольной программы HR Assistant (см. docs/ADMIN.md).
+     Скопируйте HRAssistant.admx в %SystemRoot%\PolicyDefinitions (или в центральное хранилище
+     \\домен\SYSVOL\домен\Policies\PolicyDefinitions), а ru-RU\HRAssistant.adml и en-US\HRAssistant.adml —
+     в одноимённые подпапки. Параметры пишутся в HKLM или HKCU\SOFTWARE\Policies\HR Assistant. -->
+<policyDefinitions xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   revision="1.0" schemaVersion="1.0"
+                   xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <policyNamespaces>
+    <target prefix="hrassistant" namespace="Xop1tt.Policies.HRAssistant" />
+  </policyNamespaces>
+  <resources minRequiredRevision="1.0" />
+  <supportedOn>
+    <definitions>
+      <definition name="SUPPORTED_HRA_1" displayName="$(string.SUPPORTED_HRA_1)" />
+    </definitions>
+  </supportedOn>
+  <categories>
+    <category name="HRAssistant" displayName="$(string.HRAssistant)" />
+    <category name="Updates" displayName="$(string.Updates)">
+      <parentCategory ref="HRAssistant" />
+    </category>
+  </categories>
+  <policies>
+    <policy name="ServerUrl" class="Both" displayName="$(string.ServerUrl)" explainText="$(string.ServerUrl_Explain)"
+            presentation="$(presentation.ServerUrl)" key="SOFTWARE\Policies\HR Assistant">
+      <parentCategory ref="HRAssistant" />
+      <supportedOn ref="SUPPORTED_HRA_1" />
+      <elements>
+        <text id="ServerUrl" valueName="ServerUrl" maxLength="2048" />
+      </elements>
+    </policy>
+    <policy name="ProxyUrl" class="Both" displayName="$(string.ProxyUrl)" explainText="$(string.ProxyUrl_Explain)"
+            presentation="$(presentation.ProxyUrl)" key="SOFTWARE\Policies\HR Assistant">
+      <parentCategory ref="HRAssistant" />
+      <supportedOn ref="SUPPORTED_HRA_1" />
+      <elements>
+        <text id="ProxyUrl" valueName="ProxyUrl" required="true" maxLength="512" />
+      </elements>
+    </policy>
+    <policy name="UpdatesEnabled" class="Both" displayName="$(string.UpdatesEnabled)" explainText="$(string.UpdatesEnabled_Explain)"
+            key="SOFTWARE\Policies\HR Assistant" valueName="UpdatesEnabled">
+      <parentCategory ref="Updates" />
+      <supportedOn ref="SUPPORTED_HRA_1" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="UpdateChannel" class="Both" displayName="$(string.UpdateChannel)" explainText="$(string.UpdateChannel_Explain)"
+            presentation="$(presentation.UpdateChannel)" key="SOFTWARE\Policies\HR Assistant">
+      <parentCategory ref="Updates" />
+      <supportedOn ref="SUPPORTED_HRA_1" />
+      <elements>
+        <enum id="UpdateChannel" valueName="UpdateChannel" required="true">
+          <item displayName="$(string.ChannelStable)"><value><string>stable</string></value></item>
+          <item displayName="$(string.ChannelBeta)"><value><string>beta</string></value></item>
+        </enum>
+      </elements>
+    </policy>
+    <policy name="AutoDownload" class="Both" displayName="$(string.AutoDownload)" explainText="$(string.AutoDownload_Explain)"
+            key="SOFTWARE\Policies\HR Assistant" valueName="AutoDownload">
+      <parentCategory ref="Updates" />
+      <supportedOn ref="SUPPORTED_HRA_1" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="AutoInstall" class="Both" displayName="$(string.AutoInstall)" explainText="$(string.AutoInstall_Explain)"
+            key="SOFTWARE\Policies\HR Assistant" valueName="AutoInstall">
+      <parentCategory ref="Updates" />
+      <supportedOn ref="SUPPORTED_HRA_1" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+  </policies>
+</policyDefinitions>

@@ -1,0 +1,8 @@
+{
+  "server_url": "https://hr.example.ru",
+  "update_channel": "stable",
+  "updates_enabled": false,
+  "auto_download": false,
+  "auto_install": false,
+  "proxy_url": "http://proxy.example.ru:3128"
+}

@@ -1,0 +1,10 @@
+Windows Registry Editor Version 5.00
+
+; HR Assistant: example machine policy (see docs/ADMIN.md). Remove the lines you do not need.
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\HR Assistant]
+"ServerUrl"="https://hr.example.ru"
+"UpdateChannel"="stable"
+"UpdatesEnabled"=dword:00000000
+"AutoDownload"=dword:00000000
+"AutoInstall"=dword:00000000
+"ProxyUrl"="http://proxy.example.ru:3128"

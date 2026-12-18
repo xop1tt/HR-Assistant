@@ -1,15 +1,34 @@
-import type { Candidate, CandidateDetail, Decision, Matrix, RequirementIn, UploadResult, Vacancy, VacancySummary } from './types'
+import type { AuthConfig, SecurityPolicy, AIBudget, AICatalog, AIModels, Analytics, AIProvider, AIProviderIn, AISettings, AIUsage, AnalysisVersion, AuditEvent, Candidate, CandidateDetail, CandidateListItem, Decision, HistoryEvent, Invite, InviteInfo, Matrix, Metrics, Prefs, QueueItem, RejectReason, RequirementIn, SystemStatus, Today, TransferProgress, VacancyPoolSummary, UploadResult, User, Vacancy, VacancySummary, ResumeSource, ResumeSourceIn, SourceBrief, SourceCatalog, SourceContact, SourceSearchIn, SourceSearchPage } from './types'
 
-async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(`/api${path}`, init)
+export class ApiError extends Error {
+  constructor(message: string, public status: number) { super(message) }
+}
+
+let onUnauthorized: (message: string) => void = () => {}
+export const setUnauthorizedHandler = (fn: (message: string) => void) => { onUnauthorized = fn }
+
+// Когда человек последний раз что-то делал в интерфейсе. Сервер завершает сессию после простоя
+// (политика организации), а фоновые обновления экрана не должны считаться действием человека.
+let lastActivity = Date.now()
+if (typeof window !== 'undefined') {
+  const touch = () => { lastActivity = Date.now() }
+  for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart']) window.addEventListener(ev, touch, { passive: true, capture: true })
+}
+
+async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers)
+  headers.set('X-Requested-With', 'hra') // защита от CSRF, сервер отклоняет запросы без него
+  headers.set('X-HRA-Idle', String(Math.max(0, Math.floor((Date.now() - lastActivity) / 1000))))
+  const r = await fetch(`/api${path}`, { ...init, headers, credentials: 'same-origin' })
+  let msg = `Ошибка ${r.status}`
   if (!r.ok) {
-    let msg = `Ошибка ${r.status}`
     try {
       const body = await r.json()
       if (typeof body.detail === 'string') msg = body.detail
     } catch { /* ответ без JSON */ }
-    throw new Error(msg)
   }
+  if (r.status === 401 && !path.startsWith('/auth/')) onUnauthorized(msg)
+  if (!r.ok) throw new ApiError(msg, r.status)
   return r.status === 204 ? (undefined as T) : r.json()
 }
 
@@ -18,6 +37,28 @@ const json = (method: string, body: unknown): RequestInit => ({
 })
 
 export const api = {
+  authConfig: () => req<AuthConfig>('/auth/config'),
+  me: () => req<User>('/auth/me'),
+  login: (email: string, password: string) => req<User>('/auth/login', json('POST', { email, password })),
+  register: (body: { organization: string; name: string; email: string; password: string }) => req<User>('/auth/register', json('POST', body)),
+  // Сотрудник регистрируется сам, если владелец включил это в «Безопасности». При «с одобрением» входа нет до одобрения.
+  join: (body: { name: string; email: string; password: string }) =>
+    req<{ pending: boolean; organization_name: string; user: User | null }>('/auth/join', json('POST', body)),
+  approveSignup: (id: string) => req<User>(`/users/${id}/approve`, { method: 'POST' }),
+  rejectSignup: (id: string) => req<void>(`/users/${id}/signup`, { method: 'DELETE' }),
+  logout: () => req<void>('/auth/logout', { method: 'POST' }),
+  changePassword: (current_password: string, new_password: string) => req<void>('/auth/password', json('POST', { current_password, new_password })),
+  users: () => req<User[]>('/users'),
+  createUser: (body: { email: string; name: string; role: 'admin' | 'recruiter'; temporary_password: string }) => req<User>('/users', json('POST', body)),
+  transferStatus: () => req<TransferProgress>('/transfer'),
+  startTransfer: (body: { server_url: string; email: string; password: string }) => req<TransferProgress>('/transfer', json('POST', body)),
+  systemStatus: () => req<SystemStatus>('/admin/system'),
+  invites: () => req<Invite[]>('/users/invites'),
+  createInvite: (body: { role: 'admin' | 'recruiter'; email?: string }) => req<Invite>('/users/invites', json('POST', body)),
+  revokeInvite: (id: string) => req<void>(`/users/invites/${id}`, { method: 'DELETE' }),
+  inviteInfo: (token: string) => req<InviteInfo>(`/auth/invite/${encodeURIComponent(token)}`),
+  acceptInvite: (token: string, body: { name: string; email: string; password: string }) => req<User>(`/auth/invite/${encodeURIComponent(token)}`, json('POST', body)),
+  updateUser: (id: string, body: Partial<{ name: string; role: 'admin' | 'recruiter'; is_active: boolean }>) => req<User>(`/users/${id}`, json('PATCH', body)),
   vacancies: () => req<VacancySummary[]>('/vacancies'),
   vacancy: (id: string) => req<Vacancy>(`/vacancies/${id}`),
   extract: (description: string) => req<{ requirements: RequirementIn[] }>('/vacancies/extract-requirements', json('POST', { description })),
@@ -31,8 +72,71 @@ export const api = {
     return req<UploadResult>(`/vacancies/${vacancyId}/candidates`, { method: 'POST', body: fd })
   },
   candidate: (id: string) => req<CandidateDetail>(`/candidates/${id}`),
-  reanalyze: (id: string) => req<Candidate>(`/candidates/${id}/reanalyze`, { method: 'POST' }),
-  decide: (id: string, decision: Decision | null) => req<Candidate>(`/candidates/${id}/decision`, json('PUT', { decision })),
+  allCandidates: () => req<CandidateListItem[]>('/candidates'),
+  prefs: () => req<Prefs>('/me/prefs'),
+  savePrefs: (body: Pick<Prefs, 'appearance' | 'ui'>) => req<Prefs>('/me/prefs', json('PUT', body)),
+  uploadBackground: (file: File) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return req<Prefs>('/me/background', { method: 'PUT', body: fd })
+  },
+  deleteBackground: () => req<Prefs>('/me/background', { method: 'DELETE' }),
+  backgroundUrl: (version: number) => `/api/me/background?v=${version}`,
+  reanalyze: (id: string, full = false) => req<Candidate>(`/candidates/${id}/reanalyze${full ? '?full=true' : ''}`, { method: 'POST' }),
+  secondOpinion: (id: string) => req<CandidateDetail>(`/candidates/${id}/second-opinion`, { method: 'POST' }),
+  decide: (id: string, decision: Decision | null, why?: { reason: RejectReason; comment: string }) =>
+    req<Candidate>(`/candidates/${id}/decision`, json('PUT', { decision, ...why })),
   matrix: (vacancyId: string) => req<Matrix>(`/vacancies/${vacancyId}/matrix`),
+  today: () => req<Today>('/today'),
+  queue: (vacancyId: string) => req<QueueItem[]>(`/vacancies/${vacancyId}/queue`),
+  analyses: (id: string) => req<AnalysisVersion[]>(`/candidates/${id}/analyses`),
+  history: (id: string) => req<HistoryEvent[]>(`/candidates/${id}/history`),
   fileUrl: (id: string) => `/api/candidates/${id}/file`,
+  exportUrl: (id: string) => `/api/candidates/${id}/export`,
+  matrixXlsxUrl: (vacancyId: string, ids?: string[]) =>
+    `/api/vacancies/${vacancyId}/matrix.xlsx${ids?.length ? `?ids=${ids.map(encodeURIComponent).join(',')}` : ''}`,
+  setConsent: (id: string, consent: 'unknown' | 'given' | 'withdrawn') => req<Candidate | null>(`/candidates/${id}/consent`, json('PUT', { consent })),
+  vacancySummary: (id: string) => req<VacancyPoolSummary>(`/vacancies/${id}/summary`),
+  makeVacancySummary: (id: string) => req<VacancyPoolSummary>(`/vacancies/${id}/summary`, { method: 'POST' }),
+  reanalyzeVacancy: (id: string) => req<Candidate[]>(`/vacancies/${id}/reanalyze`, { method: 'POST' }),
+  duplicateVacancy: (id: string) => req<Vacancy>(`/vacancies/${id}/duplicate`, { method: 'POST' }),
+  organization: () => req<{ id: string; name: string; retention_days: number }>('/organization'),
+  updateOrganization: (body: Partial<{ name: string; retention_days: number }>) => req<{ id: string; name: string; retention_days: number }>('/organization', json('PATCH', body)),
+  audit: () => req<AuditEvent[]>('/audit?limit=200'),
+  auditExportUrl: (from: string, to: string) => `/api/audit/export?${new URLSearchParams({ ...(from && { date_from: from }), ...(to && { date_to: to }) })}`,
+  security: () => req<SecurityPolicy>('/organization/security'),
+  updateSecurity: (body: Partial<Pick<SecurityPolicy, 'idle_minutes' | 'password_min_length' | 'password_classes' | 'password_max_age_days' | 'signup_mode' | 'signup_domains'>>) =>
+    req<SecurityPolicy>('/organization/security', json('PATCH', body)),
+  logoutAll: () => req<void>('/auth/logout-all', { method: 'POST' }),
+  endSessions: (id: string) => req<User>(`/users/${id}/sessions/end`, { method: 'POST' }),
+  aiUsage: () => req<{ month: string; provider: string; model: string; analyses: number }[]>('/reports/ai-usage'),
+  metrics: () => req<Metrics>('/reports/metrics'),
+  analytics: (days: number, vacancyId?: string) =>
+    req<Analytics>(`/reports/analytics?days=${days}${vacancyId ? `&vacancy_id=${encodeURIComponent(vacancyId)}` : ''}`),
+  aiSettings: () => req<AISettings>('/ai/settings'),
+  saveAiSettings: (body: Pick<AISettings, 'preset' | 'roles' | 'prices' | 'monthly_budget' | 'user_daily_limit' | 'warn_percent' | 'pd_policy'>) =>
+    req<AISettings>('/ai/settings', json('PUT', body)),
+  addAiProvider: (body: AIProviderIn) => req<AIProvider>('/ai/providers', json('POST', body)),
+  updateAiProvider: (id: string, body: AIProviderIn) => req<AIProvider>(`/ai/providers/${id}`, json('PUT', body)),
+  deleteAiProvider: (id: string) => req<void>(`/ai/providers/${id}`, { method: 'DELETE' }),
+  aiCatalog: () => req<AICatalog>('/ai/catalog'),
+  aiModels: (id: string) => req<AIModels>(`/ai/providers/${id}/models`),
+  testAiProvider: (id: string, model: string) => req<{ ok: boolean; message: string }>(`/ai/providers/${id}/test`, json('POST', { model })),
+  aiBudget: () => req<AIBudget>('/ai/budget'),
+  aiUsageMonth: (month?: string) => req<AIUsage>(`/ai/usage${month ? `?month=${month}` : ''}`),
+  sourceCatalog: () => req<SourceCatalog>('/sources/catalog'),
+  sources: () => req<ResumeSource[]>('/sources'),
+  enabledSources: () => req<SourceBrief[]>('/sources/enabled'),
+  addSource: (body: ResumeSourceIn) => req<ResumeSource>('/sources', json('POST', body)),
+  updateSource: (id: string, body: ResumeSourceIn) => req<ResumeSource>(`/sources/${id}`, json('PUT', body)),
+  deleteSource: (id: string) => req<void>(`/sources/${id}`, { method: 'DELETE' }),
+  connectSource: (id: string) => req<{ url: string }>(`/sources/${id}/connect`, { method: 'POST' }),
+  completeSourceLogin: (body: { code?: string; state?: string; redirect_url?: string }) => req<ResumeSource>('/sources/oauth/complete', json('POST', body)),
+  checkSource: (id: string) => req<ResumeSource>(`/sources/${id}/check`, { method: 'POST' }),
+  disconnectSource: (id: string) => req<ResumeSource>(`/sources/${id}/disconnect`, { method: 'POST' }),
+  searchSource: (vacancyId: string, sourceId: string, body: SourceSearchIn) =>
+    req<SourceSearchPage>(`/vacancies/${vacancyId}/sources/${sourceId}/search`, json('POST', body)),
+  importFromSource: (vacancyId: string, sourceId: string, ids: string[]) =>
+    req<UploadResult>(`/vacancies/${vacancyId}/sources/${sourceId}/import`, json('POST', { ids })),
+  openContacts: (candidateId: string) => req<{ contacts: SourceContact[] }>(`/candidates/${candidateId}/contacts`, json('POST', { confirm: true })),
 }

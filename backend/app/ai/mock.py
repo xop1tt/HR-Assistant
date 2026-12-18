@@ -100,12 +100,22 @@ def _check(req: dict, lines: list[str], total_years: int | None) -> dict:
             return {**base, "status": "no", "evidence": evidence,
                     "comment": f"Требуется от {need} лет, по резюме около {years}."}
     if ratio >= 0.5:
+        if _bare_mention(best):
+            return {**base, "status": "claimed", "evidence": evidence,
+                    "comment": "Навык назван, но не подкреплён проектом, сроком или результатом."}
         return {**base, "status": "yes", "evidence": evidence, "comment": ""}
     return {**base, "status": "unknown", "evidence": "",
             "comment": "Есть косвенные упоминания, но подтверждения недостаточно."}
 
 
-def _contradictions(text: str) -> list[str]:
+def _bare_mention(line: str) -> bool:
+    """Строка-перечень без цифр и фактов: «Docker, GitLab CI, Kafka»."""
+    if re.search(r"\d", line):
+        return False
+    return line.count(",") >= 2
+
+
+def _contradictions(text: str) -> list[dict]:
     ranges = []
     for m in RANGE.finditer(text):
         start = int(m.group(1))
@@ -115,13 +125,16 @@ def _contradictions(text: str) -> list[str]:
     out = []
     for start, end, raw in ranges:
         if end < start:
-            out.append(f"Период «{raw}»: дата окончания раньше даты начала.")
+            out.append({"title": "Дата окончания раньше даты начала", "quote": raw,
+                        "explanation": "Возможна опечатка в датах. Уточните период работы."})
     for i in range(len(ranges)):
         for j in range(i + 1, len(ranges)):
             a, b = ranges[i], ranges[j]
             overlap = min(a[1], b[1]) - max(a[0], b[0])
             if overlap >= 1 and a[2] != b[2]:
-                out.append(f"Периоды «{a[2]}» и «{b[2]}» пересекаются. Уточните формат занятости.")
+                out.append({"title": "Периоды работы пересекаются", "quote": f"{a[2]}; {b[2]}",
+                            "explanation": "Работа в двух местах одновременно возможна (совмещение, фриланс), "
+                                           "но стоит уточнить формат занятости и загрузку."})
     return out[:5]
 
 
@@ -139,12 +152,23 @@ def analyze(payload: dict) -> dict:
     weaknesses = [f"Не выполнено: {by_id[c['requirement_id']]['text']}. {c['comment']}" for c in no]
     weaknesses += [f"Нет данных: {by_id[c['requirement_id']]['text']}" for c in unk
                    if by_id[c["requirement_id"]]["kind"] == "must"]
-    questions = [f"Расскажите о вашем опыте по пункту «{by_id[c['requirement_id']]['text']}». Приведите пример задачи."
-                 for c in unk][:6]
-    questions += [f"В вакансии нужно «{by_id[c['requirement_id']]['text']}». Как вы оцениваете свой опыт здесь?"
-                  for c in no][:3]
+    claimed = [c for c in checks if c["status"] == "claimed"]
+
+    def q(c, text, reason, good):
+        return {"text": text.format(t=by_id[c["requirement_id"]]["text"]), "reason": reason,
+                "requirement_id": c["requirement_id"], "good_answer": good}
+
+    questions = [q(c, "Расскажите о вашем опыте по пункту «{t}». Приведите пример задачи.",
+                   "В резюме нет данных по этому требованию. Это не значит, что навыка нет.",
+                   "Конкретный проект, своя роль, срок и измеримый результат.") for c in unk][:6]
+    questions += [q(c, "Вы указали «{t}». Где и как вы это применяли?",
+                    "Навык назван в резюме, но не подкреплён проектом или результатом.",
+                    "Пример из работы с деталями: задача, решение, сложности.") for c in claimed][:4]
+    questions += [q(c, "В вакансии нужно «{t}». Как вы оцениваете свой опыт здесь?",
+                    "По резюме требование не выполнено. Стоит проверить, нет ли опыта, который не попал в резюме.",
+                    "Опыт, которого нет в резюме, или готовность быстро закрыть пробел.") for c in no][:3]
     summary = (
-        f"Подтверждено по резюме: {len(yes)} из {len(checks)} требований. "
+        f"Подтверждено по резюме: {len(yes)} из {len(checks)} требований. Заявлено без подтверждения: {len(claimed)}. "
         f"Не выполнено: {len(no)}. Нет данных: {len(unk)}. "
         "Это результат мок-модели (сопоставление по ключевым словам), подключите реальную модель для точного анализа."
     )
@@ -156,6 +180,26 @@ def analyze(payload: dict) -> dict:
         "interview_questions": questions,
         "contradictions": _contradictions(text),
     }
+
+
+def summarize_pool(payload: dict) -> dict:
+    """Детерминированная сводка по пулу: лидеры по баллу и требования, которых не хватает большинству."""
+    cands = payload["candidates"]
+    reqs = {r["id"]: r["text"] for r in payload["requirements"]}
+    ranked = sorted((c for c in cands if c["recommendation"] != "bad"), key=lambda c: -c["score"])[:3]
+    leaders = [{"candidate": c["label"], "why": "подтверждены: " + (", ".join(
+        reqs[r] for r, st in c["statuses"].items() if st == "yes" and r in reqs) or "нет подтверждённых требований")}
+        for c in ranked]
+    gaps = []
+    for rid, text in reqs.items():
+        weak = sum(1 for c in cands if c["statuses"].get(rid, "unknown") in ("unknown", "no"))
+        if cands and weak * 2 > len(cands):
+            gaps.append(f"{text}: не подтверждено у {weak} из {len(cands)} — уточните на интервью")
+    good = sum(1 for c in cands if c["recommendation"] == "good")
+    return {"summary": f"Проанализировано кандидатов: {len(cands)}, рекомендованы к интервью: {good}.",
+            "leaders": leaders, "gaps": gaps,
+            "advice": "Начните с лидеров; по пробелам задайте вопросы из досье." if leaders else
+                      "Подходящих кандидатов пока нет: проверьте, не слишком ли строгие обязательные требования."}
 
 
 class MockProvider:
@@ -171,6 +215,11 @@ class MockProvider:
             data = {"requirements": extract_requirements(request.payload["description"])}
         elif request.task == "analyze_candidate":
             data = analyze(request.payload)
+        elif request.task == "summarize_vacancy":
+            data = summarize_pool(request.payload)
         else:
             raise ProviderError(f"mock: неизвестная задача {request.task}")
-        return LLMResponse(content=json.dumps(data, ensure_ascii=False), provider=self.name, model=self.model)
+        content = json.dumps(data, ensure_ascii=False)
+        # Примерно 4 символа на токен: этого хватает, чтобы учёт расхода работал и на моке.
+        return LLMResponse(content=content, provider=self.name, model=self.model,
+                           tokens_in=(len(request.system) + len(request.user)) // 4, tokens_out=len(content) // 4)

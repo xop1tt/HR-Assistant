@@ -1,6 +1,4 @@
-from collections.abc import Iterator
-
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from .config import get_settings
@@ -17,29 +15,59 @@ def make_engine(url: str):
         path = url.removeprefix("sqlite:///")
         if path and path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
-        return create_engine(url, connect_args={"check_same_thread": False})
+        engine = create_engine(url, connect_args={"check_same_thread": False, "timeout": 30})
+
+        @event.listens_for(engine, "connect")
+        def _sqlite_pragmas(dbapi_conn, _record):
+            # WAL: интерфейс читает, пока фоновая задача пишет (локальный режим настольной программы).
+            cur = dbapi_conn.cursor()
+            if path and path != ":memory:":
+                cur.execute("PRAGMA journal_mode=WAL")
+                # С WAL безопасно и заметно быстрее записи: fsync при контрольной точке, а не на каждой транзакции.
+                cur.execute("PRAGMA synchronous=NORMAL")
+            cur.close()
+
+        return engine
     return create_engine(url, pool_pre_ping=True)
 
 
 engine = make_engine(get_settings().database_url)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
+_SET_ORG = text("select set_config('app.organization_id', :org, true)")
 
-def open_session(org_id: str) -> Session:
-    """Сессия, привязанная к организации.
 
-    В PostgreSQL выставляет app.organization_id, по которому работают политики RLS
-    (см. sql/rls.sql). Приложение дополнительно фильтрует каждый запрос по org_id.
+def is_postgres(db: Session) -> bool:
+    return db.bind.dialect.name == "postgresql"
+
+
+@event.listens_for(Session, "after_begin")
+def _apply_org(session: Session, transaction, connection) -> None:
+    """В начале каждой транзакции выставить организацию для политик RLS.
+
+    set_config(..., true) действует только до конца транзакции, поэтому значение
+    не утекает в соединение пула, а после commit (когда сессия может получить
+    другое соединение) выставляется заново.
     """
+    if connection.dialect.name == "postgresql":
+        connection.execute(_SET_ORG, {"org": session.info.get("org", "")})
+
+
+def set_org(db: Session, org_id: str) -> None:
+    """Привязать сессию к организации (RLS в PostgreSQL, миграция 0002).
+
+    Приложение дополнительно фильтрует каждый запрос по organization_id.
+    """
+    db.info["org"] = org_id or ""
+    if is_postgres(db) and db.in_transaction():
+        db.connection().execute(_SET_ORG, {"org": db.info["org"]})
+
+
+def close_session(db: Session) -> None:
+    db.close()
+
+
+def open_session(org_id: str | None = None) -> Session:
     db = SessionLocal()
-    if db.bind.dialect.name == "postgresql":
-        db.execute(text("select set_config('app.organization_id', :org, false)"), {"org": org_id})
+    set_org(db, org_id or "")
     return db
-
-
-def session_scope(org_id: str) -> Iterator[Session]:
-    db = open_session(org_id)
-    try:
-        yield db
-    finally:
-        db.close()

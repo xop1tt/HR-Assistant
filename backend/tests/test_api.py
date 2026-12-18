@@ -33,14 +33,29 @@ def test_full_flow(client, fixture_text, fixture_bytes):
     assert detail["analysis"]["provider"] == "mock"
     assert len(detail["analysis"]["result"]["requirements"]) == 6
     assert detail["removed_personal_data"]["email"] == 1
+    # Цитаты-основания найдены в обезличенном тексте и указывают на него.
+    checks = {x["requirement_id"]: x for x in detail["analysis"]["result"]["requirements"]}
+    assert detail["evidence_spans"]
+    for rid, (start, end) in detail["evidence_spans"].items():
+        assert checks[rid]["status"] != "unknown"
+        assert 0 <= start < end <= len(detail["anonymized_text"])
 
     m = client.get(f"/api/vacancies/{v['id']}/matrix").json()
     assert len(m["requirements"]) == 6 and len(m["rows"]) == 2
-    assert {c["status"] for c in m["rows"][0]["cells"]} <= {"yes", "no", "unknown"}
+    assert {c["status"] for c in m["rows"][0]["cells"]} <= {"yes", "claimed", "no", "unknown"}
 
     d = client.put(f"/api/candidates/{best['id']}/decision", json={"decision": "invite"}).json()
     assert d["decision"] == "invite" and d["decided_at"]
     assert client.put(f"/api/candidates/{best['id']}/decision", json={"decision": "hire"}).status_code == 422
+    # Отказ с причиной: причина из фиксированного списка, комментарий в журнале.
+    worst = cands[1]
+    r = client.put(f"/api/candidates/{worst['id']}/decision",
+                   json={"decision": "reject", "reason": "experience", "comment": " мало опыта с FastAPI "})
+    assert r.status_code == 200 and r.json()["decision"] == "reject"
+    assert client.put(f"/api/candidates/{worst['id']}/decision",
+                      json={"decision": "reject", "reason": "возраст"}).status_code == 422
+    ev = [e for e in client.get("/api/audit").json() if e["action"] == "candidate.decision" and e["object_id"] == worst["id"]]
+    assert ev and ev[0]["details"]["reason"] == "experience" and ev[0]["details"]["comment"] == "мало опыта с FastAPI"
 
     assert client.post(f"/api/candidates/{best['id']}/reanalyze").status_code == 200
     detail2 = client.get(f"/api/candidates/{best['id']}").json()
@@ -53,11 +68,11 @@ def test_full_flow(client, fixture_text, fixture_bytes):
     assert summary["candidates_total"] == 2 and summary["candidates_good"] == 1
 
 
-def test_organization_isolation(client, fixture_text):
+def test_organization_isolation(client, new_client, fixture_text):
     v = _create_vacancy(client, fixture_text)
-    other = {"X-Organization-Id": "other-org"}
-    assert client.get(f"/api/vacancies/{v['id']}", headers=other).status_code == 404
-    assert all(x["id"] != v["id"] for x in client.get("/api/vacancies", headers=other).json())
+    other = new_client(org="Другая компания")
+    assert other.get(f"/api/vacancies/{v['id']}").status_code == 404
+    assert all(x["id"] != v["id"] for x in other.get("/api/vacancies").json())
 
 
 def test_upload_requires_requirements(client):
@@ -74,5 +89,33 @@ def test_update_and_delete(client, fixture_text):
     assert client.get(f"/api/vacancies/{v['id']}").status_code == 404
 
 
+def test_audit_is_written(client, fixture_text):
+    from app.db import open_session
+    from app.models import AuditEvent
+
+    v = _create_vacancy(client, fixture_text)
+    with open_session(client.get("/api/auth/me").json()["organization_id"]) as db:
+        actions = [a.action for a in db.query(AuditEvent).filter(AuditEvent.object_id == v["id"])]
+    assert actions == ["vacancy.create"]
+
+
 def test_ai_status(client):
     assert client.get("/api/ai/status").json()["roles"]["strong"]["provider"] == "mock"
+
+
+def test_duplicate_resume_is_not_uploaded_twice(client, fixture_text, fixture_bytes):
+    v = _create_vacancy(client, fixture_text)
+    good = fixture_bytes("resume_good.txt")
+    same_other_format = good.decode("utf-8").upper().replace("\n", "  \n").encode("cp1251")
+    up = client.post(f"/api/vacancies/{v['id']}/candidates", files=[
+        ("files", ("korolev.txt", good, "text/plain")),
+        ("files", ("korolev-copy.txt", same_other_format, "text/plain")),
+    ]).json()
+    assert len(up["candidates"]) == 1
+    assert up["errors"][0]["file_name"] == "korolev-copy.txt" and "уже загружено" in up["errors"][0]["error"]
+    again = client.post(f"/api/vacancies/{v['id']}/candidates", files=[("files", ("k.txt", good, "text/plain"))]).json()
+    assert again["candidates"] == [] and "уже загружено" in again["errors"][0]["error"]
+    # В другую вакансию то же резюме загружается: это другой отбор.
+    v2 = _create_vacancy(client, fixture_text)
+    other = client.post(f"/api/vacancies/{v2['id']}/candidates", files=[("files", ("k.txt", good, "text/plain"))]).json()
+    assert len(other["candidates"]) == 1

@@ -1,34 +1,125 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api } from './api'
+import { api, setUnauthorizedHandler } from './api'
+import { AuthScreen, ChangePassword, InviteScreen } from './components/Auth'
+import { BudgetNotice } from './components/AISettings'
+import { SettingsModal } from './components/Settings'
+import { Reports } from './components/Admin'
+import { RequirementsEditor } from './components/RequirementsEditor'
 import { Compare } from './components/Compare'
+import { CompareView } from './components/CompareView'
+import { ListFilters } from './components/ListFilters'
+import { TodayPage } from './components/Today'
+import { VacanciesPage } from './components/Vacancies'
+import { CandidatesPage } from './components/Candidates'
+import { CandidateTable } from './components/CandidateTable'
+import { Triage } from './components/Triage'
+import { DEFAULT_FILTERS, type Filters } from './listing'
 import { Report } from './components/Report'
 import { Wizard } from './components/Wizard'
-import type { Candidate, CandidateDetail, Matrix, Vacancy, VacancySummary } from './types'
-import { REC, ScoreBar } from './ui'
+import { Rail } from './components/Rail'
+import { TopBar, type Crumb } from './components/TopBar'
+import { EvidencePane } from './components/EvidencePane'
+import { VacancyOverview } from './components/VacancyOverview'
+import { Icon } from './components/Icon'
+import { SourceSearch, useSourceLoginReturn } from './components/ResumeSources'
+import { Backdrop, PrefsProvider, usePrefs } from './components/Appearance'
+import { MenuButton, OverlayProvider, useConfirm, useToast } from './components/Overlay'
+import type { Candidate, CandidateDetail, Matrix, User, Vacancy, VacancySummary } from './types'
+import { onDesktopOpen } from './desktop'
 
-type View = 'work' | 'compare'
+import { MAX_COMPARE, useRoute, type Route, type SettingsSection } from './router'
+import { OwnerContext } from './ui'
+
 
 export default function App() {
+  const [user, setUser] = useState<User | null | undefined>(undefined)
+  const [changing, setChanging] = useState(false)
+  // Почему пришлось войти снова (например, выход при бездействии): показываем на экране входа.
+  const [notice, setNotice] = useState('')
+
+  useEffect(() => {
+    setUnauthorizedHandler((message) => { setNotice(message); setUser(null) })
+    api.me().then(setUser).catch(() => setUser(null))
+  }, [])
+
+  if (user === undefined) return <div className="empty">Загрузка…</div>
+  const inviteToken = /^#\/invite\/([\w-]+)/.exec(location.hash)?.[1]
+  if (user === null && inviteToken) return <InviteScreen token={inviteToken} onSignedIn={setUser} />
+  if (user === null) return <AuthScreen notice={notice} onSignedIn={(u) => { setNotice(''); setUser(u) }} />
+  if (user.must_change_password || changing) {
+    return <ChangePassword forced={user.must_change_password} expired={user.password_expired} rules={user.password_rules}
+      onCancel={user.must_change_password ? undefined : () => setChanging(false)}
+      onDone={async () => { setChanging(false); setUser(await api.me()) }} />
+  }
+  // Настройки внешнего вида хранятся на сервере у пользователя, поэтому подключаем их после входа.
+  return (
+    <PrefsProvider key={user.id}>
+      <OverlayProvider>
+        <Backdrop />
+        <Workspace user={user} onChangePassword={() => setChanging(true)}
+          onLogout={async () => { await api.logout().catch(() => {}); setUser(null) }} />
+      </OverlayProvider>
+    </PrefsProvider>
+  )
+}
+
+function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout: () => void; onChangePassword: () => void }) {
+  const [current, go] = useRoute()
+  // Настройки открываются окном поверх того, что было на экране: под ним остаётся последняя страница.
+  const lastPage = useRef<Route>({ page: 'today' })
+  if (current.page !== 'settings') lastPage.current = current
+  const settings = current.page === 'settings' ? current : null
+  const route = lastPage.current
+  const closeSettings = useCallback(() => go(lastPage.current), [go])
+  // Меню программы «Настройки…» и «Проверить обновления» открывают нужный раздел.
+  useEffect(() => onDesktopOpen((section) => go({ page: 'settings', section: section as SettingsSection })), [go])
+  const { prefs, setUI } = usePrefs()
+  const ask = useConfirm()
+  const toast = useToast()
+  const admin = user.role === 'admin'
+
+  const vacancyId = 'vacancyId' in route ? route.vacancyId ?? null : null
+  const candId = route.page === 'vacancies' || route.page === 'triage' ? route.candidateId ?? null : null
+  const comparing = route.page === 'compare'
+  const compareIds = route.page === 'compare' && route.ids ? route.ids : null
+  const tab = route.page === 'vacancies' ? route.tab ?? 'candidates' : 'candidates'
+
+  const [editOpen, setEditOpen] = useState(false)
   const [vacancies, setVacancies] = useState<VacancySummary[]>([])
-  const [vacancyId, setVacancyId] = useState<string | null>(null)
   const [vacancy, setVacancy] = useState<Vacancy | null>(null)
   const [candidates, setCandidates] = useState<Candidate[]>([])
-  const [candId, setCandId] = useState<string | null>(null)
   const [detail, setDetail] = useState<CandidateDetail | null>(null)
   const [matrix, setMatrix] = useState<Matrix | null>(null)
-  const [view, setView] = useState<View>('work')
   const [wizard, setWizard] = useState(false)
-  const [error, setError] = useState('')
+  const [sourcing, setSourcing] = useState(false)
   const [uploading, setUploading] = useState(false)
+  const [activeReq, setActiveReq] = useState<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
+  const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS)
+  const [selected, setSelected] = useState<string[]>([])
+  const evOpen = prefs.ui.evidence_open
+  const fail = useCallback((e: unknown) => toast((e as Error).message || 'Не удалось выполнить действие', 'error'), [toast])
+  // Возврат с hh.ru или SuperJob после входа работодателя.
+  useSourceLoginReturn(go)
+  useEffect(() => { setSourcing(false) }, [vacancyId])
+
+  const toggleSelect = (id: string) => setSelected((s) =>
+    s.includes(id) ? s.filter((x) => x !== id) : s.length >= MAX_COMPARE ? s : [...s, id])
+  const compareSelected = () => vacancyId && selected.length >= 2 && go({ page: 'compare', vacancyId, ids: selected })
+  // Отметки живут в пределах вакансии; при открытии ссылки на сравнение отмечаем его участников.
+  useEffect(() => { setSelected([]); setFilters(DEFAULT_FILTERS) }, [vacancyId])
+  const idsKey = compareIds?.join(',') ?? ''
+  useEffect(() => { if (idsKey) setSelected(idsKey.split(',')) }, [idsKey])
+
+  const activate = (id: string | null) => {
+    setActiveReq(id)
+    if (id && !evOpen) setUI({ evidence_open: true })
+  }
+  const toggleEv = () => setUI({ evidence_open: !evOpen })
 
   const loadVacancies = useCallback(async () => {
-    try {
-      const list = await api.vacancies()
-      setVacancies(list)
-      setVacancyId((cur) => cur ?? list[0]?.id ?? null)
-    } catch (e) { setError((e as Error).message) }
-  }, [])
+    try { setVacancies(await api.vacancies()) } catch (e) { fail(e) }
+  }, [fail])
 
   const loadVacancy = useCallback(async (id: string) => {
     const [v, c] = await Promise.all([api.vacancy(id), api.candidates(id)])
@@ -40,21 +131,30 @@ export default function App() {
 
   useEffect(() => { loadVacancies() }, [loadVacancies])
   useEffect(() => {
-    setDetail(null); setCandId(null); setMatrix(null)
-    if (vacancyId) loadVacancy(vacancyId).catch((e) => setError(e.message))
-  }, [vacancyId, loadVacancy])
-  useEffect(() => { if (candId) loadDetail(candId).catch((e) => setError(e.message)) }, [candId, loadDetail])
+    setMatrix(null)
+    if (!vacancyId) { setVacancy(null); setCandidates([]); return }
+    loadVacancy(vacancyId).catch(fail)
+  }, [vacancyId, loadVacancy, fail])
   useEffect(() => {
-    if (view === 'compare' && vacancyId) api.matrix(vacancyId).then(setMatrix).catch((e) => setError(e.message))
-  }, [view, vacancyId, candidates])
+    setActiveReq(null)
+    if (!candId) { setDetail(null); return }
+    loadDetail(candId).catch(fail)
+  }, [candId, loadDetail, fail])
+  // Матрица нужна сравнению и колонке «Покрытие» в таблице кандидатов.
+  const onTable = route.page === 'vacancies' && !!vacancyId && !candId && tab === 'candidates'
+  useEffect(() => {
+    if ((comparing || onTable) && vacancyId) api.matrix(vacancyId).then(setMatrix).catch(fail)
+  }, [comparing, onTable, vacancyId, candidates, fail])
 
   // Пока идёт анализ, обновляем список раз в 2 секунды.
   const pending = candidates.some((c) => c.status === 'uploaded' || c.status === 'processing')
   useEffect(() => {
     if (!pending || !vacancyId) return
     const t = setInterval(async () => {
-      await loadVacancy(vacancyId)
-      if (candId) await loadDetail(candId)
+      try {
+        await loadVacancy(vacancyId)
+        if (candId) await loadDetail(candId)
+      } catch { /* следующая попытка через 2 секунды */ }
     }, 2000)
     return () => clearInterval(t)
   }, [pending, vacancyId, candId, loadVacancy, loadDetail])
@@ -70,94 +170,210 @@ export default function App() {
     setUploading(true)
     try {
       const r = await api.upload(vacancyId, Array.from(files))
-      if (r.errors.length) setError('Не загружены: ' + r.errors.map((e) => `${e.file_name} (${e.error})`).join('; '))
+      const ok = files.length - r.errors.length
+      if (r.errors.length) toast('Не загружены: ' + r.errors.map((e) => `${e.file_name} (${e.error})`).join('; '), 'error')
+      if (ok > 0) toast(`Загружено резюме: ${ok}. Анализ начался.`)
       await loadVacancy(vacancyId)
-    } catch (e) { setError((e as Error).message) } finally { setUploading(false) }
+    } catch (e) { fail(e) } finally { setUploading(false) }
+  }
+  const pickFiles = () => fileInput.current?.click()
+
+  const openVacancy = (id: string) => go({ page: 'vacancies', vacancyId: id })
+  const openCandidate = (id: string) => vacancyId && go({ page: 'vacancies', vacancyId, candidateId: id })
+  const reanalyzeStale = async () => {
+    if (!vacancyId) return
+    try { await api.reanalyzeVacancy(vacancyId); await refresh(); toast('Пересчёт запущен') } catch (e) { fail(e) }
+  }
+  const duplicate = async (id: string) => {
+    try {
+      const v = await api.duplicateVacancy(id)
+      await loadVacancies(); openVacancy(v.id); setEditOpen(true)
+      toast('Копия вакансии создана, проверьте требования')
+    } catch (e) { fail(e) }
+  }
+  const removeVacancy = async (id: string, title: string) => {
+    const yes = await ask({
+      title: `Удалить вакансию «${title}»?`,
+      text: 'Вместе с ней удалятся все загруженные резюме и отчёты. Отменить это нельзя.',
+      ok: 'Удалить вакансию', danger: true,
+    })
+    if (!yes) return
+    try {
+      await api.deleteVacancy(id)
+      if (vacancyId === id) go({ page: 'vacancies' }, true)
+      await loadVacancies()
+      toast('Вакансия удалена')
+    } catch (e) { fail(e) }
   }
 
-  const openFromCompare = (id: string) => { setCandId(id); setView('work') }
+  // ---------- Хлебные крошки ----------
+  const vacCrumbs: Crumb[] = [{ label: 'Вакансии', to: { page: 'vacancies' } }]
+  if (vacancyId) vacCrumbs.push({ label: vacancy?.title ?? '…', to: { page: 'vacancies', vacancyId } })
+  const crumbs: Crumb[] = (() => {
+    switch (route.page) {
+      case 'today': return [{ label: 'Сегодня' }]
+      case 'candidates': return [{ label: 'Кандидаты' }]
+      case 'reports': return [{ label: 'Отчёты' }]
+      case 'settings': return [{ label: 'Настройки' }]
+      case 'triage': return [...vacCrumbs, { label: 'Разбор по одному' }]
+      case 'compare': return [...vacCrumbs, { label: compareIds ? 'Сравнение' : 'Матрица' }]
+      case 'vacancies':
+        if (!vacancyId) return [{ label: 'Вакансии' }]
+        if (candId) return [...vacCrumbs, { label: detail?.display_name || detail?.file_name || '…' }]
+        return [vacCrumbs[0], { label: vacancy?.title ?? '…' }]
+    }
+  })()
+
+  const showEvidence = !!detail && evOpen && !comparing
+  const totalCandidates = vacancies.reduce((n, v) => n + v.candidates_total, 0)
+  const stale = candidates.filter((c) => c.stale).length
+
+  const vacancyPage = vacancy && vacancy.id === vacancyId && (
+    <div className="page">
+      <div className="page-title">
+        <div>
+          <h1>{vacancy.title}</h1>
+          <div className="sub">{candidates.length} резюме · создана {new Date(vacancy.created_at).toLocaleDateString('ru-RU')}
+            {pending && ' · идёт анализ'}</div>
+        </div>
+        <div className="page-actions">
+          <button className="btn" onClick={() => go({ page: 'triage', vacancyId: vacancy.id })}><Icon name="check" />Разбор по одному</button>
+          <button className="btn" onClick={() => go({ page: 'compare', vacancyId: vacancy.id })}>Матрица</button>
+          <a className="btn" href={api.matrixXlsxUrl(vacancy.id)}><Icon name="download" />Excel</a>
+          <button className="btn" onClick={() => setSourcing(true)}><Icon name="search" />Найти на площадках</button>
+          <button className="btn primary" disabled={uploading} onClick={pickFiles}>{uploading ? 'Загружаем…' : 'Загрузить резюме'}</button>
+          <MenuButton label="Действия с вакансией" listClassName="right">
+            {(close) => <>
+              <button className="menu-item" role="menuitem" onClick={() => { close(); setEditOpen(true) }}><Icon name="edit" />Изменить требования</button>
+              <button className="menu-item" role="menuitem" onClick={() => { close(); duplicate(vacancy.id) }}><Icon name="copy" />Создать копию</button>
+              {stale > 0 && <button className="menu-item" role="menuitem" onClick={() => { close(); reanalyzeStale() }}><Icon name="refresh" />Пересчитать устаревшие ({stale})</button>}
+              {admin && <><div className="menu-sep" role="separator" />
+                <button className="menu-item danger" role="menuitem" onClick={() => { close(); removeVacancy(vacancy.id, vacancy.title) }}><Icon name="trash" />Удалить вакансию…</button></>}
+            </>}
+          </MenuButton>
+        </div>
+      </div>
+      <div className="tabs" role="tablist" aria-label="Разделы вакансии">
+        <button role="tab" aria-selected={tab === 'candidates'} className={tab === 'candidates' ? 'tab on' : 'tab'}
+          onClick={() => go({ page: 'vacancies', vacancyId: vacancy.id })}>Кандидаты<span className="cnt">{candidates.length}</span></button>
+        <button role="tab" aria-selected={tab === 'overview'} className={tab === 'overview' ? 'tab on' : 'tab'}
+          onClick={() => go({ page: 'vacancies', vacancyId: vacancy.id, tab: 'overview' })}>Обзор и требования<span className="cnt">{vacancy.requirements.length}</span></button>
+      </div>
+      {tab === 'candidates' ? <>
+        {stale > 0 && <div className="stale-box" style={{ borderRadius: 'var(--r-sm)' }}>
+          <Icon name="alert" />У {stale} кандидатов анализ сделан по старым требованиям.
+          <button className="btn-link" onClick={reanalyzeStale}>Пересчитать</button>
+        </div>}
+        <CandidateTable candidates={candidates} requirements={vacancy.requirements} matrix={matrix}
+          filters={filters} onFilters={setFilters} selected={selected} onSelected={setSelected}
+          onOpen={openCandidate} onCompare={(ids) => go({ page: 'compare', vacancyId: vacancy.id, ids })}
+          onChanged={refresh} onUpload={pickFiles} onFind={() => setSourcing(true)} />
+      </> : (
+        <VacancyOverview vacancy={vacancy} candidates={candidates} uploading={uploading}
+          onUpload={pickFiles} onEdit={() => setEditOpen(true)} onReanalyze={reanalyzeStale} onOpenCandidate={openCandidate} />
+      )}
+    </div>
+  )
+
+  const loading = <div className="empty">Загрузка…</div>
+  const toggleRail = () => setUI({ rail_collapsed: !prefs.ui.rail_collapsed })
+  const topbar = <TopBar user={user} crumbs={crumbs} vacancies={vacancies} go={go}
+    onNewVacancy={() => setWizard(true)} onChangePassword={onChangePassword} />
+
+  const body = (() => {
+    switch (route.page) {
+      case 'today':
+        return <TodayPage user={user} vacancies={vacancies} go={go} onNew={() => setWizard(true)} />
+      case 'candidates':
+        return <CandidatesPage vacancies={vacancies} go={go} />
+      case 'reports':
+        return <Reports me={user} vacancies={vacancies} onOpenData={() => go({ page: 'settings', section: 'data' })} />
+      case 'settings':
+        return null
+      case 'triage':
+        return vacancy && vacancy.id === vacancyId
+          ? <Triage key={vacancyId} vacancy={vacancy} candidates={candidates} filters={filters} detail={detail} candId={candId}
+              go={go} onChanged={refresh} toggleEv={toggleEv} active={activeReq} onActivate={activate} />
+          : loading
+      case 'compare':
+        if (!vacancy || !vacancyId) return loading
+        if (compareIds) {
+          return <CompareView ids={compareIds} requirements={vacancy.requirements} vacancyTitle={vacancy.title}
+            xlsxUrl={api.matrixXlsxUrl(vacancyId, compareIds)} onOpen={openCandidate}
+            onRemove={(id) => { const rest = compareIds.filter((x) => x !== id); setSelected(rest); go({ page: 'compare', vacancyId, ids: rest.length >= 2 ? rest : undefined }) }}
+            onBack={() => go({ page: 'compare', vacancyId })} />
+        }
+        return (
+          <div className="page">
+            <div className="page-title">
+              <div><h1>Матрица требований</h1><div className="sub">{vacancy.title} · отметьте от 2 до {MAX_COMPARE} кандидатов, чтобы сравнить их рядом</div></div>
+              <div className="page-actions no-print">
+                <button className="btn primary" disabled={selected.length < 2} onClick={compareSelected}>
+                  Сравнить отмеченных{selected.length ? ` · ${selected.length}` : ''}</button>
+                <button className="btn" onClick={() => window.print()}>Печать или PDF</button>
+                <a className="btn" href={api.matrixXlsxUrl(vacancyId)}><Icon name="download" />Excel</a>
+              </div>
+            </div>
+            <div className="toolbar no-print"><ListFilters value={filters} onChange={setFilters} compact /></div>
+            <Compare matrix={matrix} filters={filters} selected={selected} onToggle={toggleSelect} onOpen={openCandidate} />
+          </div>
+        )
+      case 'vacancies':
+        if (!vacancyId) {
+          return <VacanciesPage vacancies={vacancies} admin={admin} go={go} onNew={() => setWizard(true)}
+            onDuplicate={duplicate} onDelete={(v) => removeVacancy(v.id, v.title)} />
+        }
+        if (candId) {
+          return detail && vacancy && detail.id === candId ? <>
+            {!evOpen && <div className="row no-print" style={{ justifyContent: 'flex-end', marginBottom: 8 }}>
+              <button className="btn ghost sm" onClick={toggleEv}><Icon name="panel" />Показать резюме</button>
+            </div>}
+            <Report key={detail.id} cand={detail} requirements={vacancy.requirements} onChanged={refresh}
+              active={activeReq} onActivate={activate}
+              onDeleted={async () => { go({ page: 'vacancies', vacancyId }, true); await loadVacancy(vacancyId) }}
+              onClose={() => go({ page: 'vacancies', vacancyId })} />
+          </> : loading
+        }
+        return vacancyPage || loading
+    }
+  })()
 
   return (
-    <div className="app">
-      <header className="topbar">
-        <div className="brand">AI-ассистент рекрутера</div>
-        <nav className="views" role="tablist" aria-label="Режим">
-          <button role="tab" aria-selected={view === 'work'} className={view === 'work' ? 'tab on' : 'tab'} onClick={() => setView('work')}>Рабочее место</button>
-          <button role="tab" aria-selected={view === 'compare'} className={view === 'compare' ? 'tab on' : 'tab'} onClick={() => setView('compare')} disabled={!vacancyId}>Сравнение</button>
-        </nav>
-        <button className="btn primary" onClick={() => setWizard(true)}>Новая вакансия</button>
-      </header>
-
-      {error && <div className="banner" role="alert">{error}<button className="btn-link" onClick={() => setError('')}>Скрыть</button></div>}
-
-      <div className={view === 'work' ? 'workspace' : 'workspace compare-mode'}>
-        <aside className="col vacancies" aria-label="Вакансии">
-          <h2 className="col-title">Вакансии</h2>
-          {vacancies.length === 0 && <p className="muted pad-s">Пока нет вакансий. Создайте первую.</p>}
-          <ul className="list">
-            {vacancies.map((v) => (
-              <li key={v.id}>
-                <button className={v.id === vacancyId ? 'item on' : 'item'} onClick={() => setVacancyId(v.id)}>
-                  <span className="b">{v.title}</span>
-                  <span className="muted small">{v.candidates_total} резюме · {v.candidates_good} рекомендовано</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </aside>
-
-        {view === 'work' ? <>
-          <section className="col candidates" aria-label="Кандидаты">
-            <div className="col-title row">
-              <h2>{vacancy?.title ?? 'Кандидаты'}</h2>
-            </div>
-            {vacancy && <>
-              <details className="reqs pad-s">
-                <summary>Требования: {vacancy.requirements.length}</summary>
-                <ul>{vacancy.requirements.map((r) => <li key={r.id}>{r.text} <span className="muted small">· {r.kind === 'must' ? 'обязательное' : 'желательное'}</span></li>)}</ul>
-              </details>
-              <div className="pad-s">
-                <button className="btn wide" disabled={uploading} onClick={() => fileInput.current?.click()}>{uploading ? 'Загружаем…' : 'Загрузить резюме'}</button>
-                <input ref={fileInput} type="file" multiple accept=".pdf,.docx,.txt" hidden onChange={(e) => { upload(e.target.files); e.target.value = '' }} />
+    <OwnerContext.Provider value={admin}>
+    <div className={prefs.ui.rail_collapsed ? 'shell rail-collapsed' : 'shell'}>
+      <div className="shell-row">
+        <Rail user={user} route={route} vacancyId={vacancyId} go={go} settingsOpen={!!settings}
+          counts={{ vacancies: vacancies.length, candidates: totalCandidates }}
+          collapsed={prefs.ui.rail_collapsed} onToggle={toggleRail}
+          onChangePassword={onChangePassword} onLogout={onLogout} />
+        <div className="frame">
+          {topbar}
+          <div className="frame-body">
+            <main className="main" id="main" inert={settings ? true : undefined}>
+              <div className="main-body">
+                {(route.page === 'vacancies' || route.page === 'compare' || route.page === 'triage') && vacancyId &&
+                  <BudgetNotice admin={admin} onOpen={() => go({ page: 'settings', section: 'ai' })} />}
+                {body}
               </div>
-            </>}
-            {vacancy && candidates.length === 0 && <p className="muted pad-s">Резюме ещё не загружены.</p>}
-            <ul className="list">
-              {candidates.map((c) => (
-                <li key={c.id}>
-                  <button className={c.id === candId ? 'item on' : 'item'} onClick={() => setCandId(c.id)}>
-                    <span className="row between">
-                      <span className="b">{c.display_name}</span>
-                      <span className="b">{c.score !== null ? `${c.score}%` : ''}</span>
-                    </span>
-                    {c.score !== null && <ScoreBar score={c.score} />}
-                    <span className="small">
-                      {c.status === 'done' && c.recommendation && <span className={REC[c.recommendation].cls + '-fg'}>{REC[c.recommendation].label}</span>}
-                      {(c.status === 'uploaded' || c.status === 'processing') && <span className="muted">анализ…</span>}
-                      {c.status === 'error' && <span className="tag-bad-fg">ошибка анализа</span>}
-                      {c.decision && <span className="muted"> · решение принято</span>}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-
-          <main className="col report-col">
-            {detail && vacancy
-              ? <Report key={detail.id} cand={detail} requirements={vacancy.requirements} onChanged={refresh} onClose={() => { setCandId(null); setDetail(null) }} />
-              : <div className="empty">{vacancy ? 'Выберите кандидата, чтобы открыть отчёт.' : 'Выберите или создайте вакансию.'}</div>}
-          </main>
-        </> : (
-          <main className="col compare-col">
-            <Compare matrix={matrix} onOpen={openFromCompare} />
-          </main>
-        )}
+            </main>
+            {showEvidence && detail && vacancy && <EvidencePane cand={detail} order={vacancy.requirements.map((r) => r.id)}
+              active={activeReq} onActivate={setActiveReq} onClose={toggleEv} />}
+          </div>
+        </div>
       </div>
+      {settings && <SettingsModal user={user} section={settings.section} go={go} onClose={closeSettings}
+        onChangePassword={onChangePassword} onSignedOut={onLogout} />}
+      <input ref={fileInput} type="file" multiple accept=".pdf,.docx,.doc,.rtf,.odt,.txt,.zip" hidden
+        onChange={(e) => { upload(e.target.files); e.target.value = '' }} />
 
+      {editOpen && vacancy && vacancy.id === vacancyId && <RequirementsEditor vacancy={vacancy} onClose={() => setEditOpen(false)}
+        onSaved={async () => { setEditOpen(false); await refresh(); await loadVacancies(); toast('Требования сохранены') }} />}
+      {sourcing && vacancy && vacancy.id === vacancyId && <SourceSearch vacancy={vacancy} admin={admin} onClose={() => setSourcing(false)}
+        onImported={() => { loadVacancy(vacancy.id).catch(fail) }} />}
       {wizard && <Wizard onCancel={() => setWizard(false)} onDone={async (id) => {
-        setWizard(false); setView('work'); await loadVacancies(); setVacancyId(id)
+        setWizard(false); await loadVacancies(); openVacancy(id)
       }} />}
     </div>
+    </OwnerContext.Provider>
   )
 }

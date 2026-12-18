@@ -3,6 +3,7 @@ import { api } from '../api'
 import type { Kind, RequirementIn } from '../types'
 import { KIND_LABEL } from '../ui'
 import { FileDrop } from './FileDrop'
+import { useToast } from './Overlay'
 
 const STEPS = ['Вакансия', 'Требования', 'Резюме', 'Запуск']
 
@@ -15,6 +16,7 @@ export function Wizard({ onDone, onCancel }: { onDone: (vacancyId: string) => vo
   const [files, setFiles] = useState<File[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const toast = useToast()
 
   const goRequirements = async () => {
     setError('')
@@ -41,7 +43,7 @@ export function Wizard({ onDone, onCancel }: { onDone: (vacancyId: string) => vo
       const v = await api.createVacancy({ title: title.trim(), description, requirements: cleanReqs })
       if (files.length) {
         const up = await api.upload(v.id, files)
-        if (up.errors.length) alert('Не загружены:\n' + up.errors.map((e) => `${e.file_name}: ${e.error}`).join('\n'))
+        if (up.errors.length) toast(<>Вакансия создана, но не все файлы загружены:<br />{up.errors.map((e) => `${e.file_name}: ${e.error}`).join('; ')}</>, 'error')
       }
       onDone(v.id)
     } catch (e) {
@@ -52,7 +54,7 @@ export function Wizard({ onDone, onCancel }: { onDone: (vacancyId: string) => vo
 
   return (
     <div className="wizard">
-      <div className="wizard-card">
+      <div className="wizard-card" role="dialog" aria-modal="true" aria-label="Новая вакансия">
         <header className="wizard-head">
           <h1>Новая вакансия</h1>
           <button className="btn-link" onClick={onCancel}>Отмена</button>

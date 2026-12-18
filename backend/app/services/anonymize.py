@@ -2,11 +2,16 @@
 
 Убирает прямые идентификаторы (ФИО, контакты, ссылки на профили) и признаки,
 которые нельзя использовать при оценке: дату рождения, возраст, пол, семейное
-положение, детей, гражданство, национальность. Это эвристика на регулярных
-выражениях; на этапе 1 её дополнит NER-модель.
+положение, детей, гражданство, национальность, адрес. Основа — регулярные выражения;
+если установлена Natasha (backend/requirements-ner.txt), её NER-модель дополнительно находит
+имена людей в любом месте текста (руководители, рекомендатели, имя не в первой строке).
 """
+import logging
 import re
+import threading
 from dataclasses import dataclass, field
+
+log = logging.getLogger(__name__)
 
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 URL = re.compile(r"(?:https?://|www\.)\S+|\b(?:t\.me|vk\.com|github\.com|linkedin\.com|hh\.ru)/\S+", re.I)
@@ -21,6 +26,12 @@ SENSITIVE_LINE = re.compile(
     r"^.*\b(?:пол|gender|sex|семейное\s+положение|marital\s+status|дети|children|гражданство|citizenship|"
     r"национальность|nationality|вероисповедание|religion|женат|замужем|холост|не\s+замужем|разведен[а]?)\b.*$",
     re.I | re.M,
+)
+ADDRESS_LINE = re.compile(r"^\s*(?:адрес|address|место\s+жительства|проживает)\s*:.*$", re.I | re.M)
+STREET = re.compile(
+    r"\b(?:ул\.|улица|пр-т|проспект|пер\.|переулок|ш\.|шоссе|наб\.|набережная|бульвар|б-р)\s+[^,\n]{2,40}"
+    r"(?:,\s*(?:д\.|дом)\s*\d+[\w/-]*)?(?:,\s*(?:корп\.|к\.|стр\.)\s*\w+)?(?:,\s*(?:кв\.|квартира)\s*\d+)?",
+    re.I,
 )
 # Строка вида «Мужчина, 34 года, родился …» (формат hh.ru) скрывается целиком.
 GENDER_LINE = re.compile(r"^.*\b(?:мужчина|женщина|male|female)\b.*$", re.I | re.M)
@@ -81,4 +92,52 @@ def anonymize(text: str) -> AnonymizedText:
     out = sub(SENSITIVE_LINE, "[ЛИЧНЫЕ ДАННЫЕ СКРЫТЫ]", out, "personal")
     out = sub(GENDER_LINE, "[ЛИЧНЫЕ ДАННЫЕ СКРЫТЫ]", out, "personal")
     out = sub(AGE, "[ВОЗРАСТ]", out, "age")
+    out = sub(ADDRESS_LINE, "[АДРЕС]", out, "address")
+    out = sub(STREET, "[АДРЕС]", out, "address")
+    out = _mask_ner_names(out, removed)
     return AnonymizedText(text=out, name=name, removed=removed)
+
+
+_ner = None
+_ner_lock = threading.Lock()
+
+
+def _ner_models():
+    """NER Natasha, если пакет установлен и не выключен (HRA_NER_ENABLED=false). Загружается один раз."""
+    global _ner
+    from ..config import get_settings
+
+    if not get_settings().ner_enabled:
+        return None
+    with _ner_lock:
+        if _ner is None:
+            try:
+                from natasha import NewsEmbedding, NewsNERTagger, Segmenter
+
+                _ner = (Segmenter(), NewsNERTagger(NewsEmbedding()))
+            except Exception as exc:  # не установлен или не загрузился — остаются регулярные выражения
+                log.info("NER Natasha недоступна: %s", exc)
+                _ner = False
+    return _ner or None
+
+
+def ner_available() -> bool:
+    return _ner_models() is not None
+
+
+def _mask_ner_names(text: str, removed: dict[str, int]) -> str:
+    models = _ner_models()
+    if models is None:
+        return text
+    from natasha import Doc
+
+    segmenter, tagger = models
+    doc = Doc(text)
+    doc.segment(segmenter)
+    doc.tag_ner(tagger)
+    spans = [sp for sp in doc.spans if sp.type == "PER" and "[" not in sp.text]
+    for sp in sorted(spans, key=lambda x: x.start, reverse=True):
+        text = text[:sp.start] + "[ФИО]" + text[sp.stop:]
+    if spans:
+        removed["name"] = removed.get("name", 0) + len(spans)
+    return text

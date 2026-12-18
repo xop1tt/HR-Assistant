@@ -1,0 +1,20 @@
+# Настройки gitleaks: стандартные правила плюс исключения для заведомо
+# тестовых значений. Настоящие секреты сюда добавлять нельзя.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Тестовые и учебные значения"
+regexes = [
+  '''hra-(app-)?dev-only''',
+  '''(owner|app)-dev''',
+  '''@example\.com''',
+  # Заведомо фиктивный ключ провайдера ИИ в backend/tests/test_ai_settings.py.
+  '''sk-test-0123456789abcd''',
+  # Фиктивный ключ GigaChat (base64 от «giga-client:secret-secret») в первой версии
+  # backend/tests/test_ai_providers.py; теперь он собирается в коде.
+  '''Z2lnYS1jbGllbnQ6c2VjcmV0LXNlY3JldA==''',
+]
+paths = [
+  '''frontend/package-lock\.json''',
+]

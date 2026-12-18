@@ -1,0 +1,46 @@
+{
+ "id": "py-switch",
+ "note": "Смена профессии: опыт описан без точных ключевых слов («Python 3 года» нет, но стаж 8 лет)",
+ "vacancy": {
+  "title": "Python-разработчик (backend)",
+  "requirements": [
+   {
+    "id": "r1",
+    "text": "Python от 3 лет",
+    "kind": "must"
+   },
+   {
+    "id": "r2",
+    "text": "FastAPI или Django",
+    "kind": "must"
+   },
+   {
+    "id": "r3",
+    "text": "PostgreSQL, оптимизация запросов",
+    "kind": "must"
+   },
+   {
+    "id": "r4",
+    "text": "Docker",
+    "kind": "nice"
+   },
+   {
+    "id": "r5",
+    "text": "Английский не ниже B2",
+    "kind": "nice"
+   }
+  ]
+ },
+ "resume": "Сергей Ковалёв\nОпыт работы\nСбербанк, аналитик данных, 2016–2020\nАвтоматизировал отчётность на Python (pandas), писал сложные SQL-запросы к PostgreSQL, ускорял их через EXPLAIN и индексы.\nООО «Дельта», backend-разработчик, 2020–2024\nСервис бронирования на Django REST Framework, 40 тыс. пользователей. Контейнеризация в Docker.",
+ "gold": {
+  "statuses": {
+   "r1": "yes",
+   "r2": "yes",
+   "r3": "yes",
+   "r4": "yes",
+   "r5": "unknown"
+  },
+  "recommendation": "good",
+  "contradictions": 0
+ }
+}

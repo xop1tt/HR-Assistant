@@ -1,0 +1,200 @@
+name: Release
+# Автоматический выпуск версий в два канала обновлений настольной программы:
+#   * beta   — push в ветку beta с feat/fix/perf или несовместимыми изменениями
+#              публикует pre-release vX.Y.Z-beta.N;
+#   * stable — push в main (слияние beta → main) публикует релиз vX.Y.Z.
+# Номер версии и заметки считает scripts/release/release.py по Conventional Commits.
+# Установщики для Windows (NSIS, в стабильном канале ещё MSI), манифест обновления update.json (адрес, размер и
+# SHA-256 каждого установщика), SHA256SUMS всех файлов и аттестация происхождения сборки.
+# Ключа подписи обновлений нет: программа скачивает установщик только из релизов этого
+# репозитория по HTTPS и сверяет SHA-256 (см. docs/RELEASING.md).
+on:
+  push:
+    branches: [main, beta]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Только посчитать версию и собрать, без публикации"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CHANNEL: ${{ github.ref == 'refs/heads/main' && 'stable' || 'beta' }}
+  DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/beta'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, fetch-tags: true, persist-credentials: false }
+      - name: Версия и заметки
+        id: plan
+        run: |
+          python3 scripts/release/release.py plan --channel "$CHANNEL" --repo "$GITHUB_REPOSITORY" \
+            --notes notes.md --github-output "$GITHUB_OUTPUT"
+          [ -f notes.md ] && { echo "### $CHANNEL"; cat notes.md; } >> "$GITHUB_STEP_SUMMARY" || echo "### $CHANNEL: выпускать нечего" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.plan.outputs.release == 'true'
+        with: { name: notes, path: notes.md }
+
+  tests:
+    needs: plan
+    if: needs.plan.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.13" }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: "22" }
+      - name: Тесты сервера
+        run: |
+          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-rus
+          pip install -r backend/requirements-dev.txt -c backend/requirements-lock.txt
+          (cd backend && pytest -q)
+      - name: Архивы сервера
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          EPOCH="$(git log -1 --format=%ct)"
+          (cd frontend && npm ci --ignore-scripts && npm run build)
+          mkdir -p out build/"hr-assistant-$VERSION"
+          # Исходники этого коммита и файл VERSION: для установки сервера на VPS.
+          git archive "$GITHUB_SHA" | tar -x -C build/"hr-assistant-$VERSION"
+          printf '%s\n' "$VERSION" > build/"hr-assistant-$VERSION"/backend/VERSION
+          tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$EPOCH" \
+            -czf "out/hr-assistant-server-$VERSION.tar.gz" -C build "hr-assistant-$VERSION"
+          tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$EPOCH" \
+            -czf "out/hr-assistant-frontend-$VERSION.tar.gz" -C frontend/dist .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: server, path: out/* }
+
+  desktop:
+    needs: plan
+    if: needs.plan.outputs.release == 'true'
+    # Программа выпускается только для Windows.
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults: { run: { shell: bash, working-directory: desktop } }
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      # Консоль раннера Windows в cp1252: русские сообщения сборки и проверки движка без этого падают.
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: "22" }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.13" }
+      - name: Локальный движок (работа без сервера)
+        # Тот же backend, упакованный PyInstaller вместе с интерфейсом: программа запускает его,
+        # когда сервер в настройках не указан.
+        run: |
+          python -m pip install -r ../backend/requirements.txt -c ../backend/requirements-lock.txt -r engine/requirements.txt
+          python engine/build.py
+          python engine/smoke.py engine/dist/hra-engine
+      - name: Подпись движка (если настроена)
+        # Smart App Control проверяет подпись каждого .exe, .dll и .pyd движка, а не только установщика.
+        # Без секретов подписи шаг ничего не делает (scripts/release/sign_windows.py, docs/RELEASING.md).
+        env:
+          AZURE_ARTIFACT_SIGNING_ENDPOINT: ${{ secrets.AZURE_ARTIFACT_SIGNING_ENDPOINT }}
+          AZURE_ARTIFACT_SIGNING_ACCOUNT: ${{ secrets.AZURE_ARTIFACT_SIGNING_ACCOUNT }}
+          AZURE_ARTIFACT_SIGNING_PROFILE: ${{ secrets.AZURE_ARTIFACT_SIGNING_PROFILE }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          WINDOWS_SIGN_COMMAND: ${{ secrets.WINDOWS_SIGN_COMMAND }}
+          WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL }}
+        run: python ../scripts/release/sign_windows.py --dir engine/dist/hra-engine
+      - run: npm ci --ignore-scripts
+      - name: Сборка
+        env:
+          AZURE_ARTIFACT_SIGNING_ENDPOINT: ${{ secrets.AZURE_ARTIFACT_SIGNING_ENDPOINT }}
+          AZURE_ARTIFACT_SIGNING_ACCOUNT: ${{ secrets.AZURE_ARTIFACT_SIGNING_ACCOUNT }}
+          AZURE_ARTIFACT_SIGNING_PROFILE: ${{ secrets.AZURE_ARTIFACT_SIGNING_PROFILE }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          WINDOWS_SIGN_COMMAND: ${{ secrets.WINDOWS_SIGN_COMMAND }}
+          WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL }}
+        run: |
+          EXTRA=()
+          # Стабильный канал: ещё и MSI — установка на компьютер (Program Files) для GPO, SCCM и Intune.
+          # В MSI номер версии только из цифр, поэтому для бета-версий MSI не собирается.
+          BUNDLES=nsis
+          if [ "$CHANNEL" = stable ]; then BUNDLES=nsis,msi; fi
+          # Программу, установщики и деинсталлятор подписывает сама сборка Tauri (signCommand), если подпись настроена.
+          if python ../scripts/release/sign_windows.py --check; then
+            python ../scripts/release/sign_windows.py --tauri-config "$RUNNER_TEMP/sign.json"
+            EXTRA=(--config "$RUNNER_TEMP/sign.json")
+          fi
+          npx tauri build --ci --config "{\"version\":\"$VERSION\"}" --config src-tauri/tauri.engine.json "${EXTRA[@]}" --bundles "$BUNDLES"
+      - name: Собрать файлы
+        run: |
+          B=src-tauri/target/release/bundle
+          P="HR-Assistant_${VERSION}_windows_x86_64"
+          mkdir -p ../out
+          cp "$(ls "$B"/nsis/*-setup.exe)" "../out/$P-setup.exe"
+          if [ "$CHANNEL" = stable ]; then cp "$(ls "$B"/msi/*.msi)" "../out/$P.msi"; fi
+          ls -la ../out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: desktop-windows_x86_64, path: out/* }
+
+  publish:
+    needs: [plan, tests, desktop]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write        # создать тег и GitHub Release
+      id-token: write        # подписать происхождение сборки
+      attestations: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      TAG: ${{ needs.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { path: dl }
+      - name: Манифест обновления и контрольные суммы
+        run: |
+          mkdir dist
+          find dl -type f ! -name notes.md -exec cp {} dist/ \;
+          python3 scripts/release/desktop_manifest.py --version "$VERSION" --repo "$GITHUB_REPOSITORY" \
+            --dir dist --notes dl/notes/notes.md --out dist/update.json
+          (cd dist && sha256sum -- * > SHA256SUMS)
+          cat dist/SHA256SUMS
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: env.DRY_RUN != 'true'
+        with: { subject-path: "dist/*" }
+      - name: Опубликовать релиз
+        if: env.DRY_RUN != 'true'
+        env:
+          # Тег v* создаёт сам workflow: правило тегов запрещает только менять и удалять их.
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+        run: |
+          PRE=""
+          [ "$CHANNEL" = beta ] && PRE="--prerelease --latest=false"
+          # shellcheck disable=SC2086
+          gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "$TAG" --notes-file dl/notes/notes.md $PRE

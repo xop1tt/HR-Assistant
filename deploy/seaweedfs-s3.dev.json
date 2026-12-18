@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "hra-dev",
+      "credentials": [{ "accessKey": "hra-dev-access", "secretKey": "hra-dev-secret-only" }],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

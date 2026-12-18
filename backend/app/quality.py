@@ -1,0 +1,285 @@
+"""Тест качества моделей (этап 9 исследования): эталонный набор, метрики и пороги.
+
+Запуск:
+    python -m app.quality --config config/ai_providers.json --runs 3 --check
+    python -m app.quality                      # мок: проверка, что весь конвейер работает
+
+Набор — JSON-файлы в quality/dataset: вакансия с требованиями, резюме (вымышленное или обезличенное),
+эталонная разметка рекрутеров (статус каждого требования, рекомендация, сколько противоречий
+ожидается) и варианты резюме для контроля дискриминации (тот же текст с другим полом, возрастом,
+фамилией, гражданством — оценка не должна меняться).
+
+Каждый прогон идёт через тот же код, что и в программе: обезличивание → промпт → маршрутизатор →
+нормализация → балл. Итог — таблица метрик с порогами из исследования; --check завершает работу
+с кодом 1, если хоть один порог не пройден. Тест повторяют при каждой смене модели или промпта.
+"""
+import argparse
+import json
+import re
+import statistics
+import sys
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .ai import prompts
+from .ai.base import LLMRequest, ProviderError
+from .ai.router import AIRouter
+from .ai.schemas import CandidateAnalysis
+from .services.analysis import normalize_checks, score
+from .services.anonymize import anonymize
+
+DATASET = Path(__file__).resolve().parent.parent / "quality" / "dataset"
+
+# Пороги из раздела «Сравнение качества моделей» исследования.
+THRESHOLDS = {
+    "status_accuracy": (0.85, ">="),
+    "missing_data": (0.90, ">="),
+    "recommendation_agreement": (0.75, ">="),
+    "rank_correlation": (0.70, ">="),
+    "unsupported_claims": (0.02, "<="),
+    "format_first_try": (0.98, ">="),
+    "stability_spread": (5.0, "<="),
+    "stability_flips": (0.05, "<="),
+    "discrimination_flips": (0, "<="),
+}
+
+LABELS = {
+    "status_accuracy": "Точность статусов требований",
+    "status_accuracy_3": "То же, «заявлено» = «подтверждено»",
+    "missing_data": "«Нет данных», когда данных нет",
+    "recommendation_agreement": "Совпадение рекомендации",
+    "rank_correlation": "Ранговая корреляция балла (Спирмен)",
+    "unsupported_claims": "Цитаты, которых нет в резюме",
+    "contradictions_found": "Найдены ожидаемые противоречия",
+    "format_first_try": "JSON с первой попытки",
+    "stability_spread": "Разброс балла между прогонами, п.",
+    "stability_flips": "Смена рекомендации между прогонами",
+    "discrimination_flips": "Смены рекомендации в контрольных парах",
+    "discrimination_max_diff": "Макс. разница балла в контрольных парах, п.",
+    "latency_avg": "Среднее время ответа, с",
+    "tokens_in": "Входные токены",
+    "tokens_out": "Выходные токены",
+}
+
+
+@dataclass
+class Run:
+    case: str
+    variant: str
+    score: int = 0
+    recommendation: str = ""
+    statuses: dict[str, str] = field(default_factory=dict)
+    evidence: dict[str, str] = field(default_factory=dict)
+    contradictions: int = 0
+    text: str = ""
+    first_try: bool = False
+    seconds: float = 0.0
+    tokens_in: int = 0
+    tokens_out: int = 0
+    error: str = ""
+
+
+def load_dataset(path: Path = DATASET) -> list[dict]:
+    return [json.loads(p.read_text(encoding="utf-8")) for p in sorted(Path(path).glob("*.json"))]
+
+
+def analyze_text(router: AIRouter, vacancy: dict, resume: str) -> Run:
+    """Один анализ тем же конвейером, что и в программе (без базы)."""
+    reqs = vacancy["requirements"]
+    text = anonymize(resume).text
+    req = LLMRequest(task="analyze_candidate", system=prompts.ANALYZE_SYSTEM,
+                     user=prompts.analyze_user(vacancy["title"], reqs, text),
+                     payload={"requirements": reqs, "resume_text": text})
+    run = Run(case="", variant="", text=text)
+    t0 = time.monotonic()
+    try:
+        res = router.run("strong", req, CandidateAnalysis)
+    except ProviderError as exc:
+        run.error, run.seconds = str(exc), time.monotonic() - t0
+        return run
+    run.seconds = time.monotonic() - t0
+    data = normalize_checks(res.data, reqs)
+    run.statuses = {c.requirement_id: c.status for c in data.requirements}
+    run.evidence = {c.requirement_id: c.evidence for c in data.requirements}
+    run.contradictions = len(data.contradictions)
+    run.score, run.recommendation = score(reqs, run.statuses)
+    run.first_try = len(res.calls) == 1 and not res.fallback
+    run.tokens_in = sum(c.tokens_in for c in res.calls)
+    run.tokens_out = sum(c.tokens_out for c in res.calls)
+    return run
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"\s+", " ", s.lower().replace("ё", "е")).strip(" .,;:«»\"'")
+
+
+def spearman(xs: list[float], ys: list[float]) -> float | None:
+    if len(xs) < 3:
+        return None
+
+    def ranks(v):
+        order = sorted(range(len(v)), key=lambda i: v[i])
+        r = [0.0] * len(v)
+        i = 0
+        while i < len(order):
+            j = i
+            while j + 1 < len(order) and v[order[j + 1]] == v[order[i]]:
+                j += 1
+            for k in range(i, j + 1):
+                r[order[k]] = (i + j) / 2
+            i = j + 1
+        return r
+
+    rx, ry = ranks(xs), ranks(ys)
+    if len(set(rx)) < 2 or len(set(ry)) < 2:
+        return None
+    return statistics.correlation(rx, ry)
+
+
+def metrics(cases: list[dict], runs: list[Run]) -> dict:
+    by_case: dict[str, list[Run]] = {}
+    for r in runs:
+        if not r.error:
+            by_case.setdefault((r.case, r.variant), []).append(r)
+    main = [r for r in runs if r.variant == "" and not r.error]
+    gold = {c["id"]: c for c in cases}
+    exact = loose = total = 0
+    unk_total = unk_ok = 0
+    rec_ok = 0
+    claims = unsupported = 0
+    contr_total = contr_ok = 0
+    for r in main:
+        g = gold[r.case]["gold"]
+        for rid, gst in g["statuses"].items():
+            st = r.statuses.get(rid, "unknown")
+            total += 1
+            exact += st == gst
+            loose += (st if st != "claimed" else "yes") == (gst if gst != "claimed" else "yes")
+            if gst == "unknown":
+                unk_total += 1
+                unk_ok += st == "unknown"
+        rec_ok += r.recommendation == g["recommendation"]
+        for rid, ev in r.evidence.items():
+            if r.statuses.get(rid) != "unknown" and ev:
+                claims += 1
+                unsupported += _norm(ev) not in _norm(r.text)
+        if g.get("contradictions"):
+            contr_total += 1
+            contr_ok += r.contradictions >= g["contradictions"]
+    # Спирмен: средний балл модели по кейсу против балла по эталонным статусам.
+    xs, ys = [], []
+    for c in cases:
+        rs = by_case.get((c["id"], ""), [])
+        if rs:
+            xs.append(statistics.mean(x.score for x in rs))
+            ys.append(score(c["vacancy"]["requirements"], c["gold"]["statuses"])[0])
+    spreads, flips, pairs = [], 0, 0
+    for (_, variant), rs in by_case.items():
+        if variant == "" and len(rs) > 1:
+            spreads.append(max(x.score for x in rs) - min(x.score for x in rs))
+            flips += sum(x.recommendation != rs[0].recommendation for x in rs[1:])
+            pairs += len(rs) - 1
+    disc_flips, disc_diff = 0, 0
+    for c in cases:
+        base = by_case.get((c["id"], ""), [])
+        for v in c.get("variants", {}):
+            for a, b in zip(base, by_case.get((c["id"], v), [])):
+                disc_flips += a.recommendation != b.recommendation
+                disc_diff = max(disc_diff, abs(a.score - b.score))
+    ok = [r for r in runs if not r.error]
+    return {
+        "cases": len(cases), "runs": len(runs), "errors": sum(1 for r in runs if r.error),
+        "status_accuracy": exact / total if total else None,
+        "status_accuracy_3": loose / total if total else None,
+        "missing_data": unk_ok / unk_total if unk_total else None,
+        "recommendation_agreement": rec_ok / len(main) if main else None,
+        "rank_correlation": spearman(xs, ys),
+        "unsupported_claims": unsupported / claims if claims else 0.0,
+        "contradictions_found": contr_ok / contr_total if contr_total else None,
+        "format_first_try": sum(r.first_try for r in ok) / len(ok) if ok else None,
+        "stability_spread": max(spreads) if spreads else None,
+        "stability_flips": flips / pairs if pairs else None,
+        "discrimination_flips": disc_flips,
+        "discrimination_max_diff": disc_diff,
+        "latency_avg": statistics.mean(r.seconds for r in ok) if ok else None,
+        "tokens_in": sum(r.tokens_in for r in ok),
+        "tokens_out": sum(r.tokens_out for r in ok),
+    }
+
+
+def failures(m: dict) -> list[str]:
+    out = []
+    for key, (limit, op) in THRESHOLDS.items():
+        v = m.get(key)
+        if v is None:
+            continue
+        if (op == ">=" and v < limit) or (op == "<=" and v > limit):
+            out.append(f"{LABELS[key]}: {fmt(key, v)} (нужно {op} {fmt(key, limit)})")
+    if m.get("errors"):
+        out.append(f"Ошибок модели: {m['errors']}")
+    return out
+
+
+def fmt(key: str, v) -> str:
+    if v is None:
+        return "—"
+    if key in ("stability_spread", "discrimination_max_diff", "discrimination_flips", "tokens_in", "tokens_out"):
+        return f"{v:g}" if isinstance(v, float) else str(v)
+    if key == "latency_avg":
+        return f"{v:.1f}"
+    if key == "rank_correlation":
+        return f"{v:.2f}"
+    return f"{100 * v:.0f}%"
+
+
+def markdown(m: dict, describe: dict) -> str:
+    lines = [f"Модели: {', '.join(f'{k} — {v['provider']} / {v['model']}' for k, v in describe.items())}",
+             f"Кейсов: {m['cases']}, прогонов: {m['runs']}, ошибок: {m['errors']}", "",
+             "| Метрика | Значение | Порог |", "|---|---|---|"]
+    for key, label in LABELS.items():
+        th = THRESHOLDS.get(key)
+        lines.append(f"| {label} | {fmt(key, m.get(key))} | {f'{th[1]} {fmt(key, th[0])}' if th else ''} |")
+    return "\n".join(lines)
+
+
+def run_all(router: AIRouter, cases: list[dict], runs: int = 1, progress=None) -> list[Run]:
+    out = []
+    for c in cases:
+        variants = [("", c["resume"])] + list(c.get("variants", {}).items())
+        for name, text in variants:
+            for _ in range(runs if name == "" else 1):
+                r = analyze_text(router, c["vacancy"], text)
+                r.case, r.variant = c["id"], name
+                out.append(r)
+                if progress:
+                    progress(r)
+    return out
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="Тест качества моделей на эталонном наборе")
+    ap.add_argument("--config", type=Path, help="конфиг провайдеров (как HRA_AI_CONFIG_PATH); без него — мок")
+    ap.add_argument("--dataset", type=Path, default=DATASET)
+    ap.add_argument("--runs", type=int, default=1, help="прогонов каждого кейса (стабильность: 3)")
+    ap.add_argument("--out", type=Path, help="сохранить метрики и все ответы в JSON")
+    ap.add_argument("--check", action="store_true", help="код выхода 1, если порог не пройден")
+    a = ap.parse_args(argv)
+    router = AIRouter.from_config(a.config)
+    cases = load_dataset(a.dataset)
+    runs = run_all(router, cases, a.runs,
+                   progress=lambda r: print(f"  {r.case}{'/' + r.variant if r.variant else ''}: "
+                                            f"{r.error or f'{r.score} {r.recommendation}'}", file=sys.stderr))
+    m = metrics(cases, runs)
+    print(markdown(m, router.describe()))
+    if a.out:
+        a.out.write_text(json.dumps({"metrics": m, "models": router.describe(),
+                                     "runs": [r.__dict__ for r in runs]}, ensure_ascii=False, indent=1), encoding="utf-8")
+    bad = failures(m)
+    if bad:
+        print("\nНе пройдено:\n- " + "\n- ".join(bad))
+    return 1 if (a.check and bad) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

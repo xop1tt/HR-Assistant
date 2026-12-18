@@ -8,3 +8,11 @@ backend/config/ai_providers.json
 node_modules/
 frontend/dist/
 .env
+deploy/backups/
+deploy/*.log
+backend/VERSION
+desktop/dist/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+desktop/engine/dist/
+desktop/engine/build/

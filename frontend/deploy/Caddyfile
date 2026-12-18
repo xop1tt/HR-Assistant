@@ -1,0 +1,42 @@
+# Единственная точка входа снаружи: HTTPS (сертификат Let's Encrypt выпускается сам),
+# статика фронтенда и прокси /api на бэкенд. Адрес сайта — из SITE_ADDRESS:
+#   hr.example.ru  — домен с автоматическим HTTPS (порты 80 и 443 открыты);
+#   :80            — без HTTPS (проверка в CI или за чужим балансировщиком).
+{
+	admin off
+}
+
+{$SITE_ADDRESS::80} {
+	encode zstd gzip
+
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Strict-Transport-Security "max-age=31536000"
+	}
+
+	handle /api/* {
+		# Резюме и ZIP-архивы: лимит на файл задаёт бэкенд (HRA_MAX_UPLOAD_MB).
+		request_body {
+			max_size 200MB
+		}
+		reverse_proxy api:8000
+	}
+
+	handle {
+		root * /srv
+		header {
+			Content-Security-Policy "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+			X-Frame-Options DENY
+		}
+		header /assets/* Cache-Control "public, max-age=31536000, immutable"
+		try_files {path} /index.html
+		file_server
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}

@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+.pytest_cache/
+data/
+.env
+config/ai_providers.json
