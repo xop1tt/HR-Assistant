@@ -1449,6 +1449,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tokio",
  "url",
+ "windows-registry",
 ]
 
 [[package]]

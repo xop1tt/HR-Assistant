@@ -37,7 +37,22 @@ export interface DesktopState {
   local_available: boolean
   // Программа ставит обновление сама (на Linux из пакета deb — нет). У старых версий программы поля нет.
   silent_install?: boolean
+  // Поля появились в версии с политикой администратора; у старых версий программы их нет.
+  // auto — обновляется сама; notify — только сообщает (программу поставил администратор); off — выключены.
+  update_mode?: 'auto' | 'notify' | 'off'
+  locked?: DesktopLocked
+  managed?: boolean
+  log_dir?: string
 }
+
+export interface DesktopLocked {
+  server_url: boolean; channel: boolean; updates: boolean; auto_download: boolean; auto_install: boolean; proxy: boolean
+}
+
+const NO_LOCKS: DesktopLocked = { server_url: false, channel: false, updates: false, auto_download: false, auto_install: false, proxy: false }
+/** Какие настройки задал администратор (политика): их нельзя изменить. */
+export const lockedOf = (s: DesktopState): DesktopLocked => s.locked ?? NO_LOCKS
+export const MANAGED_HINT = 'Задано администратором компании'
 
 interface DesktopMessage { type: 'state'; state: DesktopState; reply?: { id: string; error: string } }
 
@@ -64,7 +79,7 @@ if (isDesktop()) {
 }
 
 /** Команда программе. Возвращает текст ошибки (пусто — выполнено). */
-export function desktopCommand(cmd: 'state' | 'save' | 'check' | 'install' | 'retry',
+export function desktopCommand(cmd: 'state' | 'save' | 'check' | 'install' | 'retry' | 'logs',
   params: Record<string, string | boolean> = {}): Promise<string> {
   if (!isDesktop()) return Promise.resolve('Доступно только в настольной программе')
   const run = () => new Promise<string>((resolve) => {

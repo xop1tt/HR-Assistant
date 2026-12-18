@@ -22,6 +22,8 @@ def _defaults() -> None:
     # Сессия живёт, пока работает программа: при каждом запуске вход заново по новому токену.
     os.environ.setdefault("HRA_SESSION_TTL_HOURS", str(24 * 365))
     os.environ.setdefault("HRA_AI_ALLOW_PRIVATE_HOSTS", "true")  # свой Ollama/vLLM на этом компьютере
+    # Корневые сертификаты компании (прокси с проверкой HTTPS) — из системного хранилища, как у окна программы.
+    os.environ["HRA_SYSTEM_CERTIFICATES"] = "true"
 
 
 def _worker(stop: threading.Event) -> None:

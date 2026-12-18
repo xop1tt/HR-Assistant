@@ -8,8 +8,8 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 RUN useradd --create-home --uid 10001 app
 WORKDIR /app
-COPY requirements.txt requirements-ner.txt ./
-RUN pip install --no-cache-dir -r requirements.txt -r requirements-ner.txt
+COPY requirements.txt requirements-ner.txt requirements-lock.txt ./
+RUN pip install --no-cache-dir -r requirements.txt -r requirements-ner.txt -c requirements-lock.txt
 COPY app ./app
 COPY alembic ./alembic
 COPY config ./config

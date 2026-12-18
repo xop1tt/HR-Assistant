@@ -18,5 +18,6 @@ function render(s: State) {
 
 $('retry').addEventListener('click', () => invoke('retry_open'))
 $('settings').addEventListener('click', () => invoke('open_settings_window'))
+$('logs').addEventListener('click', () => invoke('open_log_folder'))
 listen<State>('update-state', (e) => render(e.payload))
 invoke<State>('get_state').then(render)

@@ -66,7 +66,7 @@ jobs:
       - name: Тесты сервера
         run: |
           sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-rus
-          pip install -r backend/requirements-dev.txt
+          pip install -r backend/requirements-dev.txt -c backend/requirements-lock.txt
           (cd backend && pytest -q)
       - name: Архивы сервера
         env:
@@ -130,16 +130,53 @@ jobs:
           EXTRA=""
           [ "$RUNNER_OS" = macOS ] && EXTRA="--only-binary=cryptography"
           # shellcheck disable=SC2086
-          python -m pip install $EXTRA -r ../backend/requirements.txt -r engine/requirements.txt
+          python -m pip install $EXTRA -r ../backend/requirements.txt -c ../backend/requirements-lock.txt -r engine/requirements.txt
           python engine/build.py
           python engine/smoke.py engine/dist/hra-engine
+      - name: Подпись движка (Windows, если настроена)
+        # Smart App Control проверяет подпись каждого .exe, .dll и .pyd движка, а не только установщика.
+        # Без секретов подписи шаг ничего не делает (scripts/release/sign_windows.py, docs/RELEASING.md).
+        if: runner.os == 'Windows'
+        env:
+          AZURE_ARTIFACT_SIGNING_ENDPOINT: ${{ secrets.AZURE_ARTIFACT_SIGNING_ENDPOINT }}
+          AZURE_ARTIFACT_SIGNING_ACCOUNT: ${{ secrets.AZURE_ARTIFACT_SIGNING_ACCOUNT }}
+          AZURE_ARTIFACT_SIGNING_PROFILE: ${{ secrets.AZURE_ARTIFACT_SIGNING_PROFILE }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          WINDOWS_SIGN_COMMAND: ${{ secrets.WINDOWS_SIGN_COMMAND }}
+          WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL }}
+        run: python ../scripts/release/sign_windows.py --dir engine/dist/hra-engine
       - run: npm ci --ignore-scripts
       - name: Сборка
         env:
           ARGS: ${{ matrix.args }}
+          AZURE_ARTIFACT_SIGNING_ENDPOINT: ${{ secrets.AZURE_ARTIFACT_SIGNING_ENDPOINT }}
+          AZURE_ARTIFACT_SIGNING_ACCOUNT: ${{ secrets.AZURE_ARTIFACT_SIGNING_ACCOUNT }}
+          AZURE_ARTIFACT_SIGNING_PROFILE: ${{ secrets.AZURE_ARTIFACT_SIGNING_PROFILE }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          WINDOWS_SIGN_COMMAND: ${{ secrets.WINDOWS_SIGN_COMMAND }}
+          WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL }}
         run: |
+          EXTRA=()
+          if [ "$RUNNER_OS" = Windows ]; then
+            # Стабильный канал: ещё и MSI — установка на компьютер (Program Files) для GPO, SCCM и Intune.
+            # В MSI номер версии только из цифр, поэтому для бета-версий MSI не собирается.
+            if [ "$CHANNEL" = stable ]; then ARGS="--bundles nsis,msi"; fi
+            # Программу, установщики и деинсталлятор подписывает сама сборка Tauri (signCommand), если подпись настроена.
+            if python ../scripts/release/sign_windows.py --check; then
+              python ../scripts/release/sign_windows.py --tauri-config "$RUNNER_TEMP/sign.json"
+              EXTRA=(--config "$RUNNER_TEMP/sign.json")
+            fi
+          fi
           # shellcheck disable=SC2086
-          npx tauri build --ci --config "{\"version\":\"$VERSION\"}" --config src-tauri/tauri.engine.json $ARGS
+          npx tauri build --ci --config "{\"version\":\"$VERSION\"}" --config src-tauri/tauri.engine.json "${EXTRA[@]}" $ARGS
       - name: Собрать файлы
         env:
           NAME: ${{ matrix.name }}
@@ -155,7 +192,8 @@ jobs:
               copy "$(ls "$B"/appimage/*.AppImage)" "$P.AppImage"
               copy "$(ls "$B"/deb/*.deb)" "$P.deb" ;;
             Windows)
-              copy "$(ls "$B"/nsis/*-setup.exe)" "$P-setup.exe" ;;
+              copy "$(ls "$B"/nsis/*-setup.exe)" "$P-setup.exe"
+              if [ "$CHANNEL" = stable ]; then copy "$(ls "$B"/msi/*.msi)" "$P.msi"; fi ;;
             macOS)
               copy "$(ls "$B"/dmg/*.dmg)" "$P.dmg" ;;
           esac

@@ -10,6 +10,7 @@ fn main() {
             "install_update",
             "retry_open",
             "open_settings_window",
+            "open_log_folder",
         ]),
     ))
     .expect("tauri build");

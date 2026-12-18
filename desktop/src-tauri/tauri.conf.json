@@ -48,6 +48,12 @@
           "Russian",
           "English"
         ]
+      },
+      "wix": {
+        "language": [
+          "ru-RU"
+        ],
+        "upgradeCode": "b1c00377-98de-5963-8576-0acf168cbeda"
       }
     }
   }

@@ -37,7 +37,9 @@
 ## Что лежит в релизе
 
 * Настольная программа:
-  * `HR-Assistant_X.Y.Z_windows_x86_64-setup.exe` — установщик Windows;
+  * `HR-Assistant_X.Y.Z_windows_x86_64-setup.exe` — установщик Windows (для пользователя, обновляется сам);
+  * `HR-Assistant_X.Y.Z_windows_x86_64.msi` — только в стабильном канале: установка на компьютер
+    (Program Files) для групповых политик, SCCM и Intune, см. [ADMIN.md](ADMIN.md);
   * `HR-Assistant_X.Y.Z_macos_universal.dmg` — macOS (Intel и Apple Silicon);
   * `HR-Assistant_X.Y.Z_linux_x86_64.AppImage` и `.deb` — Linux;
   * `update.json` — манифест обновления: версия, заметки, а для каждой системы адрес
@@ -93,13 +95,39 @@
 
 Рекомендуется добавить проверки `conventional-title` и `desktop` в обязательные для `beta`.
 
-### 3. Подпись для Windows и macOS (по желанию)
+### 3. Подпись Windows-кода (по желанию, нужен сертификат)
 
-Без сертификатов программа работает и обновляется, но при первой установке Windows
-(SmartScreen) и macOS (Gatekeeper) предупредят о неизвестном разработчике. Чтобы убрать
-предупреждения, нужны сертификат подписи кода для Windows и Apple Developer ID с
-нотаризацией; их можно добавить позже секретами (`APPLE_CERTIFICATE`, `APPLE_ID` и др.,
-см. документацию Tauri «Code signing»).
+Без подписи программа работает и обновляется, но Windows предупреждает о неизвестном
+разработчике (SmartScreen), а **Smart App Control блокирует установщик и файлы движка**.
+Smart App Control проверяет каждый исполняемый файл, поэтому релиз подписывает всё:
+программу, установщики NSIS и MSI, деинсталлятор и каждый `.exe`, `.dll` и `.pyd`
+локального движка (уже подписанные файлы Python и Microsoft не трогаются).
+
+Подпись включается сама, как только в секретах репозитория (Settings → Secrets and variables →
+Actions) появляется один из способов. Без секретов сборка такая же, как раньше.
+
+| Способ | Секреты |
+|---|---|
+| Azure Artifact Signing (бывш. Trusted Signing), около $10 в месяц | `AZURE_ARTIFACT_SIGNING_ENDPOINT` (например `https://weu.codesigning.azure.net`), `AZURE_ARTIFACT_SIGNING_ACCOUNT`, `AZURE_ARTIFACT_SIGNING_PROFILE`, `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET` (приложение Entra ID с ролью «Artifact Signing Certificate Profile Signer») |
+| Сертификат в файле PFX | `WINDOWS_CERTIFICATE` (файл .pfx в base64: `base64 -w0 cert.pfx`), `WINDOWS_CERTIFICATE_PASSWORD` |
+| Своя команда (сертификат на облачном HSM: SSL.com eSigner, Certum SimplySign, DigiCert KeyLocker и т. п.) | `WINDOWS_SIGN_COMMAND`, где `{file}` — путь к файлу, например `CodeSignTool.bat sign -credential_id=… -input_file_path={file} -override`; учётные данные утилиты — в ней же или отдельными секретами |
+
+Сервер метки времени можно сменить переменной репозитория `WINDOWS_TIMESTAMP_URL`
+(по умолчанию `http://timestamp.acs.microsoft.com` для Azure и `http://timestamp.digicert.com`
+для остальных). Логику выбора и подписи держит `scripts/release/sign_windows.py`.
+
+Что выбрать. Azure Artifact Signing доступен организациям из США, Канады, ЕС, Великобритании
+и ещё ряда стран, а частным разработчикам только из США и Канады
+([условия Microsoft](https://learn.microsoft.com/azure/artifact-signing/quickstart)). Иначе нужен
+OV-сертификат удостоверяющего центра: с 2023 года его выдают только на токене или облачном HSM,
+поэтому для CI подходит облачный вариант и способ «своя команда». EV-сертификат больше не даёт
+мгновенного доверия SmartScreen: и подписанной программе нужно время, чтобы набрать репутацию.
+Smart App Control пропускает файлы с действительной подписью доверенного издателя сразу.
+
+Секреты подписи видны только шагам «Подпись движка» и «Сборка» задачи Windows в Release.
+
+macOS: для Gatekeeper нужен Apple Developer ID с нотаризацией (секреты `APPLE_CERTIFICATE`,
+`APPLE_ID` и др., см. документацию Tauri «Code signing»), пока не настроено.
 
 ## Обновление программы у пользователя
 
@@ -119,6 +147,9 @@
      запустите заново;
    * Linux AppImage — программа заменяет свой файл и перезапускается; `.deb` открывается
      в центре приложений.
+
+В компании администратор может выключить или зафиксировать обновления политикой, а программа,
+установленная на компьютер из MSI (Program Files), только сообщает о новой версии: см. [ADMIN.md](ADMIN.md).
 
 Переход с беты на стабильный канал не откатывает версию: стабильная придёт, когда станет
 новее установленной.

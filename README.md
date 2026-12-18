@@ -302,6 +302,7 @@ OpenAI-совместимого сервера. Ключи шифруются к
 
 - Как вносить изменения: [CONTRIBUTING.md](CONTRIBUTING.md). Ветка от `beta`, PR в `beta`,
   заголовок в формате [Conventional Commits](https://www.conventionalcommits.org/ru/).
+- Установка в компании (MSI, тихая установка, групповая политика, прокси, журналы): [docs/ADMIN.md](docs/ADMIN.md).
 - Как выходят релизы: [docs/RELEASING.md](docs/RELEASING.md). История изменений: [CHANGELOG.md](CHANGELOG.md).
 - Настройка репозитория и защита веток: [docs/REPO_SETUP.md](docs/REPO_SETUP.md).
 - Сообщить об ошибке или предложить идею: [Issues](https://github.com/xop1tt/HR-Assistant/issues/new/choose).

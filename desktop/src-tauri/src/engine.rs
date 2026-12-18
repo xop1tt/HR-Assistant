@@ -18,6 +18,7 @@ use tauri::{AppHandle, Manager, Runtime};
 
 /// Первый запуск распаковывает библиотеки и создаёт базу: на медленном диске это не быстро.
 const READY_TIMEOUT: Duration = Duration::from_secs(90);
+const LOOPBACK: &str = "127.0.0.1,localhost";
 
 pub struct Running {
     pub child: Child,
@@ -106,13 +107,69 @@ pub fn log_tail(path: &Path) -> String {
     lines[lines.len().saturating_sub(6)..].join("\n")
 }
 
+/// Папка данных локального режима (SQLite и файлы резюме) — в локальном профиле пользователя.
+///
+/// Windows: %LOCALAPPDATA%\dev.xop1tt.hr-assistant\local. Раньше данные лежали в перемещаемом профиле
+/// (%APPDATA%): в компаниях его синхронизируют с сервером или перенаправляют в сетевую папку, а SQLite
+/// по сети портится. Данные прежних версий переносятся при первом запуске. На macOS и Linux это одна и та же папка.
+pub fn data_dir<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
+    let new = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("local");
+    if let Ok(old) = app.path().app_data_dir().map(|d| d.join("local")) {
+        if let Err(e) = migrate_dir(&old, &new) {
+            crate::applog::warn!("Данные из {} не перенесены: {e}", old.display());
+            // Не теряем доступ к прежним данным: работаем там же, где раньше.
+            return Ok(old);
+        }
+    }
+    Ok(new)
+}
+
+/// Перенести папку old в new, если new ещё нет. Сначала переименование, при другом диске — копия,
+/// после которой old переименовывается в «local.moved» (на случай, если что-то пошло не так).
+pub fn migrate_dir(old: &Path, new: &Path) -> Result<(), String> {
+    if old == new || !old.is_dir() || new.exists() {
+        return Ok(());
+    }
+    if let Some(parent) = new.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    if fs::rename(old, new).is_ok() {
+        crate::applog::info!("Данные перенесены из {} в {}", old.display(), new.display());
+        return Ok(());
+    }
+    let tmp = new.with_extension("partial");
+    let _ = fs::remove_dir_all(&tmp);
+    copy_dir(old, &tmp).map_err(|e| {
+        let _ = fs::remove_dir_all(&tmp);
+        e.to_string()
+    })?;
+    fs::rename(&tmp, new).map_err(|e| e.to_string())?;
+    let _ = fs::rename(old, old.with_extension("moved"));
+    crate::applog::info!("Данные скопированы из {} в {}", old.display(), new.display());
+    Ok(())
+}
+
+fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_dir(&entry.path(), &target)?;
+        } else {
+            fs::copy(entry.path(), &target)?;
+        }
+    }
+    Ok(())
+}
+
 pub fn spawn<R: Runtime>(app: &AppHandle<R>) -> Result<Running, String> {
     let dir = engine_dir(app)?;
     let bin = exe(&dir);
     if !bin.is_file() {
         return Err(format!("в установке нет локального движка ({})", bin.display()));
     }
-    let data = app.path().app_data_dir().map_err(|e| e.to_string())?.join("local");
+    let data = data_dir(app)?;
     fs::create_dir_all(data.join("files")).map_err(|e| format!("нет доступа к {}: {e}", data.display()))?;
     let key = secret_key(&data)?;
     let token = random_hex(32)?;
@@ -142,6 +199,13 @@ pub fn spawn<R: Runtime>(app: &AppHandle<R>) -> Result<Running, String> {
         .stdin(Stdio::piped())
         .stdout(out)
         .stderr(err);
+    // Прокси компании для запросов движка к провайдерам ИИ и площадкам с резюме: из политики, иначе — как
+    // в системе (переменные окружения или настройки прокси Windows). К самому движку — всегда напрямую.
+    if let Some(p) = app.try_state::<crate::AppState>().and_then(|s| s.policy.proxy_url.clone()) {
+        cmd.env("HTTPS_PROXY", &p).env("HTTP_PROXY", &p).env("ALL_PROXY", &p);
+    }
+    let no_proxy = std::env::var("NO_PROXY").unwrap_or_default();
+    cmd.env("NO_PROXY", if no_proxy.is_empty() { LOOPBACK.to_string() } else { format!("{no_proxy},{LOOPBACK}") });
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -205,6 +269,31 @@ mod tests {
         assert_eq!(a.len(), 64);
         assert_eq!(secret_key(&dir).unwrap(), a);
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn data_moves_out_of_roaming_profile_once() {
+        let root = std::env::temp_dir().join(format!("hra-migrate-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let old = root.join("roaming").join("local");
+        let new = root.join("localappdata").join("local");
+        fs::create_dir_all(old.join("files").join("org")).unwrap();
+        fs::write(old.join("app.db"), b"db").unwrap();
+        fs::write(old.join("files").join("org").join("r1"), b"cv").unwrap();
+        migrate_dir(&old, &new).unwrap();
+        assert_eq!(fs::read(new.join("app.db")).unwrap(), b"db");
+        assert_eq!(fs::read(new.join("files").join("org").join("r1")).unwrap(), b"cv");
+        assert!(!old.exists());
+        // Повторно ничего не делает, новая папка не перезаписывается.
+        fs::create_dir_all(&old).unwrap();
+        fs::write(old.join("app.db"), b"other").unwrap();
+        migrate_dir(&old, &new).unwrap();
+        assert_eq!(fs::read(new.join("app.db")).unwrap(), b"db");
+        // Копия (как при другом диске) тоже переносит всё.
+        let copy = root.join("copy");
+        copy_dir(&new, &copy).unwrap();
+        assert_eq!(fs::read(copy.join("files").join("org").join("r1")).unwrap(), b"cv");
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

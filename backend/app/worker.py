@@ -6,6 +6,7 @@ import time
 from . import tasks  # noqa: F401  регистрирует обработчики
 from .config import get_settings
 from .jobs import run_once
+from .netconfig import use_system_certificates
 from .services import ai_health
 from .services.retention import purge_expired
 
@@ -20,6 +21,7 @@ def _handle(signum, frame):
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO)
+    use_system_certificates()
     signal.signal(signal.SIGTERM, _handle)
     signal.signal(signal.SIGINT, _handle)
     poll = get_settings().worker_poll_seconds

@@ -4,7 +4,7 @@ import { plural } from '../ui'
 import type { SystemStatus, TransferProgress, User } from '../types'
 import type { Route, SettingsSection } from '../router'
 import { Icon, type IconName } from './Icon'
-import { desktopCommand, isDesktop, useDesktop, type Channel } from '../desktop'
+import { desktopCommand, isDesktop, lockedOf, MANAGED_HINT, useDesktop, type Channel } from '../desktop'
 import { Sheet, SheetMode, useConfirm, useDialogFocus } from './Overlay'
 import { AppearanceSettings } from './Appearance'
 import { AISettings } from './AISettings'
@@ -105,16 +105,18 @@ function ProgramSection({ onUpdates }: { onUpdates: () => void }) {
     setWantServer(false)
     if (s.mode !== 'local') run({ server_url: '' })
   }
-  const locked = busy || s.connecting
+  const urlLocked = lockedOf(s).server_url
+  const locked = busy || s.connecting || urlLocked
   return <>
     <section className="set-block" aria-labelledby="mode-h">
       <h2 id="mode-h">Режим работы</h2>
+      {s.managed && <p className="muted small" style={{ margin: 0 }}>Часть настроек программы задаёт администратор компании: их нельзя изменить здесь.</p>}
       <div className="mode-pick" role="radiogroup" aria-labelledby="mode-h">
-        <label className={!server ? 'mode-opt on' : 'mode-opt'}>
+        <label className={!server ? 'mode-opt on' : 'mode-opt'} title={urlLocked ? MANAGED_HINT : undefined}>
           <input type="radio" name="mode" checked={!server} disabled={locked || !s.local_available} onChange={() => choose('local')} />
           <span><b>На этом компьютере</b><span className="muted small">Данные хранятся здесь, вход не нужен. Подходит для одного рекрутера.</span></span>
         </label>
-        <label className={server ? 'mode-opt on' : 'mode-opt'}>
+        <label className={server ? 'mode-opt on' : 'mode-opt'} title={urlLocked ? MANAGED_HINT : undefined}>
           <input type="radio" name="mode" checked={server} disabled={locked} onChange={() => choose('server')} />
           <span><b>Сервер компании</b><span className="muted small">Общие вакансии и кандидаты, вход по учётной записи, журнал действий.</span></span>
         </label>
@@ -138,6 +140,12 @@ function ProgramSection({ onUpdates }: { onUpdates: () => void }) {
         <button className="btn" onClick={onUpdates}>Открыть обновления</button>
       </div>
     </section>
+    {s.log_dir && <section className="set-block">
+      <div className="row between">
+        <div><h2>Поддержка</h2><span className="muted small">Журналы программы и движка: {s.log_dir}</span></div>
+        <button className="btn" onClick={() => desktopCommand('logs')}>Папка журналов</button>
+      </div>
+    </section>}
   </>
 }
 
@@ -160,7 +168,10 @@ function UpdatesBlock() {
       text: 'Программа будет получать предварительные версии (pre-release), в них возможны ошибки. Вернуться на стабильный канал можно в любой момент: стабильная версия придёт, когда станет новее установленной.' })) return
     cmd('save', { channel: ch })
   }
-  const silent = s.silent_install === true
+  const lk = lockedOf(s)
+  // Программу поставил администратор (или выключил обновления политикой): только сообщаем о новой версии.
+  const notifyOnly = (s.update_mode ?? 'auto') !== 'auto'
+  const silent = s.silent_install === true && !notifyOnly
   const on = s.updates_supported && !busy
   const a = s.available
   const ready = s.phase === 'ready' && !!s.ready_version
@@ -180,23 +191,25 @@ function UpdatesBlock() {
         <h2 id="upd-h">Обновления программы</h2>
         <span className="muted small">Установлена версия {s.app_version}</span>
       </div>
-      {!s.updates_supported && <p className="notice n-warn small" style={{ margin: 0 }}>Для этой системы автоматических обновлений нет. Скачайте программу со страницы релизов.</p>}
+      {!s.updates_supported && !lk.updates && <p className="notice n-warn small" style={{ margin: 0 }}>Для этой системы автоматических обновлений нет. Скачайте программу со страницы релизов.</p>}
+      {s.update_mode === 'off' && lk.updates && <p className="notice n-info small" style={{ margin: 0 }}>Автоматические обновления выключены администратором компании.</p>}
+      {s.update_mode === 'notify' && <p className="notice n-info small" style={{ margin: 0 }}>Программа установлена администратором на этот компьютер: она сообщит о новой версии, а установит её администратор.</p>}
       <div className="mode-pick" role="radiogroup" aria-label="Канал обновлений">
-        <label className={s.settings.channel === 'stable' ? 'mode-opt on' : 'mode-opt'}>
-          <input type="radio" name="channel" checked={s.settings.channel === 'stable'} disabled={!on} onChange={() => setChannel('stable')} />
+        <label className={s.settings.channel === 'stable' ? 'mode-opt on' : 'mode-opt'} title={lk.channel ? MANAGED_HINT : undefined}>
+          <input type="radio" name="channel" checked={s.settings.channel === 'stable'} disabled={!on || lk.channel} onChange={() => setChannel('stable')} />
           <span><b>Стабильный</b><span className="muted small">Проверенные выпуски. Рекомендуем для работы.</span></span>
         </label>
-        <label className={s.settings.channel === 'beta' ? 'mode-opt on' : 'mode-opt'}>
-          <input type="radio" name="channel" checked={s.settings.channel === 'beta'} disabled={!on} onChange={() => setChannel('beta')} />
+        <label className={s.settings.channel === 'beta' ? 'mode-opt on' : 'mode-opt'} title={lk.channel ? MANAGED_HINT : undefined}>
+          <input type="radio" name="channel" checked={s.settings.channel === 'beta'} disabled={!on || lk.channel} onChange={() => setChannel('beta')} />
           <span><b>Beta (pre-release)</b><span className="muted small">Новые возможности раньше, но возможны ошибки.</span></span>
         </label>
       </div>
-      <label className="check">
-        <input type="checkbox" checked={s.settings.auto_download} disabled={!on} onChange={(e) => cmd('save', { auto_download: e.target.checked })} />
+      {!notifyOnly && <label className="check" title={lk.auto_download ? MANAGED_HINT : undefined}>
+        <input type="checkbox" checked={s.settings.auto_download} disabled={!on || lk.auto_download} onChange={(e) => cmd('save', { auto_download: e.target.checked })} />
         Проверять и скачивать обновления автоматически
-      </label>
-      {silent && <label className="check">
-        <input type="checkbox" checked={s.settings.auto_install} disabled={!on || !s.settings.auto_download}
+      </label>}
+      {silent && <label className="check" title={lk.auto_install ? MANAGED_HINT : undefined}>
+        <input type="checkbox" checked={s.settings.auto_install} disabled={!on || !s.settings.auto_download || lk.auto_install}
           onChange={(e) => cmd('save', { auto_install: e.target.checked })} />
         Устанавливать скачанное обновление, когда программа закрывается
       </label>}
@@ -208,8 +221,8 @@ function UpdatesBlock() {
       {(s.error || error) && <p className="error-box" role="alert" style={{ margin: 0 }}>{error || s.error}</p>}
       <div className="row">
         <button className="btn" disabled={!s.updates_supported || !idle || busy} onClick={() => cmd('check')}><Icon name="refresh" />Проверить сейчас</button>
-        {s.phase === 'idle' && a && !ready && <button className="btn" disabled={busy} onClick={() => cmd('check', { download: true })}><Icon name="download" />Скачать {a.version}</button>}
-        {ready && <button className="btn primary" disabled={busy} onClick={() => cmd('install')}>{s.install_label || 'Установить'}</button>}
+        {s.phase === 'idle' && a && !ready && !notifyOnly && <button className="btn" disabled={busy} onClick={() => cmd('check', { download: true })}><Icon name="download" />Скачать {a.version}</button>}
+        {ready && !notifyOnly && <button className="btn primary" disabled={busy} onClick={() => cmd('install')}>{s.install_label || 'Установить'}</button>}
       </div>
       <p className="muted small" style={{ margin: 0 }}>
         {s.last_check ? `Последняя проверка: ${new Date(s.last_check * 1000).toLocaleString('ru-RU')}. ` : ''}

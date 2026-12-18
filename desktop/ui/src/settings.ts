@@ -20,6 +20,16 @@ interface State {
   mode: 'local' | 'server'
   local_available: boolean
   silent_install: boolean
+  update_mode: 'auto' | 'notify' | 'off'
+  locked: { server_url: boolean; channel: boolean; updates: boolean; auto_download: boolean; auto_install: boolean; proxy: boolean }
+  managed: boolean
+  log_dir: string
+}
+
+const MANAGED_HINT = 'Задано администратором компании'
+const lock = (el: HTMLElement, locked: boolean) => {
+  if (locked) el.title = MANAGED_HINT
+  else el.removeAttribute('title')
 }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
@@ -37,31 +47,47 @@ function render(s: State) {
   const server = s.mode === 'server' || wantServer
   document.querySelectorAll<HTMLInputElement>('input[name=mode]').forEach((r) => {
     r.checked = r.value === (server ? 'server' : 'local')
-    r.disabled = s.connecting || (r.value === 'local' && !s.local_available)
+    r.disabled = s.connecting || s.locked.server_url || (r.value === 'local' && !s.local_available)
     r.closest('.mode')!.classList.toggle('on', r.checked)
+    lock(r.closest('.mode')!, s.locked.server_url)
   })
+  url.disabled = s.locked.server_url
+  show($('managed'), s.managed)
+  $('log-dir').textContent = s.log_dir
   show($('no-local'), !s.local_available)
   show($('server-form'), server)
   $('server-error').textContent = s.server_error
   show($('server-error'), !!s.server_error)
   show($('retry-row'), !!s.server_error && !s.connecting)
   show($('connecting'), s.connecting)
-  $<HTMLButtonElement>('connect').disabled = s.connecting
-  show($('no-key'), !s.updates_supported)
+  $<HTMLButtonElement>('connect').disabled = s.connecting || s.locked.server_url
+  show($('no-key'), !s.updates_supported && !s.locked.updates)
+  const managedUpdates = $('update-managed')
+  managedUpdates.textContent = s.update_mode === 'off' && s.locked.updates
+    ? 'Автоматические обновления выключены администратором компании.'
+    : s.update_mode === 'notify'
+      ? 'Программа установлена администратором на этот компьютер: она сообщит о новой версии, а установит её администратор.'
+      : ''
+  show(managedUpdates, !!managedUpdates.textContent)
+  const notifyOnly = s.update_mode !== 'auto'
 
   const updatesOn = s.updates_supported && !busy
   document.querySelectorAll<HTMLInputElement>('input[name=channel]').forEach((r) => {
     r.checked = r.value === s.settings.channel
-    r.disabled = !updatesOn
+    r.disabled = !updatesOn || s.locked.channel
     r.closest('.channel')!.classList.toggle('on', r.checked)
+    lock(r.closest('.channel')!, s.locked.channel)
   })
   const auto = $<HTMLInputElement>('auto-download')
   auto.checked = s.settings.auto_download
-  auto.disabled = !updatesOn
+  auto.disabled = !updatesOn || s.locked.auto_download
+  lock(auto.closest('label')!, s.locked.auto_download)
+  show(auto.closest('label')!, !notifyOnly)
   const autoInstall = $<HTMLInputElement>('auto-install')
   autoInstall.checked = s.settings.auto_install
-  autoInstall.disabled = !updatesOn || !s.settings.auto_download
-  show($('auto-install-row'), s.silent_install)
+  autoInstall.disabled = !updatesOn || !s.settings.auto_download || s.locked.auto_install
+  lock(autoInstall.closest('label')!, s.locked.auto_install)
+  show($('auto-install-row'), s.silent_install && !notifyOnly)
 
   const a = s.available
   const ready = s.phase === 'ready' && s.ready_version
@@ -89,8 +115,8 @@ function render(s: State) {
 
   const idle = s.phase === 'idle' || s.phase === 'ready'
   $<HTMLButtonElement>('check').disabled = !s.updates_supported || !idle || busy
-  show($('download'), s.phase === 'idle' && !!a && !ready)
-  show($('install'), !!ready)
+  show($('download'), s.phase === 'idle' && !!a && !ready && !notifyOnly)
+  show($('install'), !!ready && !notifyOnly)
   $('install').textContent = s.install_label || 'Установить'
   $('last-check').textContent = s.last_check
     ? `Последняя проверка: ${new Date(s.last_check * 1000).toLocaleString('ru-RU')}` : ''
@@ -139,6 +165,7 @@ document.querySelectorAll<HTMLInputElement>('input[name=mode]').forEach((r) => r
   save({ server_url: '' })
 }))
 $('retry').addEventListener('click', () => invoke('retry_open'))
+$('logs').addEventListener('click', () => invoke('open_log_folder'))
 $('check').addEventListener('click', () => invoke('check_now', { download: false }))
 $('download').addEventListener('click', () => invoke('check_now', { download: true }))
 $('install').addEventListener('click', () => invoke('install_update').catch((e) => state && render({ ...state, error: String(e) })))
