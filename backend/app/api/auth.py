@@ -103,7 +103,7 @@ def _cookie_secure(request: Request | None) -> bool:
     """Флаг Secure для cookie сеанса.
 
     Если браузер открыл сервер по обычному http (это видно по заголовку Origin запроса входа),
-    cookie с Secure он молча не сохранит: Safari и программа на macOS и Linux (WebKit) не делают
+    cookie с Secure он молча не сохранит: Safari (WebKit) не делает
     исключения даже для localhost. Тогда вход «проходит», но следующий же запрос возвращает на
     экран входа. Поэтому по http cookie выдаётся без Secure, а по https — как задано в
     HRA_COOKIE_SECURE. Пароль в этом случае и так уходил по http: администратор видит

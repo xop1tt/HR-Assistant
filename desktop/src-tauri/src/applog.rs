@@ -1,7 +1,6 @@
 //! Журнал программы для поддержки: desktop.log в папке журналов (рядом с engine.log движка).
 //!
-//! Windows: %LOCALAPPDATA%\dev.xop1tt.hr-assistant\logs, macOS: ~/Library/Logs/dev.xop1tt.hr-assistant,
-//! Linux: ~/.local/share/dev.xop1tt.hr-assistant/logs. Файл больше 2 МБ при запуске переименовывается
+//! Папка: %LOCALAPPDATA%\dev.xop1tt.hr-assistant\logs. Файл больше 2 МБ при запуске переименовывается
 //! в desktop.prev.log. В журнал не пишутся пароли, токены и ключи: только события программы.
 
 use std::{

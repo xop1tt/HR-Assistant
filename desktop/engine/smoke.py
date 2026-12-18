@@ -22,7 +22,7 @@ def free_port() -> int:
 
 def main() -> None:
     engine = Path(sys.argv[1]).resolve()
-    exe = engine / ("hra-engine.exe" if os.name == "nt" else "hra-engine")
+    exe = engine / "hra-engine.exe"
     data = Path(tempfile.mkdtemp(prefix="hra-engine-"))
     port, token = free_port(), "smoke-" + os.urandom(16).hex()
     env = {**os.environ, "HRA_DATABASE_URL": f"sqlite:///{(data / 'app.db').as_posix()}",

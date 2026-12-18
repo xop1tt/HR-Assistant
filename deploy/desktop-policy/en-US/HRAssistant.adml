@@ -16,7 +16,7 @@ Not configured: users choose in settings.</string>
       <string id="ProxyUrl">Proxy server</string>
       <string id="ProxyUrl_Explain">Proxy for the app window, update checks and the local engine's requests to AI providers and job sites: http://host:port or socks5://host:port. Credentials in the address are not supported.
 
-Not configured: system proxy settings. On macOS the app window always uses the system proxy.</string>
+Not configured: system proxy settings.</string>
       <string id="UpdatesEnabled">App updates</string>
       <string id="UpdatesEnabled_Explain">Disabled: the app never checks for updates; the administrator deploys new versions (for example MSI via Group Policy, SCCM or Intune).
 Enabled: the app checks for updates (when installed per-machine in Program Files it only notifies).

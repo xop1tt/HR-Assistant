@@ -809,15 +809,3 @@ label.check input:disabled + * , label.check:has(input:disabled) { opacity: .6; 
 .rail-me .menu-list { min-width: 240px; }
 @media (max-width: 1023px) { .rail-me .who, .rail-me .me-btn > .ic { display: none; } .rail-me .me-btn { justify-content: center; width: 40px; margin: 0 auto; } }
 
-/* ---------- macOS: верхняя строка интерфейса — заголовок окна ---------- */
-/* Системный заголовок скрыт, кнопки окна (светофор) рисует macOS поверх левого верхнего угла. */
-html.titlebar-overlay .rail { padding-top: 0; }
-html.titlebar-overlay .rail-me { margin-top: 0; }
-.titlebar { flex: none; height: 52px; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 84px; background: var(--rail); border-bottom: 1px solid var(--line); -webkit-user-select: none; user-select: none; position: relative; z-index: 7; }
-.titlebar .grow { flex: 1; align-self: stretch; }
-.titlebar .crumbs { flex: 0 1 auto; -webkit-user-select: none; user-select: none; }
-html.titlebar-overlay .shell { flex-direction: column; }
-html.titlebar-overlay .settings-layer { top: 52px; }
-.drag-strip { position: fixed; top: 0; left: 0; right: 0; height: 30px; z-index: 50; }
-html.titlebar-overlay .rail { border-top: 0; }
-html.titlebar-overlay .rail-me { padding-top: 12px; }

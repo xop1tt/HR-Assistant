@@ -3,8 +3,7 @@
 //! Где лежит (первое найденное значение каждого параметра побеждает):
 //! 1. Windows: реестр `HKLM\SOFTWARE\Policies\HR Assistant` (групповая политика на компьютер);
 //! 2. Windows: реестр `HKCU\SOFTWARE\Policies\HR Assistant` (групповая политика на пользователя);
-//! 3. файл `policy.json`: Windows `%ProgramData%\HR Assistant\policy.json`,
-//!    macOS `/Library/Application Support/HR Assistant/policy.json`, Linux `/etc/hr-assistant/policy.json`.
+//! 3. файл `%ProgramData%\HR Assistant\policy.json`.
 //!
 //! Каждый заданный параметр обязателен: пользователь видит его в настройках, но изменить не может.
 //! Неверное значение пропускается и записывается в журнал программы. Параметры — в docs/ADMIN.md.
@@ -146,14 +145,8 @@ pub fn parse_json(bytes: &[u8]) -> Result<(Policy, Vec<String>), String> {
 }
 
 pub fn file_path() -> PathBuf {
-    if cfg!(windows) {
-        let base = std::env::var_os("ProgramData").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
-        base.join("HR Assistant").join("policy.json")
-    } else if cfg!(target_os = "macos") {
-        PathBuf::from("/Library/Application Support/HR Assistant/policy.json")
-    } else {
-        PathBuf::from("/etc/hr-assistant/policy.json")
-    }
+    let base = std::env::var_os("ProgramData").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
+    base.join("HR Assistant").join("policy.json")
 }
 
 #[cfg(windows)]

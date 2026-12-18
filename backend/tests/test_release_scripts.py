@@ -79,12 +79,7 @@ def test_breaking_after_1_0_bumps_major(repo):
 def test_desktop_manifest(tmp_path):
     d = tmp_path / "out"
     d.mkdir()
-    names = {
-        "linux-x86_64-appimage": "HR-Assistant_0.2.0-beta.1_linux_x86_64.AppImage",
-        "linux-x86_64-deb": "HR-Assistant_0.2.0-beta.1_linux_x86_64.deb",
-        "windows-x86_64": "HR-Assistant_0.2.0-beta.1_windows_x86_64-setup.exe",
-        "macos-universal": "HR-Assistant_0.2.0-beta.1_macos_universal.dmg",
-    }
+    names = {"windows-x86_64": "HR-Assistant_0.2.0-beta.1_windows_x86_64-setup.exe"}
     for name in names.values():
         (d / name).write_bytes(b"abc")
     m = desktop.build("0.2.0-beta.1", "o/r", d, "notes", "2026-12-08T00:00:00Z")
@@ -95,7 +90,7 @@ def test_desktop_manifest(tmp_path):
         "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
         "size": 3,
     }
-    (d / names["linux-x86_64-deb"]).unlink()
+    (d / names["windows-x86_64"]).unlink()
     with pytest.raises(SystemExit):
         desktop.build("0.2.0-beta.1", "o/r", d, "notes")
 

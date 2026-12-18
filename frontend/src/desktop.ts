@@ -7,8 +7,6 @@ import { useEffect, useState } from 'react'
 declare global {
   interface Window {
     __HRA_DESKTOP__?: boolean
-    // 'overlay' — на macOS системный заголовок скрыт, верхняя строка интерфейса служит заголовком окна.
-    __HRA_TITLEBAR__?: string
     __hraDesktopState?: (msg: DesktopMessage) => void
     __hraDesktopOpen?: (section: string) => void
   }
@@ -35,8 +33,6 @@ export interface DesktopState {
   connecting: boolean
   mode: 'local' | 'server'
   local_available: boolean
-  // Программа ставит обновление сама (на Linux из пакета deb — нет). У старых версий программы поля нет.
-  silent_install?: boolean
   // Поля появились в версии с политикой администратора; у старых версий программы их нет.
   // auto — обновляется сама; notify — только сообщает (программу поставил администратор); off — выключены.
   update_mode?: 'auto' | 'notify' | 'off'
@@ -57,7 +53,6 @@ export const MANAGED_HINT = 'Задано администратором ком�
 interface DesktopMessage { type: 'state'; state: DesktopState; reply?: { id: string; error: string } }
 
 export const isDesktop = () => window.__HRA_DESKTOP__ === true
-export const overlayTitlebar = () => isDesktop() && window.__HRA_TITLEBAR__ === 'overlay'
 
 let state: DesktopState | null = null
 const listeners = new Set<(s: DesktopState) => void>()

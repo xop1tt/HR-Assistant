@@ -3,12 +3,9 @@
 
   desktop_manifest.py --version V --repo OWNER/NAME --dir DIR --notes FILE --out update.json
 
-В DIR лежат установщики:
+В DIR лежит установщик программы (она выпускается только для Windows):
   *_windows_x86_64-setup.exe  → windows-x86_64
-  *_macos_universal.dmg       → macos-universal
-  *_linux_x86_64.AppImage     → linux-x86_64-appimage
-  *_linux_x86_64.deb          → linux-x86_64-deb
-Для каждого в манифест пишутся адрес в GitHub Releases, размер и SHA-256. Программа
+Для него в манифест пишутся адрес в GitHub Releases, размер и SHA-256. Программа
 скачивает файл только из релизов этого репозитория по HTTPS и без совпадения размера и
 SHA-256 его не предлагает. Цифровой подписи нет, см. docs/RELEASING.md.
 """
@@ -21,9 +18,6 @@ from pathlib import Path
 
 PLATFORMS = [
     ("_windows_x86_64-setup.exe", "windows-x86_64"),
-    ("_macos_universal.dmg", "macos-universal"),
-    ("_linux_x86_64.AppImage", "linux-x86_64-appimage"),
-    ("_linux_x86_64.deb", "linux-x86_64-deb"),
 ]
 
 

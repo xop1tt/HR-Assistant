@@ -59,7 +59,7 @@ pub fn engine_dir<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
 }
 
 fn exe(dir: &Path) -> PathBuf {
-    dir.join(if cfg!(windows) { "hra-engine.exe" } else { "hra-engine" })
+    dir.join("hra-engine.exe")
 }
 
 /// Ключ шифрования API-ключей провайдеров ИИ (HRA_SECRET_KEY): создаётся один раз и хранится
@@ -74,11 +74,6 @@ pub fn secret_key(data: &Path) -> Result<String, String> {
     }
     let key = random_hex(32)?;
     fs::write(&path, &key).map_err(|e| format!("не удалось сохранить ключ: {e}"))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
-    }
     Ok(key)
 }
 
@@ -111,7 +106,7 @@ pub fn log_tail(path: &Path) -> String {
 ///
 /// Windows: %LOCALAPPDATA%\dev.xop1tt.hr-assistant\local. Раньше данные лежали в перемещаемом профиле
 /// (%APPDATA%): в компаниях его синхронизируют с сервером или перенаправляют в сетевую папку, а SQLite
-/// по сети портится. Данные прежних версий переносятся при первом запуске. На macOS и Linux это одна и та же папка.
+/// по сети портится. Данные прежних версий переносятся при первом запуске.
 pub fn data_dir<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
     let new = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("local");
     if let Ok(old) = app.path().app_data_dir().map(|d| d.join("local")) {
@@ -212,14 +207,7 @@ pub fn spawn<R: Runtime>(app: &AppHandle<R>) -> Result<Running, String> {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
-    let child = cmd.spawn().map_err(|e| {
-        if e.raw_os_error() == Some(86) {
-            // macOS: «Bad CPU type» — движок для Intel на Mac с Apple Silicon без Rosetta.
-            "для этого Mac нужен Rosetta 2: выполните в Терминале softwareupdate --install-rosetta".to_string()
-        } else {
-            format!("не удалось запустить движок: {e}")
-        }
-    })?;
+    let child = cmd.spawn().map_err(|e| format!("не удалось запустить движок: {e}"))?;
     Ok(Running { child, base: format!("http://127.0.0.1:{port}"), token })
 }
 

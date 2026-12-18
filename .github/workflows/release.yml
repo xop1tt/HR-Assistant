@@ -4,7 +4,7 @@ name: Release
 #              публикует pre-release vX.Y.Z-beta.N;
 #   * stable — push в main (слияние beta → main) публикует релиз vX.Y.Z.
 # Номер версии и заметки считает scripts/release/release.py по Conventional Commits.
-# Установщики для Windows, macOS и Linux, манифест обновления update.json (адрес, размер и
+# Установщики для Windows (NSIS, в стабильном канале ещё MSI), манифест обновления update.json (адрес, размер и
 # SHA-256 каждого установщика), SHA256SUMS всех файлов и аттестация происхождения сборки.
 # Ключа подписи обновлений нет: программа скачивает установщик только из релизов этого
 # репозитория по HTTPS и сверяет SHA-256 (см. docs/RELEASING.md).
@@ -88,16 +88,8 @@ jobs:
   desktop:
     needs: plan
     if: needs.plan.outputs.release == 'true'
-    strategy:
-      fail-fast: true
-      matrix:
-        include:
-          - { os: ubuntu-22.04, name: linux_x86_64, args: "--bundles appimage,deb" }
-          - { os: windows-latest, name: windows_x86_64, args: "--bundles nsis" }
-          # Intel-раннер: у GitHub не хватает Mac на arm64, и такие задачи по 15 минут ждут в
-          # очереди и снимаются. Универсальная сборка (Intel и Apple Silicon) от раннера не зависит.
-          - { os: macos-15-intel, name: macos_universal, args: "--bundles dmg --target universal-apple-darwin" }
-    runs-on: ${{ matrix.os }}
+    # Программа выпускается только для Windows.
+    runs-on: windows-latest
     timeout-minutes: 60
     defaults: { run: { shell: bash, working-directory: desktop } }
     env:
@@ -109,34 +101,18 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: "22" }
-      - name: Системные библиотеки (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev
-      - name: Rust для обеих архитектур Mac
-        if: runner.os == 'macOS'
-        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: { python-version: "3.13" }
       - name: Локальный движок (работа без сервера)
         # Тот же backend, упакованный PyInstaller вместе с интерфейсом: программа запускает его,
-        # когда сервер в настройках не указан. На Mac движок собирается для Intel (раннер Intel),
-        # на Apple Silicon он работает через Rosetta 2.
+        # когда сервер в настройках не указан.
         run: |
-          # Для Mac на Intel у cryptography новее 48.0.1 нет готовых сборок: из исходников она
-          # компонуется с OpenSSL из Homebrew и не запускается рядом с libssl, которую PyInstaller
-          # берёт из Python. Поэтому на Mac ставим только готовую сборку (со встроенным OpenSSL).
-          EXTRA=""
-          [ "$RUNNER_OS" = macOS ] && EXTRA="--only-binary=cryptography"
-          # shellcheck disable=SC2086
-          python -m pip install $EXTRA -r ../backend/requirements.txt -c ../backend/requirements-lock.txt -r engine/requirements.txt
+          python -m pip install -r ../backend/requirements.txt -c ../backend/requirements-lock.txt -r engine/requirements.txt
           python engine/build.py
           python engine/smoke.py engine/dist/hra-engine
-      - name: Подпись движка (Windows, если настроена)
+      - name: Подпись движка (если настроена)
         # Smart App Control проверяет подпись каждого .exe, .dll и .pyd движка, а не только установщика.
         # Без секретов подписи шаг ничего не делает (scripts/release/sign_windows.py, docs/RELEASING.md).
-        if: runner.os == 'Windows'
         env:
           AZURE_ARTIFACT_SIGNING_ENDPOINT: ${{ secrets.AZURE_ARTIFACT_SIGNING_ENDPOINT }}
           AZURE_ARTIFACT_SIGNING_ACCOUNT: ${{ secrets.AZURE_ARTIFACT_SIGNING_ACCOUNT }}
@@ -152,7 +128,6 @@ jobs:
       - run: npm ci --ignore-scripts
       - name: Сборка
         env:
-          ARGS: ${{ matrix.args }}
           AZURE_ARTIFACT_SIGNING_ENDPOINT: ${{ secrets.AZURE_ARTIFACT_SIGNING_ENDPOINT }}
           AZURE_ARTIFACT_SIGNING_ACCOUNT: ${{ secrets.AZURE_ARTIFACT_SIGNING_ACCOUNT }}
           AZURE_ARTIFACT_SIGNING_PROFILE: ${{ secrets.AZURE_ARTIFACT_SIGNING_PROFILE }}
@@ -165,41 +140,26 @@ jobs:
           WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL }}
         run: |
           EXTRA=()
-          if [ "$RUNNER_OS" = Windows ]; then
-            # Стабильный канал: ещё и MSI — установка на компьютер (Program Files) для GPO, SCCM и Intune.
-            # В MSI номер версии только из цифр, поэтому для бета-версий MSI не собирается.
-            if [ "$CHANNEL" = stable ]; then ARGS="--bundles nsis,msi"; fi
-            # Программу, установщики и деинсталлятор подписывает сама сборка Tauri (signCommand), если подпись настроена.
-            if python ../scripts/release/sign_windows.py --check; then
-              python ../scripts/release/sign_windows.py --tauri-config "$RUNNER_TEMP/sign.json"
-              EXTRA=(--config "$RUNNER_TEMP/sign.json")
-            fi
+          # Стабильный канал: ещё и MSI — установка на компьютер (Program Files) для GPO, SCCM и Intune.
+          # В MSI номер версии только из цифр, поэтому для бета-версий MSI не собирается.
+          BUNDLES=nsis
+          if [ "$CHANNEL" = stable ]; then BUNDLES=nsis,msi; fi
+          # Программу, установщики и деинсталлятор подписывает сама сборка Tauri (signCommand), если подпись настроена.
+          if python ../scripts/release/sign_windows.py --check; then
+            python ../scripts/release/sign_windows.py --tauri-config "$RUNNER_TEMP/sign.json"
+            EXTRA=(--config "$RUNNER_TEMP/sign.json")
           fi
-          # shellcheck disable=SC2086
-          npx tauri build --ci --config "{\"version\":\"$VERSION\"}" --config src-tauri/tauri.engine.json "${EXTRA[@]}" $ARGS
+          npx tauri build --ci --config "{\"version\":\"$VERSION\"}" --config src-tauri/tauri.engine.json "${EXTRA[@]}" --bundles "$BUNDLES"
       - name: Собрать файлы
-        env:
-          NAME: ${{ matrix.name }}
         run: |
-          B=src-tauri/target
-          [ "$RUNNER_OS" = macOS ] && B="$B/universal-apple-darwin"
-          B="$B/release/bundle"
-          P="HR-Assistant_${VERSION}_${NAME}"
+          B=src-tauri/target/release/bundle
+          P="HR-Assistant_${VERSION}_windows_x86_64"
           mkdir -p ../out
-          copy() { cp "$1" "../out/$2"; }
-          case "$RUNNER_OS" in
-            Linux)
-              copy "$(ls "$B"/appimage/*.AppImage)" "$P.AppImage"
-              copy "$(ls "$B"/deb/*.deb)" "$P.deb" ;;
-            Windows)
-              copy "$(ls "$B"/nsis/*-setup.exe)" "$P-setup.exe"
-              if [ "$CHANNEL" = stable ]; then copy "$(ls "$B"/msi/*.msi)" "$P.msi"; fi ;;
-            macOS)
-              copy "$(ls "$B"/dmg/*.dmg)" "$P.dmg" ;;
-          esac
+          cp "$(ls "$B"/nsis/*-setup.exe)" "../out/$P-setup.exe"
+          if [ "$CHANNEL" = stable ]; then cp "$(ls "$B"/msi/*.msi)" "../out/$P.msi"; fi
           ls -la ../out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: "desktop-${{ matrix.name }}", path: out/* }
+        with: { name: desktop-windows_x86_64, path: out/* }
 
   publish:
     needs: [plan, tests, desktop]

@@ -2,10 +2,7 @@
 # Релиз собирается ровно с этими версиями, а не с новейшими на день сборки. Диапазоны — в requirements*.txt.
 # Пересобрать после изменения requirements.txt или requirements-ner.txt:
 #   uv pip compile requirements.txt requirements-ner.txt --universal --python-version 3.13 --no-header --no-annotate
-# и вернуть строки cryptography ниже. Обновления версий предлагает Dependabot.
-#
-# macOS: для Mac на Intel у cryptography новее 48.0.1 нет готовой сборки (движок собирается на Intel-раннере,
-# см. release.yml), поэтому на macOS — 48.0.1.
+# Обновления версий предлагает Dependabot.
 alembic==1.20.1
 annotated-doc==0.0.7
 annotated-types==0.8.0
@@ -17,8 +14,7 @@ botocore==1.45.3
 certifi==2026.11.20
 cffi==2.1.1
 click==8.5.1
-cryptography==51.0.1 ; sys_platform != 'darwin'
-cryptography==48.0.1 ; sys_platform == 'darwin'
+cryptography==51.0.1
 dawg-python==0.7.2
 dnspython==2.9.2
 docopt==0.6.2

@@ -17,8 +17,8 @@
 //! Обновления: манифест канала с GitHub Pages, установщик только из GitHub Releases этого
 //! репозитория и только по HTTPS. Программа сверяет размер и SHA-256 скачанного файла с
 //! манифестом и без совпадения его не предлагает. С автоустановкой скачанная версия ставится,
-//! когда программу закрывают (Windows — установщик в тихом режиме, macOS — замена приложения
-//! из образа диска, AppImage — замена файла); «Установить сейчас» — сразу с перезапуском.
+//! когда программу закрывают (установщик NSIS в тихом режиме); «Установить сейчас» — сразу
+//! с перезапуском.
 //! Цифровой подписи обновлений нет: целостность держится на учётной записи GitHub и HTTPS
 //! (см. docs/RELEASING.md). В стабильном канале бета-версии отклоняются, даже если их
 //! подсунут в манифест.
@@ -130,53 +130,12 @@ pub struct Asset {
     pub size: u64,
 }
 
-/// Чем устанавливается скачанный файл.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Kind {
-    /// Установщик NSIS: программа запускает его и закрывается.
-    WindowsSetup,
-    /// Образ диска: программа открывает его, приложение перетаскивают в «Программы».
-    MacDmg,
-    /// AppImage: программа заменяет свой файл и перезапускается.
-    AppImage,
-    /// Пакет deb: открывается в центре приложений.
-    Deb,
-}
-
-impl Kind {
-    fn current() -> Option<(Kind, &'static str)> {
-        if cfg!(target_os = "windows") {
-            Some((Kind::WindowsSetup, "windows-x86_64"))
-        } else if cfg!(target_os = "macos") {
-            Some((Kind::MacDmg, "macos-universal"))
-        } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
-            if std::env::var_os("APPIMAGE").is_some() {
-                Some((Kind::AppImage, "linux-x86_64-appimage"))
-            } else {
-                Some((Kind::Deb, "linux-x86_64-deb"))
-            }
-        } else {
-            None
-        }
-    }
-
-    fn label(self) -> &'static str {
-        match self {
-            Kind::WindowsSetup | Kind::MacDmg | Kind::AppImage => "Установить и перезапустить",
-            Kind::Deb => "Открыть пакет для установки",
-        }
-    }
-
-    /// Можно ли поставить обновление без участия пользователя (пакет deb требует прав администратора).
-    fn silent(self) -> bool {
-        !matches!(self, Kind::Deb)
-    }
-}
+/// Платформа в манифесте обновления: программа выпускается только для Windows x64.
+const PLATFORM: &str = "windows-x86_64";
 
 struct Pending {
     version: String,
     path: PathBuf,
-    kind: Kind,
 }
 
 struct UpdState {
@@ -203,8 +162,6 @@ pub struct AppState {
     engine: Mutex<Option<engine::Running>>,
     /// Адрес, который главное окно сейчас показывает (движок или сервер); всё остальное — во внешнем браузере.
     allowed: Mutex<Option<Url>>,
-    /// Адреса рабочего места, которым уже разрешено перетаскивать окно за свой заголовок (macOS).
-    drag_origins: Mutex<Vec<String>>,
     /// Обновление, которое надо поставить после закрытия программы, и перезапускать ли её.
     install_on_exit: Mutex<Option<(Pending, bool)>>,
     /// Политика администратора (реестр или policy.json): заданные ею настройки пользователь не меняет.
@@ -226,8 +183,8 @@ pub enum UpdateMode {
 
 /// Режим обновлений: выключены политикой или для этой системы; только уведомления, если файлы программы
 /// недоступны пользователю для записи (установка на компьютер администратором, MSI); иначе — сами.
-pub fn update_mode(policy: &policy::Policy, supported: bool, install_writable: bool) -> UpdateMode {
-    if !supported || policy.updates_enabled == Some(false) {
+pub fn update_mode(policy: &policy::Policy, install_writable: bool) -> UpdateMode {
+    if policy.updates_enabled == Some(false) {
         UpdateMode::Off
     } else if !install_writable {
         UpdateMode::Notify
@@ -237,7 +194,7 @@ pub fn update_mode(policy: &policy::Policy, supported: bool, install_writable: b
 }
 
 fn mode_of(st: &AppState) -> UpdateMode {
-    update_mode(&st.policy, Kind::current().is_some(), st.install_writable)
+    update_mode(&st.policy, st.install_writable)
 }
 
 /// Подставить в настройки значения из политики.
@@ -270,13 +227,9 @@ pub fn check_locked(requested: Settings, p: &policy::Policy) -> Result<Settings,
 
 /// Можно ли записывать туда, где лежит программа: иначе обновление поставить нельзя.
 fn install_location_writable() -> bool {
-    let dir = match Kind::current().map(|(k, _)| k) {
-        Some(Kind::WindowsSetup) => std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)),
-        Some(Kind::MacDmg) => mac_bundle().ok().and_then(|b| b.parent().map(Path::to_path_buf)),
-        Some(Kind::AppImage) => std::env::var_os("APPIMAGE").and_then(|a| PathBuf::from(a).parent().map(Path::to_path_buf)),
-        Some(Kind::Deb) | None => return true,
+    let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) else {
+        return true;
     };
-    let Some(dir) = dir else { return true };
     let probe = dir.join(format!(".hra-write-test-{}", std::process::id()));
     match fs::File::create(&probe) {
         Ok(_) => {
@@ -314,8 +267,6 @@ struct StateOut {
     mode: &'static str,
     /// Есть ли в установке локальный движок.
     local_available: bool,
-    /// Ставит ли программа обновление сама (не deb).
-    silent_install: bool,
     /// auto — обновляется сама, notify — только сообщает о новой версии, off — обновления выключены.
     update_mode: UpdateMode,
     /// Настройки, заданные политикой администратора.
@@ -627,7 +578,7 @@ fn snapshot(app: &AppHandle, st: &AppState) -> StateOut {
         app_version: app.package_info().version.to_string(),
         settings,
         updates_supported: mode_of(st) != UpdateMode::Off,
-        install_label: Kind::current().map(|(k, _)| k.label()).unwrap_or("").to_string(),
+        install_label: "Установить и перезапустить".to_string(),
         phase: u.phase,
         available: u.available.clone(),
         error: u.error.clone(),
@@ -639,7 +590,6 @@ fn snapshot(app: &AppHandle, st: &AppState) -> StateOut {
         connecting: st.connecting.load(Ordering::SeqCst),
         mode: if st.settings.lock().unwrap().server_url.is_empty() { "local" } else { "server" },
         local_available: engine::engine_dir(app).map(|d| d.join("web").is_dir()).unwrap_or(false),
-        silent_install: Kind::current().map(|(k, _)| k.silent()).unwrap_or(false),
         update_mode: mode_of(st),
         locked: st.policy.locked(),
         managed: !st.policy.is_empty(),
@@ -769,9 +719,6 @@ async fn check(app: AppHandle, force_download: bool) {
 }
 
 async fn check_inner(app: &AppHandle, force_download: bool) -> Result<(), String> {
-    let Some((kind, platform)) = Kind::current() else {
-        return Err("Для этой системы автоматических обновлений нет. Скачайте программу со страницы релизов".into());
-    };
     let (channel, auto) = {
         let s = app.state::<AppState>().settings.lock().unwrap().clone();
         (s.channel, s.auto_download)
@@ -808,7 +755,7 @@ async fn check_inner(app: &AppHandle, force_download: bool) -> Result<(), String
     }
     let asset = manifest
         .platforms
-        .get(platform)
+        .get(PLATFORM)
         .cloned()
         .ok_or_else(|| format!("В версии {remote} нет файла для этой системы"))?;
     let name = check_asset(&asset, &download_prefix())?;
@@ -856,7 +803,7 @@ async fn check_inner(app: &AppHandle, force_download: bool) -> Result<(), String
     .map_err(|e| format!("Обновление не скачано или не прошло проверку: {e}"))?;
     applog::info!("Обновления: версия {version} скачана, SHA-256 совпала");
     set_phase(app, |u| {
-        u.pending = Some(Pending { version, path, kind });
+        u.pending = Some(Pending { version, path });
         u.phase = Phase::Ready;
     });
     Ok(())
@@ -876,7 +823,6 @@ fn show_in_main(app: &AppHandle, server_url: &str) -> tauri::Result<()> {
 }
 
 fn navigate_main(app: &AppHandle, url: Url) -> tauri::Result<()> {
-    allow_window_drag(app, &url);
     let w = match app.get_webview_window(MAIN) {
         Some(w) => w,
         None => create_main(app)?,
@@ -893,8 +839,7 @@ fn app_page(app: &AppHandle, page: &str) -> Option<Url> {
             return dev.join(page).ok();
         }
     }
-    let base = if cfg!(windows) { "http://tauri.localhost/" } else { "tauri://localhost/" };
-    Url::parse(base).ok()?.join(page).ok()
+    Url::parse("http://tauri.localhost/").ok()?.join(page).ok()
 }
 
 fn show_start_page(app: &AppHandle) -> tauri::Result<()> {
@@ -911,41 +856,6 @@ fn show_start_page(app: &AppHandle) -> tauri::Result<()> {
     w.set_focus()
 }
 
-/// Свой заголовок окна: на macOS системный заголовок скрыт, его место занимает верхняя строка
-/// интерфейса (её можно тянуть мышью, двойной щелчок разворачивает окно). В отладочной сборке
-/// включается и на других системах (HRA_DEBUG_TITLEBAR=overlay), чтобы проверить вёрстку.
-fn overlay_titlebar() -> bool {
-    #[cfg(debug_assertions)]
-    if std::env::var("HRA_DEBUG_TITLEBAR").as_deref() == Ok("overlay") {
-        return true;
-    }
-    cfg!(target_os = "macos")
-}
-
-/// Разрешить странице рабочего места (адрес движка или сервера) только перетаскивание окна
-/// за заголовок и разворачивание двойным щелчком (data-tauri-drag-region). Других команд Tauri
-/// у страницы нет.
-fn allow_window_drag(app: &AppHandle, origin: &Url) {
-    if !overlay_titlebar() {
-        return;
-    }
-    let key = origin.origin().ascii_serialization();
-    let st = app.state::<AppState>();
-    let mut known = st.drag_origins.lock().unwrap();
-    if known.contains(&key) {
-        return;
-    }
-    let cap = tauri::ipc::CapabilityBuilder::new(format!("workspace-drag-{}", known.len()))
-        .remote(format!("{key}/*"))
-        .window(MAIN)
-        .permission("core:window:allow-start-dragging")
-        .permission("core:window:allow-internal-toggle-maximize");
-    match app.add_capability(cap) {
-        Ok(()) => known.push(key),
-        Err(e) => applog::warn!("Заголовок окна: не удалось разрешить перетаскивание для {key}: {e}"),
-    }
-}
-
 /// Главное окно создаётся сразу при запуске со стартовой страницей; рабочее место открывается в нём,
 /// когда готов движок или ответил сервер.
 fn create_main(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
@@ -957,23 +867,14 @@ fn create_main(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
         .title("AI-ассистент рекрутера")
         .inner_size(1280.0, 860.0)
         .min_inner_size(960.0, 640.0)
-        // Интерфейс узнаёт, что он внутри программы: настройки программы и обновления, а на macOS —
-        // свой заголовок окна (системный скрыт, кнопки окна остаются поверх страницы).
-        .initialization_script(format!(
-            "window.__HRA_DESKTOP__ = true; window.__HRA_TITLEBAR__ = {};",
-            if overlay_titlebar() { "'overlay'" } else { "''" }
-        ));
-    // Прокси из политики (Windows, Linux). На macOS окно идёт через системный прокси (Системные настройки → Сеть).
+        // Интерфейс узнаёт, что он внутри программы: настройки программы и обновления.
+        .initialization_script("window.__HRA_DESKTOP__ = true;");
+    // Прокси из политики администратора.
     let proxy = app.state::<AppState>().policy.proxy_url.as_deref().and_then(|p| Url::parse(p).ok());
     let builder = match proxy {
-        Some(p) if !cfg!(target_os = "macos") => builder.proxy_url(p),
-        _ => builder,
+        Some(p) => builder.proxy_url(p),
+        None => builder,
     };
-    #[cfg(target_os = "macos")]
-    let builder = builder
-        .title_bar_style(tauri::TitleBarStyle::Overlay)
-        .hidden_title(true)
-        .traffic_light_position(tauri::LogicalPosition::new(18.0, 22.0));
     builder
         // Внутри окна — только стартовая страница и текущее рабочее место (движок или сервер);
         // остальные ссылки открываются в браузере. /__desktop/… — команды интерфейса программе.
@@ -1145,24 +1046,10 @@ fn install(app: &AppHandle, state: &AppState, relaunch: bool) -> Result<(), Stri
         u.pending.take().unwrap()
     };
     emit_state(app);
-    if pending.kind.silent() {
-        // Файлы программы и движка заняты, пока она работает: установка — после закрытия (RunEvent::Exit).
-        *state.install_on_exit.lock().unwrap() = Some((pending, relaunch));
-        app.exit(0);
-        return Ok(());
-    }
-    // Пакет deb: открывается в центре приложений, дальше установку завершает пользователь.
-    let result = app.opener().open_path(pending.path.to_string_lossy(), None::<&str>).map_err(|e| e.to_string());
-    let msg = result
-        .as_ref()
-        .err()
-        .map(|e| format!("Не удалось открыть пакет: {e}. Файл: {}", pending.path.display()));
-    set_phase(app, |u| {
-        u.pending = Some(pending);
-        u.phase = Phase::Ready;
-        u.error = msg.clone().unwrap_or_default();
-    });
-    msg.map_or(Ok(()), Err)
+    // Файлы программы и движка заняты, пока она работает: установка — после закрытия (RunEvent::Exit).
+    *state.install_on_exit.lock().unwrap() = Some((pending, relaunch));
+    app.exit(0);
+    Ok(())
 }
 
 /// При закрытии программы: поставить обновление, если его попросили («Установить сейчас») или
@@ -1172,8 +1059,7 @@ fn install_at_exit(app: &AppHandle) {
     let job = st.install_on_exit.lock().unwrap().take().or_else(|| {
         let auto = st.settings.lock().unwrap().auto_install && mode_of(&st) == UpdateMode::Auto;
         let mut u = st.upd.lock().unwrap();
-        let silent = u.pending.as_ref().map(|p| p.kind.silent()).unwrap_or(false);
-        if auto && silent && u.phase == Phase::Ready {
+        if auto && u.phase == Phase::Ready {
             u.pending.take().map(|p| (p, false))
         } else {
             None
@@ -1190,99 +1076,13 @@ fn install_at_exit(app: &AppHandle) {
 
 /// Поставить обновление после закрытия программы (движок уже остановлен).
 fn run_installer(p: &Pending, relaunch: bool) -> Result<(), String> {
-    match p.kind {
-        Kind::WindowsSetup => {
-            // Установщик NSIS: /S — без окон; /R — запустить программу после установки (шаблон Tauri).
-            let mut cmd = std::process::Command::new(&p.path);
-            cmd.args(["/S", "/UPDATE"]);
-            if relaunch {
-                cmd.arg("/R");
-            }
-            cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
-        }
-        Kind::MacDmg => {
-            let bundle = mac_bundle()?;
-            mac_replace_from_dmg(&p.path, &bundle)?;
-            if relaunch {
-                std::process::Command::new("/usr/bin/open").arg("-n").arg(&bundle).spawn().map_err(|e| e.to_string())?;
-            }
-            Ok(())
-        }
-        Kind::AppImage => {
-            let target = PathBuf::from(std::env::var_os("APPIMAGE").ok_or("программа запущена не из AppImage")?);
-            let tmp = target.with_extension("AppImage.new");
-            fs::copy(&p.path, &tmp).map_err(|e| format!("нет доступа к {}: {e}", target.display()))?;
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
-            }
-            fs::rename(&tmp, &target).map_err(|e| {
-                let _ = fs::remove_file(&tmp);
-                e.to_string()
-            })?;
-            if relaunch {
-                std::process::Command::new(&target).spawn().map_err(|e| e.to_string())?;
-            }
-            Ok(())
-        }
-        Kind::Deb => Err("пакет deb устанавливается вручную".into()),
+    // Установщик NSIS: /S — без окон; /R — запустить программу после установки (шаблон Tauri).
+    let mut cmd = std::process::Command::new(&p.path);
+    cmd.args(["/S", "/UPDATE"]);
+    if relaunch {
+        cmd.arg("/R");
     }
-}
-
-/// Папка приложения .app, из которой запущена программа (…/HR Assistant.app/Contents/MacOS/…).
-fn mac_bundle() -> Result<PathBuf, String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    exe.ancestors()
-        .find(|p| p.extension().map(|e| e == "app").unwrap_or(false))
-        .map(Path::to_path_buf)
-        .ok_or_else(|| "программа запущена не из приложения .app".into())
-}
-
-/// macOS: подключить образ диска только для чтения, скопировать из него приложение рядом с текущим
-/// и заменить текущее. При любой ошибке текущее приложение остаётся на месте.
-fn mac_replace_from_dmg(dmg: &Path, bundle: &Path) -> Result<(), String> {
-    let run = |cmd: &mut std::process::Command| -> Result<(), String> {
-        let out = cmd.output().map_err(|e| e.to_string())?;
-        if out.status.success() {
-            Ok(())
-        } else {
-            Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
-        }
-    };
-    let mount = dmg.with_extension("mount");
-    let _ = fs::remove_dir_all(&mount);
-    fs::create_dir_all(&mount).map_err(|e| e.to_string())?;
-    run(std::process::Command::new("/usr/bin/hdiutil")
-        .args(["attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint"])
-        .arg(&mount)
-        .arg(dmg))
-    .map_err(|e| format!("образ диска не подключился: {e}"))?;
-    let result = (|| {
-        let app = fs::read_dir(&mount)
-            .map_err(|e| e.to_string())?
-            .filter_map(|e| e.ok().map(|e| e.path()))
-            .find(|p| p.extension().map(|e| e == "app").unwrap_or(false) && !p.is_symlink())
-            .ok_or("в образе нет приложения")?;
-        let parent = bundle.parent().ok_or("неверная папка приложения")?;
-        let name = bundle.file_name().ok_or("неверная папка приложения")?.to_string_lossy().to_string();
-        let staged = parent.join(format!(".{name}.new"));
-        let old = parent.join(format!(".{name}.old"));
-        let _ = fs::remove_dir_all(&staged);
-        let _ = fs::remove_dir_all(&old);
-        run(std::process::Command::new("/usr/bin/ditto").arg(&app).arg(&staged))
-            .map_err(|e| format!("нет доступа к {}: {e}", parent.display()))?;
-        fs::rename(bundle, &old).map_err(|e| e.to_string())?;
-        if let Err(e) = fs::rename(&staged, bundle) {
-            let _ = fs::rename(&old, bundle);
-            return Err(e.to_string());
-        }
-        let _ = fs::remove_dir_all(&old);
-        Ok(())
-    })();
-    let _ = run(std::process::Command::new("/usr/bin/hdiutil").arg("detach").arg(&mount).arg("-quiet"));
-    let _ = fs::remove_dir(&mount);
-    result
+    cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuItem<Wry>)> {
@@ -1379,7 +1179,6 @@ pub fn run() {
                 connecting: AtomicBool::new(false),
                 engine: Mutex::new(None),
                 allowed: Mutex::new(None),
-                drag_origins: Mutex::new(Vec::new()),
                 install_on_exit: Mutex::new(None),
                 policy,
                 install_writable,
@@ -1534,13 +1333,12 @@ mod tests {
     #[test]
     fn update_mode_follows_policy_and_install_location() {
         let none = policy::Policy::default();
-        assert_eq!(update_mode(&none, true, true), UpdateMode::Auto);
-        assert_eq!(update_mode(&none, true, false), UpdateMode::Notify);
-        assert_eq!(update_mode(&none, false, true), UpdateMode::Off);
+        assert_eq!(update_mode(&none, true), UpdateMode::Auto);
+        assert_eq!(update_mode(&none, false), UpdateMode::Notify);
         let off = policy::Policy { updates_enabled: Some(false), ..Default::default() };
-        assert_eq!(update_mode(&off, true, true), UpdateMode::Off);
+        assert_eq!(update_mode(&off, true), UpdateMode::Off);
         let on = policy::Policy { updates_enabled: Some(true), ..Default::default() };
-        assert_eq!(update_mode(&on, true, false), UpdateMode::Notify);
+        assert_eq!(update_mode(&on, false), UpdateMode::Notify);
     }
 
     #[test]
