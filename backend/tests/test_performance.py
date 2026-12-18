@@ -3,7 +3,7 @@ from contextlib import contextmanager
 
 from sqlalchemy import event
 
-from app.db import SessionLocal, engine
+from app.db import close_session, engine, open_session
 from app.models import Analysis, Candidate, Vacancy
 from app.services.analysis import requirements_hash
 
@@ -22,8 +22,8 @@ def count_queries():
         event.remove(engine, "before_cursor_execute", on_exec)
 
 
-def _seed(vacancy_id: str, count: int) -> None:
-    db = SessionLocal()
+def _seed(org: str, vacancy_id: str, count: int) -> None:
+    db = open_session(org)  # RLS в PostgreSQL: видна и доступна для записи только своя организация
     v = db.get(Vacancy, vacancy_id)
     for i in range(count):
         cand = Candidate(organization_id=v.organization_id, vacancy_id=v.id, file_name=f"r{i}.txt", storage_key="k",
@@ -36,7 +36,7 @@ def _seed(vacancy_id: str, count: int) -> None:
                         result={"requirements": [{"requirement_id": r.id, "status": "yes", "evidence": "e"}
                                                  for r in v.requirements]}))
     db.commit()
-    db.close()
+    close_session(db)
 
 
 def test_lists_do_not_query_per_candidate(client):
@@ -53,9 +53,10 @@ def test_lists_do_not_query_per_candidate(client):
             out[p] = n["q"]
         return out
 
-    _seed(v["id"], 3)
+    org = client.get("/api/auth/me").json()["organization_id"]
+    _seed(org, v["id"], 3)
     few = measure()
-    _seed(v["id"], 30)
+    _seed(org, v["id"], 30)
     many = measure()
     assert many == few, (few, many)
     rows = client.get(f"/api/vacancies/{v['id']}/candidates").json()
