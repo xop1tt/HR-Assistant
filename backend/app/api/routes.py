@@ -1,17 +1,19 @@
 import uuid
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from urllib.parse import quote
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
 from fastapi.responses import Response
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer, load_only, selectinload
 
 from .. import jobs
 from ..ai.base import ProviderError
 from ..audit import audit
 from ..config import get_settings
-from ..models import AuditEvent, Candidate, Requirement, Vacancy
+from ..models import Analysis, AuditEvent, Candidate, Requirement, Vacancy
 from ..services import ai_settings
 from ..services import analysis as analysis_service
 from ..services.anonymize import anonymize
@@ -40,9 +42,35 @@ def _candidate(db: Session, org: str, candidate_id: str) -> Candidate:
     return c
 
 
-def _cand_out(c: Candidate) -> s.CandidateOut:
+# Поля анализа, которых хватает строке списка кандидатов (без тяжёлого JSON result).
+_ANALYSIS_BRIEF = (Analysis.id, Analysis.candidate_id, Analysis.score, Analysis.recommendation,
+                   Analysis.requirements_hash, Analysis.created_at)
+
+
+def _list_candidates(db: Session, org: str, *, vacancy_id: str | None = None, with_result: bool = False,
+                     newest_first: bool = False, limit: int | None = None) -> list[Candidate]:
+    """Кандидаты для списков одним набором запросов, а не по запросу на каждого кандидата.
+
+    Тексты резюме спискам не нужны и не читаются; анализы подгружаются пачкой (с result — только для матрицы)."""
+    analyses = selectinload(Candidate.analyses)
+    if not with_result:
+        analyses = analyses.load_only(*_ANALYSIS_BRIEF)
+    q = (select(Candidate).where(Candidate.organization_id == org)
+         .options(defer(Candidate.raw_text), defer(Candidate.anonymized_text), analyses,
+                  selectinload(Candidate.vacancy).selectinload(Vacancy.requirements)))
+    if vacancy_id is not None:
+        q = q.where(Candidate.vacancy_id == vacancy_id)
+    q = q.order_by(Candidate.created_at.desc() if newest_first else Candidate.created_at)
+    if limit is not None:
+        q = q.limit(limit)
+    return list(db.scalars(q).all())
+
+
+def _cand_out(c: Candidate, req_hash: str | None = None) -> s.CandidateOut:
     a = c.latest_analysis
-    stale = bool(a) and a.requirements_hash != analysis_service.requirements_hash(c.vacancy.requirements)
+    if a and req_hash is None:
+        req_hash = analysis_service.requirements_hash(c.vacancy.requirements)
+    stale = bool(a) and a.requirements_hash != req_hash
     return s.CandidateOut(
         id=c.id, vacancy_id=c.vacancy_id, file_name=c.file_name, display_name=c.display_name,
         status=c.status, error=c.error, decision=c.decision, decided_at=c.decided_at,
@@ -90,7 +118,12 @@ def _limit_message(c: Ctx) -> str:
 
 @router.get("/vacancies", response_model=list[s.VacancySummary])
 def list_vacancies(c: Ctx = Depends(ctx)):
-    rows = c.db.scalars(select(Vacancy).where(Vacancy.organization_id == c.org).order_by(Vacancy.created_at.desc()))
+    rows = c.db.scalars(
+        select(Vacancy).where(Vacancy.organization_id == c.org).order_by(Vacancy.created_at.desc())
+        .options(selectinload(Vacancy.candidates).load_only(Candidate.id, Candidate.vacancy_id, Candidate.status,
+                                                            Candidate.created_at)
+                 .selectinload(Candidate.analyses).load_only(Analysis.id, Analysis.candidate_id,
+                                                             Analysis.recommendation, Analysis.created_at)))
     out = []
     for v in rows:
         done = [x for x in v.candidates if x.status == "done"]
@@ -200,7 +233,9 @@ async def upload_candidates(vacancy_id: str, background: BackgroundTasks, files:
             errors.append(s.UploadError(file_name=name, error=f"Файл больше {settings.max_upload_mb} МБ"))
             continue
         try:
-            text = extract_text(data, name)
+            # Разбор PDF, OCR и DOC — долгая работа процессора: в пуле потоков, а не в цикле событий,
+            # иначе пока идёт загрузка пачки резюме, сервер не отвечает остальным пользователям.
+            text = await run_in_threadpool(extract_text, data, name)
         except ExtractionError as exc:
             errors.append(s.UploadError(file_name=name, error=str(exc)))
             continue
@@ -212,9 +247,9 @@ async def upload_candidates(vacancy_id: str, background: BackgroundTasks, files:
             who = dup.display_name or dup.file_name
             errors.append(s.UploadError(file_name=name, error=f"Это резюме уже загружено ({who})"))
             continue
-        anon = anonymize(text)
+        anon = await run_in_threadpool(anonymize, text)
         key = f"{c.org}/{v.id}/{uuid.uuid4().hex}"
-        storage.put(key, data, content_type)
+        await run_in_threadpool(storage.put, key, data, content_type)
         cand = Candidate(organization_id=c.org, vacancy_id=v.id, file_name=name, content_type=content_type,
                          storage_key=key, display_name=anon.name or name.rsplit(".", 1)[0],
                          raw_text=text, anonymized_text=anon.text, text_hash=fp, status="uploaded")
@@ -232,7 +267,8 @@ async def upload_candidates(vacancy_id: str, background: BackgroundTasks, files:
 @router.get("/vacancies/{vacancy_id}/candidates", response_model=list[s.CandidateOut])
 def list_candidates(vacancy_id: str, c: Ctx = Depends(ctx)):
     v = _vacancy(c.db, c.org, vacancy_id)
-    items = [_cand_out(x) for x in v.candidates]
+    rh = analysis_service.requirements_hash(v.requirements)
+    items = [_cand_out(x, rh) for x in _list_candidates(c.db, c.org, vacancy_id=v.id)]
     return sorted(items, key=lambda x: (x.score is None, -(x.score or 0)))
 
 
@@ -240,24 +276,27 @@ def list_candidates(vacancy_id: str, c: Ctx = Depends(ctx)):
 def all_candidates(limit: int = 1000, c: Ctx = Depends(ctx)):
     """Все кандидаты организации по всем вакансиям, сначала новые (раздел «Кандидаты»)."""
     limit = max(1, min(limit, 5000))
-    rows = c.db.scalars(
-        select(Candidate).where(Candidate.organization_id == c.org)
-        .order_by(Candidate.created_at.desc()).limit(limit)
-    ).all()
-    return [s.CandidateListItem(**_cand_out(x).model_dump(), vacancy_title=x.vacancy.title) for x in rows]
+    rows = _list_candidates(c.db, c.org, newest_first=True, limit=limit)
+    hashes: dict[str, str] = {}
+    for x in rows:
+        if x.vacancy_id not in hashes:
+            hashes[x.vacancy_id] = analysis_service.requirements_hash(x.vacancy.requirements)
+    return [s.CandidateListItem(**_cand_out(x, hashes[x.vacancy_id]).model_dump(), vacancy_title=x.vacancy.title)
+            for x in rows]
 
 
 @router.get("/vacancies/{vacancy_id}/matrix", response_model=s.MatrixOut)
 def matrix(vacancy_id: str, c: Ctx = Depends(ctx)):
     v = _vacancy(c.db, c.org, vacancy_id)
+    rh = analysis_service.requirements_hash(v.requirements)
     rows = []
-    for cand in v.candidates:
+    for cand in _list_candidates(c.db, c.org, vacancy_id=v.id, with_result=True):
         a = cand.latest_analysis
         checks = {x["requirement_id"]: x for x in (a.result["requirements"] if a else [])}
         cells = [s.MatrixCell(requirement_id=r.id,
                               status=checks.get(r.id, {}).get("status", "unknown" if a else "pending"),
                               evidence=checks.get(r.id, {}).get("evidence", "")) for r in v.requirements]
-        rows.append(s.MatrixRow(candidate=_cand_out(cand), cells=cells))
+        rows.append(s.MatrixRow(candidate=_cand_out(cand, rh), cells=cells))
     rows.sort(key=lambda r: (r.candidate.score is None, -(r.candidate.score or 0)))
     return s.MatrixOut(requirements=v.requirements, rows=rows)
 
@@ -277,6 +316,13 @@ def _audit_view(c: Ctx, candidate_id: str) -> None:
         c.db.commit()
 
 
+@lru_cache(maxsize=512)
+def _removed_personal_data(raw_text: str) -> tuple[tuple[str, int], ...]:
+    """Что убрано из резюме при обезличивании. Обезличивание с поиском имён (Natasha) занимает
+    до секунды, а карточку открывают и опрашивают часто, поэтому результат кэшируется по тексту."""
+    return tuple(anonymize(raw_text).removed.items())
+
+
 @router.get("/candidates/{candidate_id}", response_model=s.CandidateDetail)
 def get_candidate(candidate_id: str, c: Ctx = Depends(ctx)):
     cand = _candidate(c.db, c.org, candidate_id)
@@ -285,7 +331,7 @@ def get_candidate(candidate_id: str, c: Ctx = Depends(ctx)):
     return s.CandidateDetail(**_cand_out(cand).model_dump(),
                              analysis=s.AnalysisOut.model_validate(a) if a else None,
                              anonymized_text=cand.anonymized_text,
-                             removed_personal_data=anonymize(cand.raw_text).removed,
+                             removed_personal_data=dict(_removed_personal_data(cand.raw_text)),
                              evidence_spans=locate_all(cand.anonymized_text, {
                                  x["requirement_id"]: x.get("evidence", "")
                                  for x in (a.result.get("requirements", []) if a else [])

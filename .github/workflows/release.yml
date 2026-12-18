@@ -66,7 +66,7 @@ jobs:
       - name: Тесты сервера
         run: |
           sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-rus
-          pip install -r backend/requirements-dev.txt
+          pip install -r backend/requirements-dev.txt -c backend/requirements-lock.txt
           (cd backend && pytest -q)
       - name: Архивы сервера
         env:
@@ -130,7 +130,7 @@ jobs:
           EXTRA=""
           [ "$RUNNER_OS" = macOS ] && EXTRA="--only-binary=cryptography"
           # shellcheck disable=SC2086
-          python -m pip install $EXTRA -r ../backend/requirements.txt -r engine/requirements.txt
+          python -m pip install $EXTRA -r ../backend/requirements.txt -c ../backend/requirements-lock.txt -r engine/requirements.txt
           python engine/build.py
           python engine/smoke.py engine/dist/hra-engine
       - run: npm ci --ignore-scripts

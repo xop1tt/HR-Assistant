@@ -11,6 +11,7 @@ from .api import admin, ai_admin, analytics, auth, health, insights, monitoring,
 from .api.deps import csrf_guard
 from .config import get_settings
 from .migrations import upgrade_db
+from .netconfig import use_system_certificates
 from .version import current_version
 
 
@@ -23,6 +24,7 @@ async def lifespan(app: FastAPI):
 
 logging.basicConfig(level=logging.INFO)
 settings = get_settings()
+use_system_certificates()
 app = FastAPI(
     title="AI Recruitment Assistant", version=current_version(), lifespan=lifespan,
     dependencies=[Depends(csrf_guard)],

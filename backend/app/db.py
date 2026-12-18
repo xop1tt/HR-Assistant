@@ -23,6 +23,8 @@ def make_engine(url: str):
             cur = dbapi_conn.cursor()
             if path and path != ":memory:":
                 cur.execute("PRAGMA journal_mode=WAL")
+                # С WAL безопасно и заметно быстрее записи: fsync при контрольной точке, а не на каждой транзакции.
+                cur.execute("PRAGMA synchronous=NORMAL")
             cur.close()
 
         return engine
