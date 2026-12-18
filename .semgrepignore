@@ -1,0 +1,10 @@
+# Что Semgrep не проверяет (workflow Security).
+# Примеры нарушений для тестов своих правил: semgrep --test scripts/semgrep/
+scripts/semgrep/
+node_modules/
+dist/
+target/
+desktop/src-tauri/gen/
+backend/tests/
+backend/quality/
+*.min.js

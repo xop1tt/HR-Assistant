@@ -20,6 +20,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..models import Analysis, Candidate, Requirement, Vacancy
+from ..sources.base import web_url
 from ..storage import get_storage
 
 log = logging.getLogger(__name__)
@@ -184,6 +185,46 @@ def _id(value) -> str | None:
     return value if _ID.fullmatch(value) else None
 
 
+# Значения перечислений, которые понимает интерфейс и отчёты: чужие данные с другими значениями не принимаются.
+STATUSES = ("uploaded", "processing", "done", "error")
+DECISIONS = (None, "invite", "reserve", "reject")
+CONSENTS = ("unknown", "given", "withdrawn")
+RECOMMENDATIONS = ("good", "mid", "bad")
+TEXT_LIMITS = {"file_name": 255, "content_type": 128, "display_name": 255, "text_hash": 64}
+
+
+def _clean_candidate(f: dict) -> None:
+    """Поля кандидата из присланной порции: строки, длины по схеме таблицы, известные значения.
+    Иначе неверные данные дали бы ошибку базы (500) или непонятное состояние в интерфейсе."""
+    for k in ("file_name", "content_type", "display_name", "raw_text", "anonymized_text", "text_hash", "error"):
+        f[k] = str(f.get(k) or "")
+    for k, size in TEXT_LIMITS.items():
+        f[k] = f[k][:size]
+    f["file_name"] = f["file_name"] or "resume"
+    if f.get("status") not in STATUSES:
+        f["status"] = "uploaded"
+    if f.get("decision") not in DECISIONS:
+        raise TransferError("Неверное решение по кандидату")
+    if f.get("consent") not in CONSENTS:
+        f["consent"] = "unknown"
+
+
+def _clean_analysis(a: dict) -> None:
+    if not isinstance(a.get("result"), dict):
+        raise TransferError("Неверный формат анализа")
+    try:
+        a["score"] = max(0, min(100, int(a.get("score"))))
+    except (TypeError, ValueError):
+        raise TransferError("Неверный балл анализа") from None
+    if a.get("recommendation") not in RECOMMENDATIONS:
+        raise TransferError("Неверная рекомендация анализа")
+    if a.get("id") is not None:
+        a["id"] = _id(a["id"]) or uuid.uuid4().hex
+    for k, size in (("provider", 64), ("model", 128), ("prompt_version", 32), ("requirements_hash", 64),
+                    ("input_hash", 64)):
+        a[k] = str(a.get(k) or "")[:size]
+
+
 def import_batch(db: Session, org: str, user_id: str, body: dict) -> dict:
     """Принять порцию: вакансию (если её ещё нет) и кандидатов, которых ещё нет. Возвращает счётчики."""
     from .. import jobs
@@ -219,7 +260,8 @@ def import_batch(db: Session, org: str, user_id: str, body: dict) -> dict:
         cid = _id(cd.get("id"))
         if cid is None:
             raise TransferError("Неверный идентификатор кандидата")
-        if db.get(Candidate, cid) is not None:
+        if db.get(Candidate, cid) is not None or cd.get("consent") == "withdrawn":
+            # Отозванное согласие означает удаление данных: такие кандидаты не переносятся.
             skipped += 1
             continue
         data = base64.b64decode(cd.get("file") or "")
@@ -231,6 +273,9 @@ def import_batch(db: Session, org: str, user_id: str, body: dict) -> dict:
             fields[f] = str(fields.get(f) or default)[:size]
         if fields["source"] not in ("upload", "hh", "superjob"):
             fields["source"] = "upload"
+        # Ссылка показывается в карточке кандидата: из чужих данных — только http(s).
+        fields["source_url"] = web_url(fields["source_url"])[:512]
+        _clean_candidate(fields)
         # Незаконченные анализы на сервере ставятся в очередь заново.
         unfinished = fields.get("status") in ("uploaded", "processing")
         cand = Candidate(id=cid, organization_id=org, vacancy_id=vid, storage_key=key,
@@ -240,6 +285,7 @@ def import_batch(db: Session, org: str, user_id: str, body: dict) -> dict:
         for ad in cd.get("analyses", []):
             af = {f: ad.get(f) for f in ANALYSIS_FIELDS}
             af["created_at"] = _dt(af["created_at"])
+            _clean_analysis(af)
             db.add(Analysis(organization_id=org, candidate_id=cid, **af))
         try:
             db.flush()

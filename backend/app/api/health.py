@@ -11,13 +11,13 @@ router = APIRouter(prefix="/api")
 log = logging.getLogger(__name__)
 
 
-@router.get("/health")
+@router.get("/health")  # nosemgrep: hra-endpoint-without-auth — проверка балансировщика, без данных
 def health():
     """Процесс жив. Не трогает БД, чтобы перезапуск базы не перезапускал API."""
     return {"status": "ok"}
 
 
-@router.get("/ready")
+@router.get("/ready")  # nosemgrep: hra-endpoint-without-auth — проверка балансировщика, без данных
 def ready(response: Response):
     """Готов принимать запросы: доступны база (с применёнными миграциями) и хранилище файлов."""
     checks: dict[str, str] = {}

@@ -28,7 +28,8 @@ use_system_certificates()
 app = FastAPI(
     title="AI Recruitment Assistant", version=current_version(), lifespan=lifespan,
     dependencies=[Depends(csrf_guard)],
-    docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None,
+    docs_url="/api/docs" if settings.api_docs else None,
+    openapi_url="/api/openapi.json" if settings.api_docs else None, redoc_url=None,
 )
 if settings.cors_origins:
     app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=True,
@@ -36,6 +37,8 @@ if settings.cors_origins:
                        allow_headers=["Content-Type", "X-Requested-With", "X-HRA-Idle"])
 
 
+PERMISSIONS_POLICY = ("accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), "
+                      "payment=(), usb=()")
 UI_CSP = ("default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; "
           "base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
 
@@ -51,6 +54,10 @@ async def security_headers(request: Request, call_next):
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "no-referrer")
     response.headers.setdefault("Cache-Control", "no-store")
+    # Камера, микрофон, геолокация и прочие возможности браузера интерфейсу не нужны.
+    response.headers.setdefault("Permissions-Policy", PERMISSIONS_POLICY)
+    response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    response.headers.setdefault("Cross-Origin-Resource-Policy", "same-site")
     if not request.url.path.startswith("/api/"):
         # Интерфейс, который раздаёт сам движок (локальный режим): та же политика, что у Caddy в проде.
         response.headers.setdefault("Content-Security-Policy", UI_CSP)

@@ -1,0 +1,41 @@
+# cargo deny check — проверка зависимостей настольной программы (CI: workflow Security, задача rust).
+# advisories — известные уязвимости (RustSec); licenses — лицензии совместимы с продажей закрытых сборок
+# (копилефт вроде GPL не допускается); bans — нет повторных копий криптографии; sources — только crates.io.
+
+[graph]
+# Программа выпускается для Windows; Linux и macOS собираются в CI для проверки.
+targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu", "aarch64-apple-darwin"]
+all-features = false
+
+[advisories]
+# Уязвимость (vulnerability) или «unsound» в зависимости — ошибка сборки.
+# «Не поддерживается» (unmaintained) — тоже ошибка, кроме перечисленных ниже с причиной.
+unmaintained = "all"
+yanked = "deny"
+ignore = [
+    # zbus/zvariant: шина D-Bus для значка в трее только под Linux, приходят из tray-icon (Tauri).
+    # Под Windows (единственная платформа выпуска) не собираются; исправленной версии пока нет.
+    # Пересмотреть, когда tauri перейдёт на замену (dependabot cargo-minor).
+    { id = "RUSTSEC-2026-0370", reason = "только Linux-трей через tauri; замены пока нет" },
+    { id = "RUSTSEC-2026-0371", reason = "только Linux-трей через tauri; замены пока нет" },
+    { id = "RUSTSEC-2026-0372", reason = "только Linux-трей через tauri; замены пока нет" },
+]
+
+[licenses]
+confidence-threshold = 0.9
+allow = [
+    "MIT", "MIT-0", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-3-Clause", "ISC", "Zlib", "0BSD",
+    "Unicode-3.0", "Unlicense", "CC0-1.0", "MPL-2.0",
+    # Сама программа.
+    "AGPL-3.0-only",
+]
+
+[bans]
+multiple-versions = "allow"   # дубли версий в дереве Tauri обычны; сборке не мешают
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

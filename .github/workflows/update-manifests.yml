@@ -8,9 +8,13 @@ name: Update manifests
 # их размеры и SHA-256, которые программа сверяет после скачивания.
 # Запускается после Release и вручную.
 on:
-  workflow_run:
+  # Безопасно: workflow_run здесь запускает код ветки по умолчанию, а не код PR, и только после
+  # Release, который сам запускается лишь push в main или beta (не из PR и не из форков).
+  # Данные берутся из релизов этого репозитория через API, а не из артефактов чужого запуска.
+  workflow_run:  # zizmor: ignore[dangerous-triggers]
     workflows: [Release]
     types: [completed]
+    branches: [main, beta]
   workflow_dispatch:
 
 permissions:
@@ -22,7 +26,10 @@ concurrency:
 
 jobs:
   build:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

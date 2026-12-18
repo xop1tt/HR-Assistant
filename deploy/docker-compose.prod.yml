@@ -12,7 +12,7 @@ x-backend: &backend
   # Переменные перечислены явно (без env_file), чтобы пароль владельца БД и ключи бэкапов
   # не попадали в окружение API и воркера.
   environment: &backend-env
-    HRA_DATABASE_URL: postgresql+psycopg://${DB_APP_USER:-hra_app}:${DB_APP_PASSWORD:?задайте DB_APP_PASSWORD}@${DB_HOST:-db}:${DB_PORT:-5432}/${DB_NAME:-hra}?sslmode=${DB_SSLMODE:-disable}
+    HRA_DATABASE_URL: postgresql+psycopg://${DB_APP_USER:-hra_app}:${DB_APP_PASSWORD:?задайте DB_APP_PASSWORD}@${DB_HOST:-db}:${DB_PORT:-5432}/${DB_NAME:-hra}?sslmode=${DB_SSLMODE:-prefer}
     HRA_AUTO_MIGRATE: "false"
     HRA_JOBS_MODE: queue
     HRA_STORAGE_BACKEND: s3
@@ -27,6 +27,10 @@ x-backend: &backend
     AWS_REQUEST_CHECKSUM_CALCULATION: ${AWS_REQUEST_CHECKSUM_CALCULATION:-when_required}
     AWS_RESPONSE_CHECKSUM_VALIDATION: ${AWS_RESPONSE_CHECKSUM_VALIDATION:-when_required}
     HRA_ALLOW_SIGNUP: ${HRA_ALLOW_SIGNUP:-false}
+    # Код первого запуска: без него первым администратором станет любой, кто первым откроет сервер.
+    HRA_SETUP_TOKEN: ${HRA_SETUP_TOKEN:-}
+    # Документация API (/api/docs) перечисляет все адреса API: на сервере в интернете выключена.
+    HRA_API_DOCS: ${HRA_API_DOCS:-false}
     HRA_MAX_UPLOAD_MB: ${HRA_MAX_UPLOAD_MB:-10}
     HRA_SESSION_TTL_HOURS: ${HRA_SESSION_TTL_HOURS:-12}
     HRA_COOKIE_SECURE: ${COOKIE_SECURE:-true}
@@ -45,6 +49,10 @@ x-backend: &backend
     # API доступен только Caddy во внутренней сети, поэтому доверяем X-Forwarded-For
     # (по нему считаются попытки входа с одного адреса).
     FORWARDED_ALLOW_IPS: "*"
+  # Процессы сервера работают без root (USER app в Dockerfile) и без лишних возможностей ядра:
+  # даже при уязвимости в разборе файла процесс не повысит права.
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
   logging: &logging
     driver: json-file
     options: { max-size: "10m", max-file: "5" }
@@ -75,7 +83,7 @@ services:
     environment:
       <<: *backend-env
       # Миграции выполняет владелец таблиц; он же выдаёт права роли приложения.
-      HRA_MIGRATIONS_DATABASE_URL: postgresql+psycopg://${DB_OWNER_USER:-hra}:${DB_OWNER_PASSWORD:?задайте DB_OWNER_PASSWORD}@${DB_HOST:-db}:${DB_PORT:-5432}/${DB_NAME:-hra}?sslmode=${DB_SSLMODE:-disable}
+      HRA_MIGRATIONS_DATABASE_URL: postgresql+psycopg://${DB_OWNER_USER:-hra}:${DB_OWNER_PASSWORD:?задайте DB_OWNER_PASSWORD}@${DB_HOST:-db}:${DB_PORT:-5432}/${DB_NAME:-hra}?sslmode=${DB_SSLMODE:-prefer}
       HRA_DB_APP_ROLE: ${DB_APP_USER:-hra_app}
     command: ["sh", "-c", "python -m app.migrations && python -m app.storage"]
     depends_on:
@@ -102,6 +110,10 @@ services:
     restart: unless-stopped
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:?задайте SITE_ADDRESS (домен или :80)}
+    # Caddy слушает 80 и 443: из возможностей ядра ему нужна только привязка к этим портам.
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
     ports:
       - "80:80"
       - "443:443"

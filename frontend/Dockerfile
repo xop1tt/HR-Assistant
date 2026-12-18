@@ -15,5 +15,7 @@ COPY . .
 RUN npm run build
 
 FROM caddy:2-alpine AS prod
+# Исправления безопасности для пакетов Alpine выходят чаще, чем образ caddy.
+RUN apk upgrade --no-cache
 COPY --from=build /app/dist /srv
 COPY deploy/Caddyfile /etc/caddy/Caddyfile

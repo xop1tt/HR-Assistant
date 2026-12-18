@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from ..audit import audit
@@ -49,6 +49,8 @@ class RegisterIn(BaseModel):
     name: str = Field(default="", max_length=255)
     email: EmailStr
     password: str = Field(min_length=1, max_length=256)
+    # Код первого запуска (HRA_SETUP_TOKEN), если он задан на сервере.
+    setup_token: str = Field(default="", max_length=256)
 
 
 class JoinIn(BaseModel):
@@ -184,19 +186,25 @@ def _join_org(db: Session, email: str) -> tuple[Organization, dict] | None:
     return None
 
 
-@router.get("/auth/config")
+def _first_run(db: Session) -> bool:
+    """На сервере ещё нет ни одного пользователя: идёт первый запуск."""
+    return db.scalar(select(func.count()).select_from(User)) == 0
+
+
+@router.get("/auth/config")  # nosemgrep: hra-endpoint-without-auth — настройки формы входа нужны до входа
 def auth_config(db: Session = Depends(get_db)):
     s = get_settings()
-    has_orgs = db.scalar(select(func.count()).select_from(User)) > 0
+    has_orgs = not _first_run(db)
     return {"signup_allowed": not s.local_mode and (s.allow_signup or not has_orgs), "first_run": not has_orgs,
-            "local_mode": s.local_mode, "join_allowed": not s.local_mode and has_orgs and bool(_join_targets(db))}
+            "local_mode": s.local_mode, "join_allowed": not s.local_mode and has_orgs and bool(_join_targets(db)),
+            "setup_token_required": not s.local_mode and not has_orgs and bool(s.setup_token)}
 
 
 JOIN_CLOSED = ("Для этого адреса самостоятельная регистрация не включена. "
                "Попросите администратора прислать приглашение или проверьте адрес рабочей почты.")
 
 
-@router.post("/auth/join", response_model=JoinOut, status_code=201)
+@router.post("/auth/join", response_model=JoinOut, status_code=201)  # nosemgrep: hra-endpoint-without-auth — регистрация сотрудника, лимит по IP
 def join(body: JoinIn, request: Request, response: Response, db: Session = Depends(get_db)):
     """Сотрудник регистрируется сам в организации своей компании (по домену рабочей почты).
     Роль всегда «рекрутер»; при режиме «с одобрением» войти можно после одобрения администратора."""
@@ -228,7 +236,7 @@ def join(body: JoinIn, request: Request, response: Response, db: Session = Depen
     return JoinOut(pending=pending, organization_name=org.name, user=None if pending else user_out(db, user))
 
 
-@router.get("/auth/local", include_in_schema=False)
+@router.get("/auth/local", include_in_schema=False)  # nosemgrep: hra-endpoint-without-auth — вход программы по одноразовому токену запуска
 def local_login(token: str, db: Session = Depends(get_db)):
     """Вход настольной программы в свой локальный движок. Токен знает только программа,
     он меняется при каждом запуске; в серверном режиме адрес не работает."""
@@ -242,12 +250,20 @@ def local_login(token: str, db: Session = Depends(get_db)):
     return response
 
 
-@router.post("/auth/register", response_model=UserOut, status_code=201)
+@router.post("/auth/register", response_model=UserOut, status_code=201)  # nosemgrep: hra-endpoint-without-auth — регистрация первой организации
 def register(body: RegisterIn, request: Request, response: Response, db: Session = Depends(get_db)):
     _local_only()
-    first = db.scalar(select(func.count()).select_from(User)) == 0
-    if not (first or get_settings().allow_signup):
+    s = get_settings()
+    first = _first_run(db)
+    if not (first or s.allow_signup):
         raise HTTPException(403, "Регистрация закрыта. Попросите администратора добавить вас.")
+    if first and s.setup_token:
+        ip_key = f"setup:{request.client.host if request.client else '-'}"
+        if login_limiter.blocked([ip_key], s.login_max_attempts, s.login_window_seconds):
+            raise HTTPException(429, "Слишком много попыток. Подождите 15 минут.")
+        if not hmac.compare_digest(body.setup_token.strip().encode(), s.setup_token.encode()):
+            login_limiter.fail([ip_key])
+            raise HTTPException(403, "Неверный код первого запуска. Его задаёт администратор сервера (HRA_SETUP_TOKEN).")
     _check_password(body.password)
     email = body.email.lower()
     if db.scalar(select(User).where(func.lower(User.email) == email)):
@@ -266,7 +282,7 @@ def register(body: RegisterIn, request: Request, response: Response, db: Session
     return user_out(db, user)
 
 
-@router.post("/auth/login", response_model=UserOut)
+@router.post("/auth/login", response_model=UserOut)  # nosemgrep: hra-endpoint-without-auth — вход по паролю, лимит попыток
 def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
     _local_only()
     s = get_settings()
@@ -328,8 +344,15 @@ def me(c: Ctx = Depends(ctx)):
 @router.post("/auth/password", status_code=204)
 def change_password(body: PasswordIn, response: Response, c: Ctx = Depends(ctx),
                     sess: AuthSession = Depends(current_session)):
+    s = get_settings()
+    # Чужая открытая сессия не должна давать подбирать текущий пароль без ограничений.
+    key = [f"pwd:{c.user.id}"]
+    if login_limiter.blocked(key, s.login_max_attempts, s.login_window_seconds):
+        raise HTTPException(429, "Слишком много неверных попыток. Подождите 15 минут.")
     if not verify_password(c.user.password_hash, body.current_password):
+        login_limiter.fail(key)
         raise HTTPException(400, "Текущий пароль указан неверно")
+    login_limiter.reset(key)
     _check_password(body.new_password, _policy(c.db, c.org))
     if verify_password(c.user.password_hash, body.new_password):
         raise HTTPException(422, "Новый пароль должен отличаться от текущего")
@@ -519,7 +542,29 @@ def revoke_invite(invite_id: str, c: Ctx = Depends(admin_ctx)):
     return Response(status_code=204)
 
 
-@router.get("/auth/invite/{token}", response_model=InviteInfo)
+class InviteTokenIn(BaseModel):
+    token: str = Field(min_length=1, max_length=256)
+
+
+class InviteAcceptBodyIn(InviteAcceptIn):
+    token: str = Field(min_length=1, max_length=256)
+
+
+# Токен приглашения в теле запроса, а не в адресе: адреса запросов попадают в журналы Caddy и uvicorn,
+# и любой, кто читает журналы сервера, мог бы принять чужое приглашение. Адреса с токеном в пути
+# (ниже) оставлены для совместимости со старым интерфейсом.
+@router.post("/auth/invite-info", response_model=InviteInfo)  # nosemgrep: hra-endpoint-without-auth — проверка приглашения по токену
+def invite_info_body(body: InviteTokenIn, db: Session = Depends(get_db)):
+    return invite_info(body.token, db)
+
+
+@router.post("/auth/invite-accept", response_model=UserOut, status_code=201)  # nosemgrep: hra-endpoint-without-auth — принятие приглашения по токену
+def accept_invite_body(body: InviteAcceptBodyIn, request: Request, response: Response, db: Session = Depends(get_db)):
+    return accept_invite(body.token, InviteAcceptIn(name=body.name, email=body.email, password=body.password),
+                         request, response, db)
+
+
+@router.get("/auth/invite/{token}", response_model=InviteInfo)  # nosemgrep: hra-endpoint-without-auth — проверка приглашения по токену
 def invite_info(token: str, db: Session = Depends(get_db)):
     _local_only()
     i = _active_invite(db, token)
@@ -528,7 +573,7 @@ def invite_info(token: str, db: Session = Depends(get_db)):
                       password_rules=password_rules(org.security if org else None))
 
 
-@router.post("/auth/invite/{token}", response_model=UserOut, status_code=201)
+@router.post("/auth/invite/{token}", response_model=UserOut, status_code=201)  # nosemgrep: hra-endpoint-without-auth — принятие приглашения по токену
 def accept_invite(token: str, body: InviteAcceptIn, request: Request, response: Response,
                   db: Session = Depends(get_db)):
     _local_only()
@@ -543,7 +588,12 @@ def accept_invite(token: str, body: InviteAcceptIn, request: Request, response: 
                 password_hash=hash_password(body.password))
     db.add(user)
     db.flush()
-    i.used_at, i.used_by = datetime.now(timezone.utc), user.id
+    # Атомарно «занять» приглашение: два одновременных запроса с одной ссылкой не создадут двух сотрудников.
+    claimed = db.execute(update(Invite).where(Invite.id == i.id, Invite.used_at.is_(None), Invite.revoked.is_(False))
+                         .values(used_at=datetime.now(timezone.utc), used_by=user.id)).rowcount
+    if claimed != 1:
+        db.rollback()
+        raise HTTPException(404, "Приглашение не найдено, уже использовано или истекло. Попросите владельца прислать новое.")
     set_org(db, i.organization_id)
     audit(db, i.organization_id, user.id, "user.invite_accept", "user", user.id, role=i.role)
     _start_session(db, response, user, request)

@@ -40,7 +40,7 @@ export const api = {
   authConfig: () => req<AuthConfig>('/auth/config'),
   me: () => req<User>('/auth/me'),
   login: (email: string, password: string) => req<User>('/auth/login', json('POST', { email, password })),
-  register: (body: { organization: string; name: string; email: string; password: string }) => req<User>('/auth/register', json('POST', body)),
+  register: (body: { organization: string; name: string; email: string; password: string; setup_token?: string }) => req<User>('/auth/register', json('POST', body)),
   // Сотрудник регистрируется сам, если владелец включил это в «Безопасности». При «с одобрением» входа нет до одобрения.
   join: (body: { name: string; email: string; password: string }) =>
     req<{ pending: boolean; organization_name: string; user: User | null }>('/auth/join', json('POST', body)),
@@ -56,8 +56,9 @@ export const api = {
   invites: () => req<Invite[]>('/users/invites'),
   createInvite: (body: { role: 'admin' | 'recruiter'; email?: string }) => req<Invite>('/users/invites', json('POST', body)),
   revokeInvite: (id: string) => req<void>(`/users/invites/${id}`, { method: 'DELETE' }),
-  inviteInfo: (token: string) => req<InviteInfo>(`/auth/invite/${encodeURIComponent(token)}`),
-  acceptInvite: (token: string, body: { name: string; email: string; password: string }) => req<User>(`/auth/invite/${encodeURIComponent(token)}`, json('POST', body)),
+  // Токен приглашения — в теле запроса: адреса запросов попадают в журналы сервера.
+  inviteInfo: (token: string) => req<InviteInfo>('/auth/invite-info', json('POST', { token })),
+  acceptInvite: (token: string, body: { name: string; email: string; password: string }) => req<User>('/auth/invite-accept', json('POST', { ...body, token })),
   updateUser: (id: string, body: Partial<{ name: string; role: 'admin' | 'recruiter'; is_active: boolean }>) => req<User>(`/users/${id}`, json('PATCH', body)),
   vacancies: () => req<VacancySummary[]>('/vacancies'),
   vacancy: (id: string) => req<Vacancy>(`/vacancies/${id}`),

@@ -13,7 +13,7 @@ from urllib.parse import urlparse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import keystore
+from .. import keystore, netguard
 from ..ai.base import LLMResponse, ProviderError
 from ..ai.gigachat import GigaChatProvider
 from ..ai.openai_compat import OpenAICompatibleProvider
@@ -38,22 +38,24 @@ class LimitError(Exception):
 def check_base_url(url: str) -> str:
     """Адрес OpenAI-совместимого API. По умолчанию только https и только публичные адреса:
     иначе через настройки ИИ можно было бы обращаться к внутренним сервисам сервера."""
+    if any(ch == "\\" or ch.isspace() or not ch.isprintable() for ch in url.strip()):
+        # Разные разборщики адресов по-разному понимают «\» и пробелы: такой адрес мог бы пройти проверку
+        # с одним хостом, а запрос уйти на другой.
+        raise ValueError("Адрес содержит недопустимые символы")
     u = urlparse(url.strip())
     if u.scheme not in ("https", "http") or not u.hostname:
         raise ValueError("Адрес должен начинаться с https://")
+    if u.username or u.password:
+        raise ValueError("Ключ указывается в отдельном поле, а не в адресе")
     if get_settings().ai_allow_private_hosts:
         return url.strip().rstrip("/")
     if u.scheme != "https":
         raise ValueError("Нужен адрес https://. Для своего сервера по http администратор сервера включает HRA_AI_ALLOW_PRIVATE_HOSTS")
-    host = u.hostname.lower()
-    if host == "localhost" or host.endswith(".localhost") or host.endswith(".local") or host.endswith(".internal"):
-        raise ValueError("Внутренние адреса запрещены настройками сервера")
     try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        return url.strip().rstrip("/")
-    if not ip.is_global:
-        raise ValueError("Внутренние адреса запрещены настройками сервера")
+        # Имя хоста разрешается в IP: «https://2130706433/» и домены с A-записью 127.0.0.1 тоже внутренние.
+        netguard.check_public_url(url)
+    except netguard.PrivateAddressError as exc:
+        raise ValueError(str(exc)) from None
     return url.strip().rstrip("/")
 
 
@@ -75,17 +77,20 @@ def _provider(p: AIProvider, model: str) -> OpenAICompatibleProvider:
     except keystore.SecretError as exc:
         raise ProviderError(f"{p.name}: {exc}", kind="key") from exc
     opts = p.options or {}
+    # Адрес провайдера организации ввёл пользователь: перед каждым запросом он снова проверяется на SSRF
+    # (запись DNS могла смениться после сохранения). Конфиг сервера (HRA_AI_CONFIG_PATH) не проверяется.
+    guard = not get_settings().ai_allow_private_hosts
     if (p.kind or "openai_compatible") == "gigachat":
         return GigaChatProvider(name=p.name, base_url=p.base_url, model=model, auth_key=key,
                                 scope=opts.get("scope") or "GIGACHAT_API_PERS", json_mode=bool(p.json_mode),
-                                max_concurrency=p.max_concurrency or 4)
+                                max_concurrency=p.max_concurrency or 4, guard_private=guard)
     headers = {}
     if opts.get("folder_id"):
         # Yandex AI Studio: каталог, в котором тарифицируются запросы.
         headers["OpenAI-Project"] = opts["folder_id"]
     return OpenAICompatibleProvider(name=p.name, base_url=p.base_url, model=model, api_key=key,
                                     json_mode=bool(p.json_mode), max_concurrency=p.max_concurrency or 4,
-                                    extra_headers=headers or None)
+                                    extra_headers=headers or None, guard_private=guard)
 
 
 # Пользователю показываем только готовые формулировки: текст исключения может содержать лишнее.
@@ -98,6 +103,8 @@ FAILURE_TEXT = {
     "network": "Не удалось соединиться с провайдером. Проверьте адрес API и доступ сервера в интернет.",
     "key": "Сохранённый ключ не расшифровывается: возможно, на сервере сменился HRA_SECRET_KEY. Введите ключ заново.",
     "policy": "Провайдер зарубежный, а политика организации — «только РФ».",
+    "blocked": "Адрес провайдера ведёт во внутреннюю сеть сервера: это запрещено настройками сервера "
+               "(HRA_AI_ALLOW_PRIVATE_HOSTS).",
     "other": "Провайдер недоступен или ответил ошибкой. Проверьте адрес API и сеть сервера.",
 }
 

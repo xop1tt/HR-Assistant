@@ -46,7 +46,7 @@ def _esc(v: str) -> str:
     return v.replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ")
 
 
-@router.get("/metrics", include_in_schema=False)
+@router.get("/metrics", include_in_schema=False)  # nosemgrep: hra-endpoint-without-auth — свой токен метрик (HRA_METRICS_TOKEN)
 def prometheus(authorization: str = Header(default=""), db: Session = Depends(get_db)):
     token = get_settings().metrics_token
     if not token:
@@ -82,9 +82,16 @@ def system_status(c: Ctx = Depends(admin_ctx)):
                func.coalesce(func.sum(AIUsage.cost), 0)).where(AIUsage.organization_id == c.org, AIUsage.created_at >= since)).one()
     providers = [{"name": p.name, "status": p.status or "unknown", "error": p.status_error or "", "checked_at": p.checked_at}
                  for p in c.db.scalars(select(AIProvider).where(AIProvider.organization_id == c.org).order_by(AIProvider.created_at))]
+    # Счётчики маршрутизатора общие для процесса: на сервере с несколькими организациями в них есть
+    # и чужие провайдеры. Показываем только свои и провайдеров из конфига сервера.
+    from ..services import analysis as analysis_service
+
+    visible = {p["name"] for p in providers}
+    visible |= {r["provider"] for r in analysis_service.get_router().describe().values()}
     stats: dict[str, dict[str, int]] = {}
     for (provider, event), n in ai_router.STATS.items():
-        stats.setdefault(provider, {})[event] = n
+        if provider in visible:
+            stats.setdefault(provider, {})[event] = n
     s = get_settings()
     return {
         "version": current_version(), "uptime_seconds": int(time.time() - STARTED),

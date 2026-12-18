@@ -2,7 +2,9 @@ FROM python:3.13-slim
 # tesseract — распознавание сканов (русский и английский); LibreOffice без графики — резюме в DOC
 # (Word 97–2003). Без LibreOffice: docker build --build-arg WITH_LIBREOFFICE=false (образ меньше ~300 МБ).
 ARG WITH_LIBREOFFICE=true
+# apt-get upgrade: исправления безопасности для пакетов базового образа выходят чаще, чем сам образ.
 RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-rus tesseract-ocr-eng \
  && if [ "$WITH_LIBREOFFICE" = "true" ]; then apt-get install -y --no-install-recommends libreoffice-writer-nogui; fi \
  && rm -rf /var/lib/apt/lists/*
