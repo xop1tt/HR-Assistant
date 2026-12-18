@@ -63,6 +63,7 @@ razdel==0.5.0
 s3transfer==0.19.4
 slovnet==0.6.0
 sortedcontainers==2.4.0
+socksio==1.0.0
 sqlalchemy==2.1.10
 starlette==1.10.0
 truststore==0.10.5

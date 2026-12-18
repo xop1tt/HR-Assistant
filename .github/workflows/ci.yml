@@ -137,7 +137,7 @@ jobs:
       matrix:
         os: [windows-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     defaults: { run: { shell: bash, working-directory: desktop } }
     env:
       # Консоль раннера Windows в cp1252: русские сообщения сборки и проверки движка без этого падают.
@@ -158,6 +158,14 @@ jobs:
           python -m pip install $EXTRA -r ../backend/requirements.txt -c ../backend/requirements-lock.txt -r engine/requirements.txt
           python engine/build.py
           python engine/smoke.py engine/dist/hra-engine
+      - name: Установщик MSI собирается (Windows)
+        # MSI выпускается только в стабильном канале (слияние в main): без этой проверки ошибка
+        # в его настройке (WiX) всплыла бы уже при выпуске стабильной версии.
+        if: runner.os == 'Windows'
+        run: |
+          npm ci --ignore-scripts
+          npx tauri build --ci --config '{"version":"0.0.1"}' --config src-tauri/tauri.engine.json --bundles msi
+          ls -la src-tauri/target/release/bundle/msi/
 
   stack:
     # Прод-стенд целиком, как на VPS: образы из Dockerfile, PostgreSQL с ролью приложения

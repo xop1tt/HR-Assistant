@@ -26,7 +26,7 @@ NAME = "hra-engine"
 EXCLUDE = ["boto3", "botocore", "s3transfer", "psycopg", "psycopg_binary", "tkinter", "pytest", "IPython",
            # Необязательные ускорители и библиотеки, которые подтягиваются «если установлены».
            "numpy", "pandas", "uvloop", "watchfiles", "matplotlib"]
-COLLECT = ["app", "uvicorn", "alembic", "sqlalchemy.dialects.sqlite", "truststore"]
+COLLECT = ["app", "uvicorn", "alembic", "sqlalchemy.dialects.sqlite", "truststore", "socksio"]
 
 
 def run(cmd: list[str], cwd: Path) -> None:

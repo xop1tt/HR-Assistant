@@ -116,3 +116,46 @@ def test_channel_pick():
     assert channels.pick(rels) == {"stable": "v0.2.0", "beta": "v0.3.0-beta.2"}
     rels.append({"tag_name": "v0.3.0", "prerelease": False, "assets": assets})
     assert channels.pick(rels) == {"stable": "v0.3.0", "beta": "v0.3.0"}
+
+
+sign = _load("sign_windows")
+
+
+def test_signing_mode_from_secrets():
+    azure = {k: "x" for k in ("AZURE_ARTIFACT_SIGNING_ENDPOINT", "AZURE_ARTIFACT_SIGNING_ACCOUNT",
+                              "AZURE_ARTIFACT_SIGNING_PROFILE", "AZURE_TENANT_ID", "AZURE_CLIENT_ID",
+                              "AZURE_CLIENT_SECRET")}
+    assert sign.mode({}) is None
+    assert sign.mode(azure) == "azure"
+    assert sign.mode({**azure, "AZURE_CLIENT_SECRET": ""}) is None
+    assert sign.mode({"WINDOWS_CERTIFICATE": "YQ==", "WINDOWS_CERTIFICATE_PASSWORD": "p"}) == "pfx"
+    assert sign.mode({"WINDOWS_CERTIFICATE": "YQ=="}) is None
+    assert sign.mode({"WINDOWS_SIGN_COMMAND": "tool sign {file}"}) == "command"
+
+
+def test_signing_without_secrets_is_noop(monkeypatch, tmp_path, capsys):
+    for k in ("AZURE_ARTIFACT_SIGNING_ENDPOINT", "WINDOWS_CERTIFICATE", "WINDOWS_SIGN_COMMAND"):
+        monkeypatch.delenv(k, raising=False)
+    (tmp_path / "a.exe").write_bytes(b"MZ")
+    assert sign.main(["--dir", str(tmp_path)]) == 0
+    assert "не настроена" in capsys.readouterr().out
+    assert sign.main(["--check"]) == 1
+
+
+def test_custom_sign_command_and_tauri_config(tmp_path):
+    f = tmp_path / "dir with space" / "hra-engine.exe"
+    assert sign.custom_command("CodeSignTool sign -input_file_path={file} -override", f) == \
+        ["CodeSignTool", "sign", f"-input_file_path={f}", "-override"]
+    assert sign.custom_command("tool {file}", f) == ["tool", str(f)]
+    with pytest.raises(SystemExit):
+        sign.custom_command("tool sign", f)
+    cfg = sign.tauri_config(SCRIPTS / "sign_windows.py")["bundle"]["windows"]["signCommand"]
+    assert cfg["args"][-1] == "%1" and cfg["args"][0].endswith("sign_windows.py")
+
+
+def test_signable_files(tmp_path):
+    for name in ("hra-engine.exe", "_internal/python313.dll", "_internal/x/_ssl.pyd", "web/index.html", "README.txt"):
+        p = tmp_path / name
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"x")
+    assert {p.name for p in sign.signable(tmp_path)} == {"_ssl.pyd", "python313.dll", "hra-engine.exe"}
