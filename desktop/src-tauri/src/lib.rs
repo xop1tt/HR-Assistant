@@ -44,7 +44,9 @@ use tauri::{
 };
 use tauri_plugin_opener::OpenerExt;
 
+mod applog;
 mod engine;
+pub mod policy;
 
 /// Манифесты каналов публикует workflow «Update manifests».
 const MANIFEST_URL: &str = "https://xop1tt.github.io/HR-Assistant/updates/desktop/{channel}.json";
@@ -205,6 +207,92 @@ pub struct AppState {
     drag_origins: Mutex<Vec<String>>,
     /// Обновление, которое надо поставить после закрытия программы, и перезапускать ли её.
     install_on_exit: Mutex<Option<(Pending, bool)>>,
+    /// Политика администратора (реестр или policy.json): заданные ею настройки пользователь не меняет.
+    policy: policy::Policy,
+    /// Может ли программа сама заменить свои файлы (нет, если её поставили на компьютер в Program Files).
+    install_writable: bool,
+    /// Папка журналов программы и движка.
+    log_dir: PathBuf,
+}
+
+/// Как программа обновляется: сама, только сообщает о новой версии или не обращается за обновлениями.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UpdateMode {
+    Auto,
+    Notify,
+    Off,
+}
+
+/// Режим обновлений: выключены политикой или для этой системы; только уведомления, если файлы программы
+/// недоступны пользователю для записи (установка на компьютер администратором, MSI); иначе — сами.
+pub fn update_mode(policy: &policy::Policy, supported: bool, install_writable: bool) -> UpdateMode {
+    if !supported || policy.updates_enabled == Some(false) {
+        UpdateMode::Off
+    } else if !install_writable {
+        UpdateMode::Notify
+    } else {
+        UpdateMode::Auto
+    }
+}
+
+fn mode_of(st: &AppState) -> UpdateMode {
+    update_mode(&st.policy, Kind::current().is_some(), st.install_writable)
+}
+
+/// Подставить в настройки значения из политики.
+pub fn enforce(s: &mut Settings, p: &policy::Policy) {
+    if let Some(u) = &p.server_url {
+        s.server_url = u.clone();
+    }
+    if let Some(c) = p.update_channel {
+        s.channel = c;
+    }
+    if let Some(v) = p.auto_download {
+        s.auto_download = v;
+    }
+    if let Some(v) = p.auto_install {
+        s.auto_install = v;
+    }
+}
+
+const LOCKED_MSG: &str = "Эту настройку задаёт администратор компании";
+
+/// Проверить, что пользователь не меняет настройки, заданные политикой. Возвращает итоговые настройки.
+pub fn check_locked(requested: Settings, p: &policy::Policy) -> Result<Settings, String> {
+    let mut out = requested.clone();
+    enforce(&mut out, p);
+    if out != requested {
+        return Err(LOCKED_MSG.into());
+    }
+    Ok(out)
+}
+
+/// Можно ли записывать туда, где лежит программа: иначе обновление поставить нельзя.
+fn install_location_writable() -> bool {
+    let dir = match Kind::current().map(|(k, _)| k) {
+        Some(Kind::WindowsSetup) => std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)),
+        Some(Kind::MacDmg) => mac_bundle().ok().and_then(|b| b.parent().map(Path::to_path_buf)),
+        Some(Kind::AppImage) => std::env::var_os("APPIMAGE").and_then(|a| PathBuf::from(a).parent().map(Path::to_path_buf)),
+        Some(Kind::Deb) | None => return true,
+    };
+    let Some(dir) = dir else { return true };
+    let probe = dir.join(format!(".hra-write-test-{}", std::process::id()));
+    match fs::File::create(&probe) {
+        Ok(_) => {
+            let _ = fs::remove_file(&probe);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// Прокси из политики для запросов программы (обновления, проверка сервера).
+fn with_proxy(b: reqwest::ClientBuilder, app: &AppHandle) -> Result<reqwest::ClientBuilder, String> {
+    match &app.state::<AppState>().policy.proxy_url {
+        Some(p) => Ok(b.proxy(reqwest::Proxy::all(p).map_err(|e| format!("прокси {p}: {e}"))?)),
+        None => Ok(b),
+    }
 }
 
 #[derive(Clone, Serialize)]
@@ -228,6 +316,14 @@ struct StateOut {
     local_available: bool,
     /// Ставит ли программа обновление сама (не deb).
     silent_install: bool,
+    /// auto — обновляется сама, notify — только сообщает о новой версии, off — обновления выключены.
+    update_mode: UpdateMode,
+    /// Настройки, заданные политикой администратора.
+    locked: policy::Locked,
+    /// Есть ли политика администратора.
+    managed: bool,
+    /// Папка журналов (для обращения в поддержку).
+    log_dir: String,
 }
 
 fn download_prefix() -> String {
@@ -343,7 +439,7 @@ fn describe(e: &reqwest::Error) -> String {
 /// или неверном сертификате главное окно остаётся просто белым.
 async fn probe_server(app: &AppHandle, url: &str) -> Result<(), String> {
     ensure_crypto();
-    let client = reqwest::Client::builder()
+    let client = with_proxy(reqwest::Client::builder(), app)?
         .user_agent(format!("HR-Assistant-Desktop/{}", app.package_info().version))
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(20))
@@ -377,6 +473,11 @@ async fn open_workspace(app: AppHandle) {
             Err(e) => Err(format!("Не удалось открыть {server}: {e}")),
         }
     };
+    match &result {
+        Ok(()) if server.is_empty() => applog::info!("Рабочее место: локальный движок"),
+        Ok(()) => applog::info!("Рабочее место: сервер {server}"),
+        Err(e) => applog::warn!("Рабочее место не открылось: {e}"),
+    }
     if let Err(e) = result {
         *st.server_error.lock().unwrap() = e;
         let _ = show_start_page(&app);
@@ -429,7 +530,7 @@ fn http_client(app: &AppHandle) -> Result<reqwest::Client, String> {
     // Только HTTPS, в том числе при переадресации GitHub на хранилище файлов.
     let https_only = !cfg!(debug_assertions);
     ensure_crypto();
-    reqwest::Client::builder()
+    with_proxy(reqwest::Client::builder(), app)?
         .user_agent(format!("HR-Assistant-Desktop/{}", app.package_info().version))
         .https_only(https_only)
         .redirect(reqwest::redirect::Policy::custom(move |a| {
@@ -525,7 +626,7 @@ fn snapshot(app: &AppHandle, st: &AppState) -> StateOut {
     StateOut {
         app_version: app.package_info().version.to_string(),
         settings,
-        updates_supported: Kind::current().is_some(),
+        updates_supported: mode_of(st) != UpdateMode::Off,
         install_label: Kind::current().map(|(k, _)| k.label()).unwrap_or("").to_string(),
         phase: u.phase,
         available: u.available.clone(),
@@ -539,6 +640,10 @@ fn snapshot(app: &AppHandle, st: &AppState) -> StateOut {
         mode: if st.settings.lock().unwrap().server_url.is_empty() { "local" } else { "server" },
         local_available: engine::engine_dir(app).map(|d| d.join("web").is_dir()).unwrap_or(false),
         silent_install: Kind::current().map(|(k, _)| k.silent()).unwrap_or(false),
+        update_mode: mode_of(st),
+        locked: st.policy.locked(),
+        managed: !st.policy.is_empty(),
+        log_dir: st.log_dir.display().to_string(),
     }
 }
 
@@ -618,6 +723,7 @@ fn bridge(app: &AppHandle, u: &Url) {
             tauri::async_runtime::spawn(open_workspace(app.clone()));
             Ok(())
         }
+        "logs" => open_logs(app),
         #[cfg(debug_assertions)]
         "debug-log" => {
             eprintln!("page: {}", q.get("msg").map(String::as_str).unwrap_or(""));
@@ -645,10 +751,13 @@ fn set_phase(app: &AppHandle, f: impl FnOnce(&mut UpdState)) {
 /// Проверить канал; скачать, если включено автоскачивание или download=true.
 async fn check(app: AppHandle, force_download: bool) {
     let st = app.state::<AppState>();
-    if st.checking.swap(true, Ordering::SeqCst) {
+    if mode_of(&st) == UpdateMode::Off || st.checking.swap(true, Ordering::SeqCst) {
         return;
     }
     let result = check_inner(&app, force_download).await;
+    if let Err(e) = &result {
+        applog::warn!("Обновления: {e}");
+    }
     if let Err(e) = result {
         set_phase(&app, |u| {
             u.phase = if u.pending.is_some() { Phase::Ready } else { Phase::Idle };
@@ -667,6 +776,10 @@ async fn check_inner(app: &AppHandle, force_download: bool) -> Result<(), String
         let s = app.state::<AppState>().settings.lock().unwrap().clone();
         (s.channel, s.auto_download)
     };
+    // Программу поставил администратор: обновление скачивать незачем, поставить его можно только с правами
+    // администратора. Программа лишь сообщает о новой версии.
+    let notify_only = mode_of(&app.state::<AppState>()) == UpdateMode::Notify;
+    let (auto, force_download) = if notify_only { (false, false) } else { (auto, force_download) };
     set_phase(app, |u| {
         u.phase = Phase::Checking;
         u.error.clear();
@@ -700,6 +813,7 @@ async fn check_inner(app: &AppHandle, force_download: bool) -> Result<(), String
         .ok_or_else(|| format!("В версии {remote} нет файла для этой системы"))?;
     let name = check_asset(&asset, &download_prefix())?;
     let version = remote.to_string();
+    applog::info!("Обновления: в канале {} доступна версия {version}", channel.as_str());
     let info = UpdateInfo { version: version.clone(), notes: manifest.notes.clone(), date: manifest.pub_date.clone() };
     let already = {
         let st = app.state::<AppState>();
@@ -740,6 +854,7 @@ async fn check_inner(app: &AppHandle, force_download: bool) -> Result<(), String
     })
     .await
     .map_err(|e| format!("Обновление не скачано или не прошло проверку: {e}"))?;
+    applog::info!("Обновления: версия {version} скачана, SHA-256 совпала");
     set_phase(app, |u| {
         u.pending = Some(Pending { version, path, kind });
         u.phase = Phase::Ready;
@@ -827,7 +942,7 @@ fn allow_window_drag(app: &AppHandle, origin: &Url) {
         .permission("core:window:allow-internal-toggle-maximize");
     match app.add_capability(cap) {
         Ok(()) => known.push(key),
-        Err(e) => eprintln!("Заголовок окна: не удалось разрешить перетаскивание для {key}: {e}"),
+        Err(e) => applog::warn!("Заголовок окна: не удалось разрешить перетаскивание для {key}: {e}"),
     }
 }
 
@@ -848,6 +963,12 @@ fn create_main(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
             "window.__HRA_DESKTOP__ = true; window.__HRA_TITLEBAR__ = {};",
             if overlay_titlebar() { "'overlay'" } else { "''" }
         ));
+    // Прокси из политики (Windows, Linux). На macOS окно идёт через системный прокси (Системные настройки → Сеть).
+    let proxy = app.state::<AppState>().policy.proxy_url.as_deref().and_then(|p| Url::parse(p).ok());
+    let builder = match proxy {
+        Some(p) if !cfg!(target_os = "macos") => builder.proxy_url(p),
+        _ => builder,
+    };
     #[cfg(target_os = "macos")]
     let builder = builder
         .title_bar_style(tauri::TitleBarStyle::Overlay)
@@ -948,7 +1069,7 @@ fn save_settings(app: AppHandle, state: State<'_, AppState>, settings: Settings)
 
 fn apply_settings(app: &AppHandle, state: &AppState, settings: Settings) -> Result<StateOut, String> {
     let server_url = validate_server_url(&settings.server_url)?;
-    let new = Settings { server_url, ..settings };
+    let new = check_locked(Settings { server_url, ..settings }, &state.policy)?;
     let old = state.settings.lock().unwrap().clone();
     save_settings_file(&state.config_path, &new).map_err(|e| format!("Не удалось сохранить настройки: {e}"))?;
     *state.settings.lock().unwrap() = new.clone();
@@ -987,6 +1108,18 @@ fn open_settings_window(app: AppHandle) -> Result<(), String> {
     show_settings_page(&app).map_err(|e| e.to_string())
 }
 
+/// Открыть папку журналов программы (desktop.log, engine.log) в файловом менеджере.
+fn open_logs(app: &AppHandle) -> Result<(), String> {
+    let dir = app.state::<AppState>().log_dir.clone();
+    let _ = fs::create_dir_all(&dir);
+    app.opener().open_path(dir.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn open_log_folder(app: AppHandle) -> Result<(), String> {
+    open_logs(&app)
+}
+
 #[tauri::command]
 fn check_now(app: AppHandle, download: bool) {
     tauri::async_runtime::spawn(check(app, download));
@@ -999,6 +1132,9 @@ fn install_update(app: AppHandle, state: State<'_, AppState>) -> Result<(), Stri
 
 /// Установить скачанное обновление сейчас. relaunch — открыть новую версию после установки.
 fn install(app: &AppHandle, state: &AppState, relaunch: bool) -> Result<(), String> {
+    if mode_of(state) != UpdateMode::Auto {
+        return Err("Обновления этой программы устанавливает администратор компании".into());
+    }
     let pending = {
         let mut u = state.upd.lock().unwrap();
         if u.phase != Phase::Ready || u.pending.is_none() {
@@ -1034,7 +1170,7 @@ fn install(app: &AppHandle, state: &AppState, relaunch: bool) -> Result<(), Stri
 fn install_at_exit(app: &AppHandle) {
     let st = app.state::<AppState>();
     let job = st.install_on_exit.lock().unwrap().take().or_else(|| {
-        let auto = st.settings.lock().unwrap().auto_install;
+        let auto = st.settings.lock().unwrap().auto_install && mode_of(&st) == UpdateMode::Auto;
         let mut u = st.upd.lock().unwrap();
         let silent = u.pending.as_ref().map(|p| p.kind.silent()).unwrap_or(false);
         if auto && silent && u.phase == Phase::Ready {
@@ -1044,9 +1180,10 @@ fn install_at_exit(app: &AppHandle) {
         }
     });
     if let Some((pending, relaunch)) = job {
+        applog::info!("Обновления: устанавливаю {}", pending.version);
         if let Err(e) = run_installer(&pending, relaunch) {
             // Окна уже нет: сообщение останется в журнале, а файл — в папке обновлений до следующей проверки.
-            eprintln!("Не удалось установить обновление {}: {e}", pending.version);
+            applog::warn!("Не удалось установить обновление {}: {e}", pending.version);
         }
     }
 }
@@ -1154,6 +1291,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuItem<Wry>)> {
     let check = MenuItem::with_id(app, "check", "Проверить обновления", true, None::<&str>)?;
     let reload = MenuItem::with_id(app, "reload", "Обновить страницу", true, Some("CmdOrCtrl+R"))?;
     let browser = MenuItem::with_id(app, "browser", "Открыть сервер в браузере", true, None::<&str>)?;
+    let logs = MenuItem::with_id(app, "logs", "Папка журналов", true, None::<&str>)?;
     let app_menu = Submenu::with_items(
         app,
         "HR Assistant",
@@ -1181,7 +1319,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuItem<Wry>)> {
             &PredefinedMenuItem::select_all(app, Some("Выделить всё"))?,
         ],
     )?;
-    let view = Submenu::with_items(app, "Вид", true, &[&reload, &browser])?;
+    let view = Submenu::with_items(app, "Вид", true, &[&reload, &browser, &PredefinedMenuItem::separator(app)?, &logs])?;
     Ok((Menu::with_items(app, &[&app_menu, &edit, &view])?, install))
 }
 
@@ -1195,12 +1333,32 @@ pub fn run() {
             check_now,
             install_update,
             retry_open,
-            open_settings_window
+            open_settings_window,
+            open_log_folder
         ])
         .setup(|app| {
             let handle = app.handle().clone();
             let config_path = app.path().app_config_dir()?.join("settings.json");
-            let settings = load_settings(&config_path);
+            let log_dir = app.path().app_log_dir().unwrap_or_else(|_| std::env::temp_dir());
+            applog::init(&log_dir);
+            let (policy, sources, problems) = policy::load();
+            let install_writable = install_location_writable();
+            applog::info!(
+                "Запуск HR Assistant {} ({} {}), политика: {}, запись в папку программы: {}",
+                handle.package_info().version,
+                std::env::consts::OS,
+                std::env::consts::ARCH,
+                if sources.is_empty() { "нет".to_string() } else { sources.join(", ") },
+                if install_writable { "да" } else { "нет (обновления ставит администратор)" }
+            );
+            for p in &problems {
+                applog::warn!("Политика: {p}");
+            }
+            if let Some(p) = &policy.proxy_url {
+                applog::info!("Прокси из политики: {p}");
+            }
+            let mut settings = load_settings(&config_path);
+            enforce(&mut settings, &policy);
             let (menu, install_item) = build_menu(&handle)?;
             app.set_menu(menu)?;
             app.manage(AppState {
@@ -1223,6 +1381,9 @@ pub fn run() {
                 allowed: Mutex::new(None),
                 drag_origins: Mutex::new(Vec::new()),
                 install_on_exit: Mutex::new(None),
+                policy,
+                install_writable,
+                log_dir,
             });
             // Главное окно — сразу, без вопроса об адресе сервера: по умолчанию программа
             // работает на этом компьютере, сервер указывается в настройках.
@@ -1231,6 +1392,10 @@ pub fn run() {
             // Фоновая проверка канала: через 20 с после запуска и дальше раз в 6 часов.
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(FIRST_CHECK_DELAY).await;
+                if mode_of(&handle.state::<AppState>()) == UpdateMode::Off {
+                    applog::info!("Обновления выключены");
+                    return;
+                }
                 loop {
                     check(handle.clone(), false).await;
                     tokio::time::sleep(CHECK_EVERY).await;
@@ -1257,6 +1422,9 @@ pub fn run() {
                 } else {
                     let _ = app.opener().open_url(url, None::<&str>);
                 }
+            }
+            "logs" => {
+                let _ = open_logs(app);
             }
             "reload" => {
                 if let Some(w) = app.get_webview_window(MAIN) {
@@ -1361,6 +1529,38 @@ mod tests {
         assert_eq!(m.platforms["windows-x86_64"].size, 1);
         let empty: Manifest = serde_json::from_str(r#"{"version":"0.0.0"}"#).unwrap();
         assert!(empty.platforms.is_empty());
+    }
+
+    #[test]
+    fn update_mode_follows_policy_and_install_location() {
+        let none = policy::Policy::default();
+        assert_eq!(update_mode(&none, true, true), UpdateMode::Auto);
+        assert_eq!(update_mode(&none, true, false), UpdateMode::Notify);
+        assert_eq!(update_mode(&none, false, true), UpdateMode::Off);
+        let off = policy::Policy { updates_enabled: Some(false), ..Default::default() };
+        assert_eq!(update_mode(&off, true, true), UpdateMode::Off);
+        let on = policy::Policy { updates_enabled: Some(true), ..Default::default() };
+        assert_eq!(update_mode(&on, true, false), UpdateMode::Notify);
+    }
+
+    #[test]
+    fn policy_values_override_and_lock_settings() {
+        let p = policy::Policy {
+            server_url: Some("https://hr.corp.ru".into()),
+            update_channel: Some(Channel::Stable),
+            auto_install: Some(false),
+            ..Default::default()
+        };
+        let mut s = Settings { channel: Channel::Beta, ..Settings::default() };
+        enforce(&mut s, &p);
+        assert_eq!(s.server_url, "https://hr.corp.ru");
+        assert_eq!(s.channel, Channel::Stable);
+        assert!(!s.auto_install);
+        assert!(s.auto_download, "не заданное политикой остаётся у пользователя");
+        // Менять незаблокированное можно, заблокированное — нет.
+        assert!(check_locked(Settings { auto_download: false, ..s.clone() }, &p).is_ok());
+        assert_eq!(check_locked(Settings { channel: Channel::Beta, ..s.clone() }, &p).unwrap_err(), LOCKED_MSG);
+        assert!(check_locked(Settings { server_url: String::new(), ..s.clone() }, &p).is_err());
     }
 
     #[test]

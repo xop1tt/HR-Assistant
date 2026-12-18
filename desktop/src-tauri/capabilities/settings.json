@@ -9,6 +9,7 @@
     "allow-save-settings",
     "allow-check-now",
     "allow-install-update",
-    "allow-retry-open"
+    "allow-retry-open",
+    "allow-open-log-folder"
   ]
 }

@@ -22,10 +22,14 @@ tokio = { version = "1", features = ["time"] }
 url = "2"
 semver = "1"
 # TLS на rustls с ring: без aws-lc и cmake, одинаково собирается на Windows, macOS и Linux.
-reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "charset", "http2", "system-proxy"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "charset", "http2", "system-proxy", "socks"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 sha2 = "0.11"
 getrandom = "0.3"
+
+# Политика администратора в реестре (HKLM/HKCU\SOFTWARE\Policies\HR Assistant). Уже есть в дереве зависимостей.
+[target.'cfg(windows)'.dependencies]
+windows-registry = "0.6"
 
 [profile.release]
 codegen-units = 1

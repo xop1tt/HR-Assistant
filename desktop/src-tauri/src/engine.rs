@@ -18,6 +18,7 @@ use tauri::{AppHandle, Manager, Runtime};
 
 /// Первый запуск распаковывает библиотеки и создаёт базу: на медленном диске это не быстро.
 const READY_TIMEOUT: Duration = Duration::from_secs(90);
+const LOOPBACK: &str = "127.0.0.1,localhost";
 
 pub struct Running {
     pub child: Child,
@@ -142,6 +143,13 @@ pub fn spawn<R: Runtime>(app: &AppHandle<R>) -> Result<Running, String> {
         .stdin(Stdio::piped())
         .stdout(out)
         .stderr(err);
+    // Прокси компании для запросов движка к провайдерам ИИ и площадкам с резюме: из политики, иначе — как
+    // в системе (переменные окружения или настройки прокси Windows). К самому движку — всегда напрямую.
+    if let Some(p) = app.try_state::<crate::AppState>().and_then(|s| s.policy.proxy_url.clone()) {
+        cmd.env("HTTPS_PROXY", &p).env("HTTP_PROXY", &p).env("ALL_PROXY", &p);
+    }
+    let no_proxy = std::env::var("NO_PROXY").unwrap_or_default();
+    cmd.env("NO_PROXY", if no_proxy.is_empty() { LOOPBACK.to_string() } else { format!("{no_proxy},{LOOPBACK}") });
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

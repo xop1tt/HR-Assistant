@@ -15,6 +15,7 @@
 
     <section class="stack-s" aria-labelledby="srv-title">
       <h2 id="srv-title">Режим работы</h2>
+      <p id="managed" class="muted small" hidden>Часть настроек задаёт администратор компании: их нельзя изменить здесь.</p>
       <fieldset class="stack-s">
         <legend class="sr-only">Где хранятся данные</legend>
         <label class="mode" data-mode="local">
@@ -42,6 +43,7 @@
       <p id="no-key" class="warn small" hidden>
         Для этой системы автоматических обновлений нет. Скачайте программу со страницы релизов.
       </p>
+      <p id="update-managed" class="warn small" hidden></p>
       <fieldset class="stack-s" id="channel-set">
         <legend class="b">Канал обновлений</legend>
         <label class="channel" data-channel="stable">
@@ -85,6 +87,11 @@
         </div>
         <p id="last-check" class="muted small"></p>
       </div>
+    </section>
+    <section class="stack-s" aria-labelledby="support-title">
+      <h2 id="support-title">Поддержка</h2>
+      <p class="muted small">Журналы программы и локального движка: <span id="log-dir" class="pre"></span></p>
+      <div class="row"><button id="logs" class="btn" type="button">Открыть папку журналов</button></div>
     </section>
     <p class="muted small">Исходный код: github.com/xop1tt/HR-Assistant (AGPL-3.0)</p>
   </main>
