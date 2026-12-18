@@ -14,6 +14,11 @@
 //! (см. bridge). Если рабочее место не открылось, те же настройки — локальная страница settings.html
 //! в главном окне.
 //!
+//! Работа в фоне: программа держит значок в области уведомлений (трей). Закрытие окна крестиком
+//! прячет его, а программа и локальный движок продолжают работать; «Выход» в меню значка или в меню
+//! программы закрывает её вместе с движком. Копия программы может быть только одна: повторный
+//! запуск (ярлык, меню «Пуск») не открывает вторую, а разворачивает и выводит вперёд окно первой.
+//!
 //! Обновления: манифест канала с GitHub Pages, установщик только из GitHub Releases этого
 //! репозитория и только по HTTPS. Программа сверяет размер и SHA-256 скачанного файла с
 //! манифестом и без совпадения его не предлагает. С автоустановкой скачанная версия ставится,
@@ -39,8 +44,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     webview::{DownloadEvent, NewWindowResponse},
-    AppHandle, Emitter, Manager, State, Url, WebviewUrl, WebviewWindowBuilder, Wry,
+    AppHandle, Emitter, Manager, State, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent, Wry,
 };
 use tauri_plugin_opener::OpenerExt;
 
@@ -57,6 +63,9 @@ const MAX_INSTALLER: u64 = 600 * 1024 * 1024;
 const FIRST_CHECK_DELAY: Duration = Duration::from_secs(20);
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
 const MAIN: &str = "main";
+const TRAY: &str = "tray";
+/// Программу закрывают по-настоящему («Выход»): окно больше не прячется в трей, а закрывается.
+static QUITTING: AtomicBool = AtomicBool::new(false);
 /// Служебные адреса интерфейса: переход на них программа перехватывает и выполняет команду.
 const BRIDGE_PREFIX: &str = "/__desktop/";
 
@@ -941,6 +950,8 @@ fn open_settings(app: &AppHandle, section: &str) -> tauri::Result<()> {
     w.eval(format!(
         "window.__hraDesktopOpen ? window.__hraDesktopOpen({section}) : location.assign({fallback})"
     ))?;
+    // Настройки могут открыть из трея, когда окно спрятано или свёрнуто.
+    let _ = w.unminimize();
     w.show()?;
     w.set_focus()
 }
@@ -1067,6 +1078,9 @@ fn install_at_exit(app: &AppHandle) {
     });
     if let Some((pending, relaunch)) = job {
         applog::info!("Обновления: устанавливаю {}", pending.version);
+        // Освободить «одну копию» до запуска установщика: иначе запущенная им новая версия
+        // могла бы принять эту, ещё не закрывшуюся, за работающую и сразу выйти.
+        tauri_plugin_single_instance::destroy(app);
         if let Err(e) = run_installer(&pending, relaunch) {
             // Окна уже нет: сообщение останется в журнале, а файл — в папке обновлений до следующей проверки.
             applog::warn!("Не удалось установить обновление {}: {e}", pending.version);
@@ -1085,6 +1099,55 @@ fn run_installer(p: &Pending, relaunch: bool) -> Result<(), String> {
     cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
+/// Показать главное окно: из трея или при повторном запуске программы. Окно разворачивается,
+/// если было свёрнуто, и выходит вперёд.
+fn show_main(app: &AppHandle) {
+    let w = match app.get_webview_window(MAIN) {
+        Some(w) => w,
+        None => match create_main(app) {
+            Ok(w) => w,
+            Err(e) => {
+                applog::warn!("Не удалось открыть окно: {e}");
+                return;
+            }
+        },
+    };
+    if w.is_minimized().unwrap_or(false) {
+        let _ = w.unminimize();
+    }
+    let _ = w.show();
+    let _ = w.set_focus();
+}
+
+/// Закрыть программу: окно не прячется, движок останавливается в RunEvent::Exit.
+fn quit(app: &AppHandle) {
+    QUITTING.store(true, Ordering::SeqCst);
+    app.exit(0);
+}
+
+/// Значок в области уведомлений: щелчок открывает окно, в меню — «Открыть», «Настройки», «Выход».
+fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "tray-open", "Открыть HR Assistant", true, None::<&str>)?;
+    let settings = MenuItem::with_id(app, "settings", "Настройки…", true, None::<&str>)?;
+    let exit = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &settings, &PredefinedMenuItem::separator(app)?, &exit])?;
+    let mut tray = TrayIconBuilder::with_id(TRAY)
+        .tooltip("AI-ассистент рекрутера")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_tray_icon_event(|tray, event| match event {
+            TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. }
+            | TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } => show_main(tray.app_handle()),
+            _ => {}
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    // Пункты меню значка обрабатывает общий on_menu_event (ниже, в run).
+    tray.build(app)?;
+    Ok(())
+}
+
 fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuItem<Wry>)> {
     let settings = MenuItem::with_id(app, "settings", "Настройки…", true, Some("CmdOrCtrl+,"))?;
     let install = MenuItem::with_id(app, "install", "Нет готовых обновлений", false, None::<&str>)?;
@@ -1101,8 +1164,8 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuItem<Wry>)> {
             &check,
             &install,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::hide(app, None)?,
-            &PredefinedMenuItem::quit(app, Some("Выйти"))?,
+            &MenuItem::with_id(app, "hide", "Свернуть в трей", true, None::<&str>)?,
+            &MenuItem::with_id(app, "quit", "Выйти", true, None::<&str>)?,
         ],
     )?;
     let edit = Submenu::with_items(
@@ -1126,6 +1189,12 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuItem<Wry>)> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Первым: вторая копия программы передаёт управление первой и сразу закрывается,
+        // ничего не запуская (ни окна, ни движка).
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            applog::info!("Повторный запуск: показываю уже открытое окно");
+            show_main(app);
+        }))
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             get_state,
@@ -1187,6 +1256,7 @@ pub fn run() {
             // Главное окно — сразу, без вопроса об адресе сервера: по умолчанию программа
             // работает на этом компьютере, сервер указывается в настройках.
             create_main(&handle)?;
+            build_tray(&handle)?;
             tauri::async_runtime::spawn(open_workspace(handle.clone()));
             // Фоновая проверка канала: через 20 с после запуска и дальше раз в 6 часов.
             tauri::async_runtime::spawn(async move {
@@ -1202,7 +1272,23 @@ pub fn run() {
             });
             Ok(())
         })
+        // Крестик прячет окно в трей: программа и движок работают дальше.
+        .on_window_event(|w, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if w.label() == MAIN && !QUITTING.load(Ordering::SeqCst) {
+                    api.prevent_close();
+                    let _ = w.hide();
+                }
+            }
+        })
         .on_menu_event(|app, event| match event.id().as_ref() {
+            "tray-open" => show_main(app),
+            "hide" => {
+                if let Some(w) = app.get_webview_window(MAIN) {
+                    let _ = w.hide();
+                }
+            }
+            "quit" => quit(app),
             "settings" => {
                 let _ = open_settings(app, "app");
             }

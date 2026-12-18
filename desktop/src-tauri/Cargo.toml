@@ -14,8 +14,10 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2.8", features = [] }
 
 [dependencies]
-tauri = { version = "2.13", features = [] }
+tauri = { version = "2.13", features = ["tray-icon"] }
 tauri-plugin-opener = "2"
+# Одна копия программы: повторный запуск разворачивает уже открытое окно.
+tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["time"] }
@@ -25,7 +27,7 @@ semver = "1"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "charset", "http2", "system-proxy", "socks"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 sha2 = "0.11"
-getrandom = "0.3"
+getrandom = "0.4"
 
 # Политика администратора в реестре (HKLM/HKCU\SOFTWARE\Policies\HR Assistant). Уже есть в дереве зависимостей.
 [target.'cfg(windows)'.dependencies]
