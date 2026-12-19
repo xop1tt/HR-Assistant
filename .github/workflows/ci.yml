@@ -94,7 +94,32 @@ jobs:
       - name: Аудит зависимостей npm
         run: npm audit --audit-level=high
 
+  winui:
+    # Программа на WinUI 3 (desktop/winui): тесты логики и сборка окна. Собранная программа (без движка)
+    # передаётся в job engine, который кладёт рядом движок и выкладывает переносную версию для проверки.
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults: { run: { shell: bash, working-directory: desktop } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: "22", cache: npm, cache-dependency-path: desktop/package-lock.json }
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with: { global-json-file: desktop/winui/global.json }
+      - run: npm ci --ignore-scripts
+      - run: npm run ui:build
+      - name: Тесты логики программы
+        working-directory: desktop/winui
+        run: dotnet test
+      - name: Сборка программы
+        working-directory: desktop/winui
+        run: dotnet publish src/HrAssistant.Desktop -c Release -p:Version=0.0.1 -o ../../out/winui
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: winui-build, path: out/winui, retention-days: 3 }
+
   engine:
+    needs: winui
     # Локальный движок (backend в PyInstaller) собирается так же, как в релизе, и проходит проверку
     # «запуск → вход → анализ резюме»; установщик MSI тоже собирается.
     runs-on: windows-latest
@@ -115,6 +140,12 @@ jobs:
           python -m pip install -r ../backend/requirements.txt -c ../backend/requirements-lock.txt -r engine/requirements.txt
           python engine/build.py
           python engine/smoke.py engine/dist/hra-engine
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: winui-build, path: out/HR-Assistant }
+      - name: Переносная версия на WinUI с движком
+        run: cp -r engine/dist/hra-engine ../out/HR-Assistant/engine
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: HR-Assistant-WinUI-portable, path: out/HR-Assistant, retention-days: 7 }
       - name: Установщик MSI собирается
         # MSI выпускается только в стабильном канале (слияние в main): без этой проверки ошибка
         # в его настройке (WiX) всплыла бы уже при выпуске стабильной версии.

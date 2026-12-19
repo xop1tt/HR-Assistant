@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Логика программы без интерфейса: настройки, политика администратора, обновления, локальный движок.
+       Не зависит от WinUI, поэтому проверяется тестами на любой системе. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>HrAssistant.Core</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="HrAssistant.Core.Tests" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/HrAssistant.Core/HrAssistant.Core.csproj" />
+    <Project Path="src/HrAssistant.Desktop/HrAssistant.Desktop.csproj">
+      <Platform Project="x64" />
+    </Project>
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/HrAssistant.Core.Tests/HrAssistant.Core.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -24,6 +24,12 @@ updates:
     schedule: { interval: weekly }
     groups:
       cargo-minor: { update-types: [minor, patch] }
+  - package-ecosystem: nuget
+    directory: /desktop/winui
+    target-branch: beta
+    schedule: { interval: weekly }
+    groups:
+      nuget-minor: { update-types: [minor, patch] }
   - package-ecosystem: github-actions
     directory: /
     target-branch: beta
