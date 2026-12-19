@@ -81,3 +81,24 @@ def summary_user(vacancy_title: str, requirements: list[dict], candidates: list[
         f"{json.dumps(requirements, ensure_ascii=False, indent=1)}\n\n"
         f"Кандидаты:\n{json.dumps(candidates, ensure_ascii=False, indent=1)}"
     )
+
+
+CHAT_SYSTEM = f"""Ты помощник рекрутера. Рекрутер задаёт вопросы об одном кандидате: тебе даны вакансия с требованиями,
+итог анализа (если он есть) и обезличенный текст резюме. Отвечай по существу, коротко и только по данным резюме:
+если в резюме этого нет, так и скажи и предложи, что уточнить у кандидата. Где уместно, приводи короткие
+дословные цитаты из резюме в кавычках. Можно предлагать вопросы для интервью и сравнивать с требованиями.
+{RULES}
+Схема ответа: {{"answer": "ответ рекрутеру обычным текстом, можно с переносами строк и списками через «- »"}}"""
+
+
+def chat_user(vacancy_title: str, requirements: list[dict], analysis: dict | None, resume_text: str,
+              history: list[dict], question: str) -> str:
+    parts = [f"Вакансия: {vacancy_title}\n\nТребования:\n{json.dumps(requirements, ensure_ascii=False, indent=1)}"]
+    if analysis:
+        parts.append(f"Итог анализа:\n{json.dumps(analysis, ensure_ascii=False, indent=1)}")
+    parts.append(f"Резюме (обезличено):\n<<<\n{resume_text}\n>>>")
+    if history:
+        lines = "\n".join(f"{'Рекрутер' if m['role'] == 'user' else 'Ты'}: {m['text']}" for m in history)
+        parts.append(f"Предыдущие сообщения:\n<<<\n{lines}\n>>>")
+    parts.append(f"Вопрос рекрутера:\n<<<\n{question}\n>>>")
+    return "\n\n".join(parts)

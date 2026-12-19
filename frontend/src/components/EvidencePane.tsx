@@ -1,7 +1,8 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { CandidateDetail } from '../types'
 import { Icon } from './Icon'
 import { useLocal } from '../ui'
+import { ResumeChat } from './ResumeChat'
 
 const PII_LABEL: Record<string, string> = {
   name: 'ФИО', email: 'email', url: 'ссылки', contact: 'контакты', phone: 'телефон',
@@ -10,17 +11,19 @@ const PII_LABEL: Record<string, string> = {
 
 type Mark = { id: string; start: number; end: number; status: string; n: number }
 
-// Панель доказательств: обезличенный текст резюме, который видела модель,
-// с подсветкой цитат-оснований. Выбранная сноска обведена и прокручена в видимую область.
+// Правая панель досье: чат с моделью по этому резюме и обезличенный текст, который видела модель,
+// с подсветкой цитат-оснований. Нажатие на сноску в досье открывает текст и прокручивает к цитате.
 export function EvidencePane({ cand, order, active, onActivate, onClose }: {
   cand: CandidateDetail; order: string[]; active: string | null
   onActivate: (requirementId: string | null) => void; onClose: () => void
 }) {
   const local = useLocal()
+  const [tab, setTab] = useState<'chat' | 'text'>('chat')
+  useEffect(() => { if (active) setTab('text') }, [active])
   const activeRef = useRef<HTMLElement | null>(null)
   useEffect(() => {
     activeRef.current?.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
-  }, [active, cand.id])
+  }, [active, cand.id, tab])
 
   const removed = Object.entries(cand.removed_personal_data ?? {}).filter(([, n]) => n > 0)
   const text = cand.anonymized_text ?? ''
@@ -62,10 +65,14 @@ export function EvidencePane({ cand, order, active, onActivate, onClose }: {
   return (
     <aside className="evidence" aria-label="Резюме">
       <div className="evidence-head">
-        <span className="b">{active && act ? `Основание ${act.n} в резюме` : 'Резюме · обезличенный текст'}</span>
+        <div role="tablist" aria-label="Панель резюме" className="tabs ev-tabs">
+          <button role="tab" aria-selected={tab === 'chat'} className={tab === 'chat' ? 'tab on' : 'tab'} onClick={() => setTab('chat')}>Чат с ИИ</button>
+          <button role="tab" aria-selected={tab === 'text'} className={tab === 'text' ? 'tab on' : 'tab'} onClick={() => setTab('text')}>Текст резюме</button>
+        </div>
         <button className="icon-btn" aria-label="Скрыть панель резюме" onClick={onClose}><Icon name="panel" /></button>
       </div>
-      <div className="scroll stack-s">
+      {tab === 'chat' ? <ResumeChat cand={cand} /> : <div className="scroll stack-s">
+        {active && act && <div className="small b">Основание {act.n} в резюме</div>}
         <div className="small muted row" style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}><Icon name="lock" />Этот текст получила модель. Исходный файл хранится {local ? 'на этом компьютере' : 'на сервере компании'} и в модель не отправляется.</div>
         {removed.length > 0 && <div className="pii">{removed.map(([k, n]) => <span key={k}>{PII_LABEL[k] ?? k}: {n}</span>)}</div>}
         {active && !act && (activeCheck && activeCheck.status !== 'unknown' && activeCheck.evidence
@@ -74,7 +81,7 @@ export function EvidencePane({ cand, order, active, onActivate, onClose }: {
         {text
           ? <div className="cv-text">{parts}</div>
           : <p className="muted">{cand.status === 'error' ? 'Текст не извлечён.' : 'Текст ещё не готов.'}</p>}
-      </div>
+      </div>}
     </aside>
   )
 }

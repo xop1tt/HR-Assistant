@@ -87,6 +87,9 @@ class Candidate(Base):
     source_url: Mapped[str] = mapped_column(String(512), default="", server_default="")
     # Учётная запись площадки, через которую резюме импортировали (для открытия контактов).
     source_account_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # Чат рекрутера с моделью по этому резюме: [{role: user|assistant, text, at, author|model}].
+    # Удаляется вместе с кандидатом; в модель уходит только обезличенный текст.
+    chat: Mapped[list | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     vacancy: Mapped[Vacancy] = relationship(back_populates="candidates")

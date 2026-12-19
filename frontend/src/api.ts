@@ -1,4 +1,4 @@
-import type { AuthConfig, SecurityPolicy, AIBudget, AICatalog, AIModels, Analytics, AIProvider, AIProviderIn, AISettings, AIUsage, AnalysisVersion, AuditEvent, Candidate, CandidateDetail, CandidateListItem, Decision, HistoryEvent, Invite, InviteInfo, Matrix, Metrics, Prefs, QueueItem, RecoveryResult, RejectReason, RequirementIn, SystemStatus, Today, TransferProgress, VacancyPoolSummary, UploadResult, User, Vacancy, VacancySummary, ResumeSource, ResumeSourceIn, SourceBrief, SourceCatalog, SourceContact, SourceSearchIn, SourceSearchPage } from './types'
+import type { AuthConfig, SecurityPolicy, AIBudget, AICatalog, AIModels, Analytics, AIProvider, AIProviderIn, AISettings, AIUsage, AnalysisVersion, AuditEvent, Candidate, CandidateDetail, ChatMessage, CandidateListItem, Decision, HistoryEvent, Invite, InviteInfo, Matrix, Metrics, Prefs, QueueItem, RecoveryResult, RejectReason, RequirementIn, SystemStatus, Today, TransferProgress, VacancyPoolSummary, UploadResult, User, Vacancy, VacancySummary, ResumeSource, ResumeSourceIn, SourceBrief, SourceCatalog, SourceContact, SourceSearchIn, SourceSearchPage } from './types'
 
 export class ApiError extends Error {
   constructor(message: string, public status: number) { super(message) }
@@ -85,6 +85,9 @@ export const api = {
     return req<UploadResult>(`/vacancies/${vacancyId}/candidates`, { method: 'POST', body: fd })
   },
   candidate: (id: string) => req<CandidateDetail>(`/candidates/${id}`),
+  chat: (id: string) => req<ChatMessage[]>(`/candidates/${id}/chat`),
+  askChat: (id: string, message: string) => req<ChatMessage[]>(`/candidates/${id}/chat`, json('POST', { message })),
+  clearChat: (id: string) => req<void>(`/candidates/${id}/chat`, { method: 'DELETE' }),
   allCandidates: () => req<CandidateListItem[]>('/candidates'),
   prefs: () => req<Prefs>('/me/prefs'),
   savePrefs: (body: Pick<Prefs, 'appearance' | 'ui'>) => req<Prefs>('/me/prefs', json('PUT', body)),

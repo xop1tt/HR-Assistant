@@ -1,0 +1,88 @@
+import { useEffect, useRef, useState } from 'react'
+import { api } from '../api'
+import type { CandidateDetail, ChatMessage } from '../types'
+import { Icon } from './Icon'
+import { useConfirm } from './Overlay'
+
+// Чат рекрутера с моделью по одному резюме. Модель видит вакансию, итог анализа и обезличенный текст;
+// переписка хранится у кандидата и удаляется вместе с ним.
+const STARTERS = [
+  'Что уточнить у кандидата на интервью?',
+  'Чем подтверждён опыт по обязательным требованиям?',
+  'Есть ли в резюме противоречия или пробелы?',
+]
+
+const time = (iso: string) => {
+  const d = new Date(iso)
+  return isNaN(d.getTime()) ? '' : d.toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+}
+
+export function ResumeChat({ cand }: { cand: CandidateDetail }) {
+  const ask = useConfirm()
+  const [msgs, setMsgs] = useState<ChatMessage[] | null>(null)
+  const [text, setText] = useState('')
+  const [pending, setPending] = useState('')
+  const [error, setError] = useState('')
+  const end = useRef<HTMLDivElement>(null)
+  const input = useRef<HTMLTextAreaElement>(null)
+
+  useEffect(() => {
+    setMsgs(null); setError(''); setPending(''); setText('')
+    api.chat(cand.id).then(setMsgs).catch((e) => { setMsgs([]); setError((e as Error).message) })
+  }, [cand.id])
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [msgs, pending])
+
+  const noText = !(cand.anonymized_text ?? '').trim()
+  const send = async (q: string) => {
+    const question = q.trim()
+    if (!question || pending) return
+    setPending(question); setText(''); setError('')
+    try { setMsgs(await api.askChat(cand.id, question)) } catch (e) {
+      setError((e as Error).message); setText(question)
+    } finally { setPending('') }
+  }
+  const clear = async () => {
+    if (!await ask({ title: 'Очистить переписку?', ok: 'Очистить', danger: true,
+      text: 'Вопросы и ответы по этому резюме удалятся для всех, кто видит кандидата.' })) return
+    try { await api.clearChat(cand.id); setMsgs([]) } catch (e) { setError((e as Error).message) }
+  }
+
+  return (
+    <div className="chat">
+      <div className="chat-log scroll" aria-live="polite">
+        <div className="small muted row" style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}><Icon name="lock" />
+          Модель видит требования вакансии, итог анализа и обезличенный текст резюме — без имени, контактов и файла.</div>
+        {msgs === null && <p className="muted small">Загрузка…</p>}
+        {msgs?.length === 0 && !pending && !noText && <div className="chat-starters">
+          <p className="muted small" style={{ margin: 0 }}>Спросите что-нибудь об этом резюме, например:</p>
+          {STARTERS.map((q) => <button key={q} className="btn sm" onClick={() => send(q)}>{q}</button>)}
+        </div>}
+        {noText && <p className="muted small">Текст резюме ещё не извлечён: спросить модель пока не о чем.</p>}
+        {msgs?.map((m, i) => (
+          <div key={i} className={`chat-msg ${m.role}`}>
+            <div className="chat-meta">{m.role === 'user' ? (m.author || 'Вы') : `ИИ${m.model ? ` · ${m.model}` : ''}`}{m.at && ` · ${time(m.at)}`}</div>
+            <div className="chat-text">{m.text}</div>
+          </div>
+        ))}
+        {pending && <>
+          <div className="chat-msg user"><div className="chat-text">{pending}</div></div>
+          <div className="chat-msg assistant"><div className="chat-text muted">Модель думает…</div></div>
+        </>}
+        {error && <p className="error-box small" role="alert">{error}</p>}
+        <div ref={end} />
+      </div>
+      <form className="chat-input" onSubmit={(e) => { e.preventDefault(); send(text) }}>
+        <textarea ref={input} rows={2} value={text} maxLength={2000} disabled={noText} placeholder="Вопрос о кандидате…" title="Enter — отправить, Shift+Enter — новая строка"
+          aria-label="Вопрос модели о резюме" onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(text) } }} />
+        <div className="row between" style={{ flexWrap: 'nowrap' }}>
+          <span className="muted small" title="Shift+Enter — новая строка">Enter — отправить</span>
+          <div className="row" style={{ gap: 4 }}>
+            {!!msgs?.length && <button type="button" className="icon-btn" title="Очистить переписку" aria-label="Очистить переписку" onClick={clear}><Icon name="trash" /></button>}
+            <button className="btn primary sm" disabled={!text.trim() || !!pending || noText}>Спросить</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  )
+}

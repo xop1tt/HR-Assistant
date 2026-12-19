@@ -118,6 +118,18 @@ class ConsentIn(BaseModel):
 RejectReason = Literal["requirements", "experience", "conditions", "declined", "other"]
 
 
+class ChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    text: str
+    at: str = ""
+    author: str = ""
+    model: str = ""
+
+
+class ChatIn(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)
+
+
 class DecisionIn(BaseModel):
     decision: Decision | None
     # Только для отказа: причина и короткий комментарий попадают в журнал действий.

@@ -386,6 +386,43 @@ def second_opinion(candidate_id: str, c: Ctx = Depends(ctx)):
     return get_candidate(candidate_id, c)
 
 
+@router.get("/candidates/{candidate_id}/chat", response_model=list[s.ChatMessage])
+def get_chat(candidate_id: str, c: Ctx = Depends(ctx)):
+    """Переписка с моделью по этому резюме (общая для всех, кто видит кандидата)."""
+    return _candidate(c.db, c.org, candidate_id).chat or []
+
+
+@router.post("/candidates/{candidate_id}/chat", response_model=list[s.ChatMessage])
+def ask_chat(candidate_id: str, body: s.ChatIn, c: Ctx = Depends(ctx)):
+    cand = _candidate(c.db, c.org, candidate_id)
+    question = body.message.strip()
+    if not question:
+        raise HTTPException(422, "Напишите вопрос")
+    _limit(c, 0)  # бюджет организации; дневной лимит пользователя считает анализы резюме
+    try:
+        chat = analysis_service.chat_candidate(c.db, cand, question, c.user)
+    except analysis_service.ChatError as exc:
+        raise HTTPException(409, str(exc))
+    except ProviderError as exc:
+        c.db.commit()  # расход токенов уже записан
+        if exc.kind in ("policy", "no_model"):
+            raise HTTPException(409, str(exc))
+        raise HTTPException(502, "Модель недоступна или ответила некорректно, попробуйте позже")
+    # В журнал — только факт вопроса, без текста: он может содержать сведения о кандидате.
+    audit(c.db, c.org, c.user.id, "candidate.chat", "candidate", cand.id)
+    c.db.commit()
+    return chat
+
+
+@router.delete("/candidates/{candidate_id}/chat", status_code=204)
+def clear_chat(candidate_id: str, c: Ctx = Depends(ctx)):
+    cand = _candidate(c.db, c.org, candidate_id)
+    cand.chat = None
+    audit(c.db, c.org, c.user.id, "candidate.chat_clear", "candidate", cand.id)
+    c.db.commit()
+    return Response(status_code=204)
+
+
 @router.put("/candidates/{candidate_id}/decision", response_model=s.CandidateOut)
 def set_decision(candidate_id: str, body: s.DecisionIn, c: Ctx = Depends(ctx)):
     cand = _candidate(c.db, c.org, candidate_id)

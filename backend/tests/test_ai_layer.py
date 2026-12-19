@@ -150,3 +150,43 @@ def test_no_model_is_reported_plainly(client, monkeypatch):
     assert up.status_code == 201, up.text
     cands = client.get(f"/api/vacancies/{v['id']}/candidates").json()
     assert cands[0]["status"] == "error" and cands[0]["error"] == NO_MODEL and cands[0]["score"] is None
+
+    # Чат по резюме тоже прямо говорит, что модели нет, и ничего не сохраняет.
+    r = client.post(f"/api/candidates/{cands[0]['id']}/chat", json={"message": "Какой опыт с Python?"})
+    assert r.status_code == 409 and r.json()["detail"] == NO_MODEL
+    assert client.get(f"/api/candidates/{cands[0]['id']}/chat").json() == []
+
+
+def test_chat_about_resume(client, monkeypatch):
+    """Вопрос модели по одному резюме: ответ сохраняется у кандидата, в модель уходит обезличенный текст."""
+    from app.ai.router import AIRouter
+    from app.services import analysis
+
+    seen = []
+    real = AIRouter.run
+
+    def spy(self, role, request, schema):
+        seen.append(request)
+        return real(self, role, request, schema)
+
+    v = client.post("/api/vacancies", json={"title": "V", "description": "d",
+                                            "requirements": [{"text": "Python", "kind": "must"}]}).json()
+    client.post(f"/api/vacancies/{v['id']}/candidates",
+                files={"files": ("cv.txt", "Иван Петров\nivan@mail.ru\nPython 5 лет, FastAPI.\nДоставка грузов".encode(), "text/plain")})
+    cid = client.get(f"/api/vacancies/{v['id']}/candidates").json()[0]["id"]
+    assert client.get(f"/api/candidates/{cid}/chat").json() == []
+    monkeypatch.setattr(AIRouter, "run", spy)
+    r = client.post(f"/api/candidates/{cid}/chat", json={"message": "Есть опыт с Python?"})
+    assert r.status_code == 200, r.text
+    chat = r.json()
+    assert [m["role"] for m in chat] == ["user", "assistant"]
+    assert "Python" in chat[1]["text"] and chat[0]["author"]
+    assert seen and seen[0].task == "chat_candidate"
+    assert "ivan@mail.ru" not in seen[0].user and "Иван Петров" not in seen[0].user
+    # Второй вопрос видит историю, пустой вопрос не принимается, переписку можно очистить.
+    r = client.post(f"/api/candidates/{cid}/chat", json={"message": "А что с доставкой?"})
+    assert len(r.json()) == 4
+    assert client.post(f"/api/candidates/{cid}/chat", json={"message": "   "}).status_code == 422
+    assert client.delete(f"/api/candidates/{cid}/chat").status_code == 204
+    assert client.get(f"/api/candidates/{cid}/chat").json() == []
+    assert "Предыдущие сообщения" in seen[1].user and len(seen) == 2 and analysis.CHAT_HISTORY == 10

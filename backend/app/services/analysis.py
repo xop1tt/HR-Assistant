@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from ..ai import prompts
 from ..ai.base import LLMRequest, ProviderError
 from ..ai.router import NO_MODEL, AIRouter, RouterError
-from ..ai.schemas import CandidateAnalysis, ExtractedRequirements, RequirementCheck, VacancySummaryAI
+from ..ai.schemas import CandidateAnalysis, ChatAnswer, ExtractedRequirements, RequirementCheck, VacancySummaryAI
 from ..config import get_settings
 from ..models import Analysis, Candidate
 
@@ -298,6 +298,45 @@ def summarize_vacancy(db: Session, vacancy, user_id: str | None = None) -> dict:
            "provider": res.provider, "model": res.model, "created_at": datetime.now(timezone.utc).isoformat()}
     vacancy.ai_summary = out
     return out
+
+
+class ChatError(Exception):
+    """Спросить модель по этому резюме нельзя: текст показывается пользователю."""
+
+
+CHAT_HISTORY = 10    # сколько прошлых сообщений модель видит как контекст
+CHAT_KEEP = 200      # сколько сообщений хранится у кандидата
+
+
+def chat_candidate(db: Session, candidate: Candidate, question: str, user) -> list[dict]:
+    """Вопрос рекрутера модели об одном резюме. В модель уходят вакансия, итог анализа и обезличенный
+    текст; имя, контакты и файл — нет. Вопрос и ответ сохраняются в candidate.chat."""
+    if not candidate.anonymized_text.strip():
+        raise ChatError("Текст резюме ещё не извлечён: спросить модель пока не о чем")
+    vacancy = candidate.vacancy
+    requirements = [{"id": r.id, "text": r.text, "kind": r.kind} for r in vacancy.requirements]
+    a = candidate.latest_analysis
+    analysis = None
+    if a is not None:
+        res = a.result or {}
+        analysis = {"score": a.score, "recommendation": a.recommendation, "summary": res.get("summary", ""),
+                    "statuses": {x["requirement_id"]: x["status"] for x in res.get("requirements", [])}}
+    history = [{"role": m["role"], "text": m["text"]} for m in (candidate.chat or [])][-CHAT_HISTORY:]
+    request = LLMRequest(task="chat_candidate", system=prompts.CHAT_SYSTEM,
+                         user=prompts.chat_user(vacancy.title, requirements, analysis, candidate.anonymized_text,
+                                                history, question),
+                         payload={"question": question, "resume_text": candidate.anonymized_text},
+                         temperature=0.3, max_tokens=1500)
+    router = router_for(db, candidate.organization_id)
+    res = _run(db, candidate.organization_id, router, "strong", request, ChatAnswer,
+               user_id=user.id, candidate_id=candidate.id)
+    now = datetime.now(timezone.utc).isoformat()
+    chat = list(candidate.chat or []) + [
+        {"role": "user", "text": question, "at": now, "author": user.name or user.email},
+        {"role": "assistant", "text": res.data.answer.strip(), "at": now, "model": res.model},
+    ]
+    candidate.chat = chat[-CHAT_KEEP:]  # новый list: JSON-колонка видит изменение
+    return candidate.chat
 
 
 class SecondOpinionError(Exception):

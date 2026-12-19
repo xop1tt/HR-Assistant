@@ -257,3 +257,6 @@ export interface SourceSearchItem {
 }
 export interface SourceSearchPage { items: SourceSearchItem[]; found: number; page: number; pages: number }
 export interface SourceContact { kind: string; label: string; value: string }
+
+// Сообщение чата с моделью по резюме кандидата.
+export interface ChatMessage { role: 'user' | 'assistant'; text: string; at: string; author?: string; model?: string }
