@@ -1157,8 +1157,10 @@ fn build_tray(app: &AppHandle) -> tauri::Result<MenuItem<Wry>> {
     Ok(settings)
 }
 
-/// Возвращает меню, пункт установки обновления и пункты, открывающие настройки (до запуска недоступны).
-fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuItem<Wry>, Vec<MenuItem<Wry>>)> {
+/// Меню программы, пункт установки обновления и пункты, открывающие настройки (до запуска недоступны).
+type AppMenu = (Menu<Wry>, MenuItem<Wry>, Vec<MenuItem<Wry>>);
+
+fn build_menu(app: &AppHandle) -> tauri::Result<AppMenu> {
     let settings = MenuItem::with_id(app, "settings", "Настройки…", false, Some("CmdOrCtrl+,"))?;
     let install = MenuItem::with_id(app, "install", "Нет готовых обновлений", false, None::<&str>)?;
     let check = MenuItem::with_id(app, "check", "Проверить обновления", false, None::<&str>)?;
