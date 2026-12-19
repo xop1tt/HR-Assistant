@@ -15,7 +15,8 @@ x-api-env: &api-env
   AWS_ACCESS_KEY_ID: hra-dev-access
   AWS_SECRET_ACCESS_KEY: hra-dev-secret-only
   HRA_COOKIE_SECURE: "false"   # стенд по http; за HTTPS уберите
-  # HRA_AI_CONFIG_PATH: /app/config/ai_providers.json  # без него работает мок-модель
+  # HRA_AI_CONFIG_PATH: /app/config/ai_providers.json  # модели из файла; иначе подключите в «Настройках ИИ»
+  HRA_AI_DEMO: "true"   # стенд разработки: демонстрационная модель без нейросети
   HRA_SECRET_KEY: dev-only-secret-change-me   # шифрует ключи API из «Настроек ИИ»
   HRA_AI_ALLOW_PRIVATE_HOSTS: "true"          # стенд: можно указать свой vLLM по http
 

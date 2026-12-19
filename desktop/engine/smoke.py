@@ -27,7 +27,8 @@ def main() -> None:
     port, token = free_port(), "smoke-" + os.urandom(16).hex()
     env = {**os.environ, "HRA_DATABASE_URL": f"sqlite:///{(data / 'app.db').as_posix()}",
            "HRA_STORAGE_DIR": str(data / "files"), "HRA_LOCAL_TOKEN": token,
-           "HRA_SECRET_KEY": os.urandom(32).hex(), "HRA_STATIC_DIR": str(engine / "web")}
+           "HRA_SECRET_KEY": os.urandom(32).hex(), "HRA_STATIC_DIR": str(engine / "web"),
+           "HRA_AI_DEMO": "true"}  # проверка без нейросети: демонстрационная модель
     proc = subprocess.Popen([str(exe), "--port", str(port)], env=env, cwd=data, stdin=subprocess.PIPE)
     base = f"http://127.0.0.1:{port}"
     jar = http.cookiejar.CookieJar()

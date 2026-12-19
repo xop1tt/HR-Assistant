@@ -202,6 +202,16 @@ def summarize_pool(payload: dict) -> dict:
                       "Подходящих кандидатов пока нет: проверьте, не слишком ли строгие обязательные требования."}
 
 
+def chat_answer(payload: dict) -> dict:
+    """Демо-ответ без нейросети: строки резюме, где встречаются слова вопроса."""
+    words = {w for w in re.findall(r"\w{4,}", payload["question"].lower())}
+    lines = [ln.strip() for ln in payload["resume_text"].splitlines() if ln.strip()]
+    hits = [ln for ln in lines if any(w[:5] in ln.lower() for w in words)][:3]
+    if not hits:
+        return {"answer": "Демонстрационная модель: в резюме не нашлось строк по словам вопроса."}
+    return {"answer": "Демонстрационная модель нашла в резюме:\n" + "\n".join(f"- «{h[:200]}»" for h in hits)}
+
+
 class MockProvider:
     def __init__(self, name: str = "mock", model: str = "mock-keyword-v1", fail: bool = False):
         self.name = name
@@ -217,6 +227,8 @@ class MockProvider:
             data = analyze(request.payload)
         elif request.task == "summarize_vacancy":
             data = summarize_pool(request.payload)
+        elif request.task == "chat_candidate":
+            data = chat_answer(request.payload)
         else:
             raise ProviderError(f"mock: неизвестная задача {request.task}")
         content = json.dumps(data, ensure_ascii=False)

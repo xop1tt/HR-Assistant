@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, ApiError } from '../api'
 import type { AuthConfig, User } from '../types'
+import { LocalAuth } from './Account'
 
 type AuthMode = 'login' | 'register' | 'join'
 
@@ -56,18 +57,8 @@ export function AuthScreen({ onSignedIn, notice }: { onSignedIn: (u: User) => vo
     } finally { setBusy(false) }
   }
 
-  if (cfg?.local_mode) {
-    // Локальный движок программы: вход делает сама программа при запуске.
-    return (
-      <div className="auth">
-        <div className="auth-card stack">
-          <div className="brand">AI-ассистент рекрутера</div>
-          <h1>Сеанс программы завершён</h1>
-          <p className="muted">Закройте программу и откройте её снова. Данные на этом компьютере не пострадали.</p>
-        </div>
-      </div>
-    )
-  }
+  // Программа на этом компьютере: вход по логину и паролю, забытый пароль — по коду восстановления.
+  if (cfg?.local_mode) return <LocalAuth notice={notice} onSignedIn={onSignedIn} />
 
   if (pending) {
     return (

@@ -2,7 +2,7 @@ import type { User } from '../types'
 import type { Route } from '../router'
 import { Icon, type IconName } from './Icon'
 import { MenuButton } from './Overlay'
-import { SOURCE_LINK, initials } from './TopBar'
+import { Avatar } from './Account'
 
 // Полоса разделов слева: сверху учётная запись, затем разделы с количеством, внизу настройки.
 // Кнопка сворачивания внизу.
@@ -26,16 +26,15 @@ export function Rail({ user, route, vacancyId, counts, collapsed, onToggle, sett
     <nav className={collapsed ? 'rail collapsed' : 'rail'} aria-label="Разделы">
       <div className="rail-me">
         <MenuButton label={`Учётная запись: ${who}`} title={`${who} · ${sub}`} className="me-btn" floating align="left" icon={<>
-          <span className="avatar" aria-hidden="true">{initials(who)}</span>
+          <Avatar user={user} />
           <span className="who"><b>{who}</b><span>{sub}</span></span>
           <Icon name="updown" /></>}>
           {(close) => <>
             <div className="menu-head">{user.local_mode ? 'Работа на этом компьютере, данные хранятся здесь' : `${user.email} · ${user.organization_name}`}</div>
-            {!user.local_mode && <button className="menu-item" role="menuitem" onClick={() => { close(); go({ page: 'settings', section: 'account' }) }}><Icon name="user" />Учётная запись</button>}
-            <button className="menu-item" role="menuitem" onClick={() => { close(); go({ page: 'settings', section: 'appearance' }) }}><Icon name="palette" />Внешний вид</button>
-            {!user.local_mode && <button className="menu-item" role="menuitem" onClick={() => { close(); onChangePassword() }}><Icon name="lock" />Сменить пароль</button>}
-            <a className="menu-item" role="menuitem" href={SOURCE_LINK} target="_blank" rel="noreferrer" onClick={close}><Icon name="code" />Исходный код (AGPL-3.0)</a>
-            {!user.local_mode && <><div className="menu-sep" /><button className="menu-item" role="menuitem" onClick={() => { close(); onLogout() }}><Icon name="logout" />Выйти</button></>}
+            <button className="menu-item" role="menuitem" onClick={() => { close(); go({ page: 'settings', section: 'account' }) }}><Icon name="user" />Учётная запись</button>
+            <button className="menu-item" role="menuitem" onClick={() => { close(); go({ page: 'settings', section: 'appearance' }) }}><Icon name="gear" />Настройки</button>
+            <button className="menu-item" role="menuitem" onClick={() => { close(); onChangePassword() }}><Icon name="lock" />Сменить пароль</button>
+            <div className="menu-sep" /><button className="menu-item" role="menuitem" onClick={() => { close(); onLogout() }}><Icon name="logout" />Выйти</button>
           </>}
         </MenuButton>
       </div>

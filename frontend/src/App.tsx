@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, setUnauthorizedHandler } from './api'
 import { AuthScreen, ChangePassword, InviteScreen } from './components/Auth'
+import { FirstRun } from './components/Account'
 import { BudgetNotice } from './components/AISettings'
 import { SettingsModal } from './components/Settings'
 import { Reports } from './components/Admin'
@@ -46,6 +47,10 @@ export default function App() {
   const inviteToken = /^#\/invite\/([\w-]+)/.exec(location.hash)?.[1]
   if (user === null && inviteToken) return <InviteScreen token={inviteToken} onSignedIn={setUser} />
   if (user === null) return <AuthScreen notice={notice} onSignedIn={(u) => { setNotice(''); setUser(u) }} />
+  // Первый запуск программы на этом компьютере (или обновление со старой версии без входа).
+  if (user.setup_required) {
+    return <FirstRun user={user} onDone={(u, openAi) => { if (openAi) location.hash = '#/settings/ai'; setUser(u) }} />
+  }
   if (user.must_change_password || changing) {
     return <ChangePassword forced={user.must_change_password} expired={user.password_expired} rules={user.password_rules}
       onCancel={user.must_change_password ? undefined : () => setChanging(false)}
@@ -56,14 +61,16 @@ export default function App() {
     <PrefsProvider key={user.id}>
       <OverlayProvider>
         <Backdrop />
-        <Workspace user={user} onChangePassword={() => setChanging(true)}
+        <Workspace user={user} onUser={setUser} onChangePassword={() => setChanging(true)}
           onLogout={async () => { await api.logout().catch(() => {}); setUser(null) }} />
       </OverlayProvider>
     </PrefsProvider>
   )
 }
 
-function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout: () => void; onChangePassword: () => void }) {
+function Workspace({ user, onUser, onLogout, onChangePassword }: {
+  user: User; onUser: (u: User) => void; onLogout: () => void; onChangePassword: () => void
+}) {
   const [current, go] = useRoute()
   // Настройки открываются окном поверх того, что было на экране: под ним остаётся последняя страница.
   const lastPage = useRef<Route>({ page: 'today' })
@@ -365,7 +372,7 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
         </div>
       </div>
       {settings && <SettingsModal user={user} section={settings.section} go={go} onClose={closeSettings}
-        onChangePassword={onChangePassword} onSignedOut={onLogout} />}
+        onChangePassword={onChangePassword} onSignedOut={onLogout} onUser={onUser} />}
       <input ref={fileInput} type="file" multiple accept=".pdf,.docx,.doc,.rtf,.odt,.txt,.zip" hidden
         onChange={(e) => { upload(e.target.files); e.target.value = '' }} />
 

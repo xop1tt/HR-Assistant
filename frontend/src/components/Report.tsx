@@ -145,6 +145,7 @@ export function Report({ cand, requirements, active, onActivate, onChanged, onDe
           <div className="score-note">совпадение с требованиями вакансии, это не вероятность успеха кандидата</div>
           <div className={`small b ${rec.cls}-fg`}>ИИ: {rec.label}</div>
           <div className="score-note">{recReason(a.recommendation, a.score, failedMust)}</div>
+          {cand.decision && !onDecide && <div className="small b">Решение: {DECISION[cand.decision]}</div>}
         </div>
         {onClose && <CloseBtn onClick={onClose} />}
       </header>
@@ -240,7 +241,10 @@ export function Report({ cand, requirements, active, onActivate, onChanged, onDe
 
       {tab === 'h' && !printing && <CandidateHistory key={`${cand.id}-${a.id}-${cand.decision ?? ''}`} candidateId={cand.id} />}
 
-      <section className="decision-bar">
+      {/* Кнопки решения — только в разборе по одному. В досье блок не закрепляется поверх текста:
+          решение принимают в списке кандидатов (меню строки) или в разборе. */}
+      {!onDecide && <p className="only-print">{cand.decision ? `Решение: ${DECISION[cand.decision]}` : 'Решение не принято'}</p>}
+      {onDecide && <section className="decision-bar">
         <div className="grow">
           <div className="b">Решение рекрутера</div>
           <div className="muted small">ИИ рекомендует: {rec.label}. Решение принимаете вы, оно попадёт в журнал от вашего имени.</div>
@@ -256,7 +260,7 @@ export function Report({ cand, requirements, active, onActivate, onChanged, onDe
               <button className="btn" disabled={busy} onClick={() => decide('reserve')}>Резерв</button>
               <button className="btn danger" disabled={busy} onClick={() => decide('reject')}>Отказ</button>
             </div>}
-      </section>
+      </section>}
 
       {rejecting && <RejectDialog name={cand.display_name} onConfirm={reject} onCancel={() => setRejecting(false)} />}
 
