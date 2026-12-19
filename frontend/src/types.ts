@@ -61,7 +61,7 @@ export interface UploadResult { candidates: Candidate[]; errors: { file_name: st
 export interface User {
   id: string; email: string; name: string; role: 'admin' | 'recruiter'; is_active: boolean
   must_change_password: boolean; organization_id: string; organization_name: string
-  // Локальный режим настольной программы: один пользователь, без входа и сотрудников.
+  // Локальный режим настольной программы: один пользователь, без сотрудников.
   local_mode?: boolean
   // Требования к паролю по политике организации, текстом для подсказки.
   password_rules?: string
@@ -71,7 +71,14 @@ export interface User {
   active_sessions?: number | null
   // Сотрудник зарегистрировался сам и ждёт одобрения владельца.
   signup_pending?: boolean
+  // На этом компьютере учётная запись ещё не настроена: показать мастер первого запуска.
+  setup_required?: boolean
+  // Версия своего фото; 0 — фото нет.
+  avatar_version?: number
 }
+
+// Код восстановления пароля показывается один раз, вместе с обновлённой учётной записью.
+export interface RecoveryResult { recovery_code: string; user: User }
 
 export interface AuthConfig {
   signup_allowed: boolean; first_run: boolean; local_mode?: boolean

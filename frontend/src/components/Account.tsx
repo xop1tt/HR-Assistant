@@ -1,0 +1,385 @@
+import { useEffect, useRef, useState } from 'react'
+import { api, ApiError } from '../api'
+import type { User } from '../types'
+import { Icon } from './Icon'
+import { useConfirm } from './Overlay'
+import { initials } from './TopBar'
+
+// Учётная запись: вход на этом компьютере, код восстановления, мастер первого запуска,
+// раздел настроек «Учётная запись» (имя, логин, пароль, фото) и аватар в меню слева.
+
+const PW_HINT = 'Не короче 10 символов, буквы и цифры.'
+const LOGIN_HINT = 'От 3 до 64 символов: буквы, цифры, точка, дефис, подчёркивание или @.'
+const rulesText = (rules?: string) => rules ? rules.charAt(0).toUpperCase() + rules.slice(1) + '.' : PW_HINT
+
+export function Avatar({ user, big }: { user: User; big?: boolean }) {
+  const who = user.name || user.email
+  const v = user.avatar_version ?? 0
+  const [broken, setBroken] = useState(false)
+  useEffect(() => setBroken(false), [v])
+  const cls = big ? 'avatar big' : 'avatar'
+  if (v > 0 && !broken) return <img className={cls} src={api.avatarUrl(v)} alt="" aria-hidden="true" onError={() => setBroken(true)} />
+  return <span className={cls} aria-hidden="true">{initials(who)}</span>
+}
+
+// ---------- Код восстановления ----------
+// Показывается один раз: после настройки, после восстановления пароля и при выпуске нового кода.
+// Без doneLabel кнопки нет: мастер ставит свою «Дальше» в подвал и узнаёт об отметке через onSaved.
+export function RecoveryCode({ code, login, doneLabel, onDone, onSaved }: {
+  code: string; login: string; doneLabel?: string; onDone?: () => void; onSaved?: (v: boolean) => void
+}) {
+  const [saved, setSaved] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(code); setCopied(true); setTimeout(() => setCopied(false), 2000) } catch { /* буфер недоступен */ }
+  }
+  const file = () => {
+    const text = `AI-ассистент рекрутера — код восстановления пароля\r\n\r\nЛогин: ${login}\r\nКод: ${code}\r\n\r\n`
+      + `Код нужен, если вы забудете пароль: на экране входа нажмите «Забыли пароль?».\r\n`
+      + `После использования код меняется на новый.\r\n`
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'Код восстановления HR Assistant.txt'
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+  return (
+    <div className="stack">
+      <p style={{ margin: 0 }}>Если вы забудете пароль, войти можно будет только с этим кодом. Сохраните его <b>не на этом компьютере</b>: запишите на бумаге или сохраните файл в надёжное место.</p>
+      <div className="recovery-code" aria-label="Код восстановления">{code}</div>
+      <div className="row">
+        <button type="button" className="btn" onClick={copy}><Icon name={copied ? 'check' : 'copy'} />{copied ? 'Скопировано' : 'Копировать'}</button>
+        <button type="button" className="btn" onClick={file}><Icon name="download" />Сохранить в файл</button>
+      </div>
+      <p className="muted small" style={{ margin: 0 }}>Код показывается один раз. Потерянный код можно заменить новым в «Настройки → Учётная запись», если вы помните пароль.</p>
+      <label className="check"><input type="checkbox" checked={saved} onChange={(e) => { setSaved(e.target.checked); onSaved?.(e.target.checked) }} />Я сохранил(а) код в надёжном месте</label>
+      {doneLabel && <button type="button" className="btn primary" disabled={!saved} onClick={onDone}>{doneLabel}</button>}
+    </div>
+  )
+}
+
+// ---------- Вход на этом компьютере ----------
+export function LocalAuth({ notice, onSignedIn }: { notice?: string; onSignedIn: (u: User) => void }) {
+  const [mode, setMode] = useState<'login' | 'recover'>('login')
+  const [login, setLogin] = useState('')
+  const [password, setPassword] = useState('')
+  const [remember, setRemember] = useState(false)
+  const [code, setCode] = useState('')
+  const [repeat, setRepeat] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [done, setDone] = useState<{ code: string; user: User } | null>(null)
+
+  const switchTo = (m: 'login' | 'recover') => { setMode(m); setError(''); setPassword(''); setRepeat('') }
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (mode === 'recover' && password !== repeat) { setError('Пароли не совпадают'); return }
+    setBusy(true); setError('')
+    try {
+      if (mode === 'login') onSignedIn(await api.login(login.trim(), password, remember))
+      else {
+        const r = await api.recover({ login: login.trim(), recovery_code: code.trim(), new_password: password })
+        setDone({ code: r.recovery_code, user: r.user })
+      }
+    } catch (err) {
+      setError(err instanceof ApiError && err.status === 401 && mode === 'recover'
+        ? 'Логин или код не подходят. Проверьте раскладку и что код — последний выданный: после восстановления он меняется.'
+        : (err as Error).message)
+    } finally { setBusy(false) }
+  }
+
+  if (done) {
+    return (
+      <div className="auth">
+        <div className="auth-card stack">
+          <div><div className="brand">AI-ассистент рекрутера</div><h1>Пароль изменён</h1></div>
+          <p className="muted" style={{ margin: 0 }}>Старый код восстановления больше не действует. Вот новый:</p>
+          <RecoveryCode code={done.code} login={done.user.email} doneLabel="Продолжить работу" onDone={() => onSignedIn(done.user)} />
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="auth">
+      <form className="auth-card stack" onSubmit={submit}>
+        <div>
+          <div className="brand">AI-ассистент рекрутера</div>
+          <h1>{mode === 'login' ? 'Вход' : 'Восстановление пароля'}</h1>
+          {mode === 'recover' && <p className="muted" style={{ margin: '6px 0 0' }}>Нужен код восстановления, который программа показала при настройке учётной записи.</p>}
+        </div>
+        {notice && mode === 'login' && <p className="notice n-warn" role="status">{notice}</p>}
+        <label className="field">Логин
+          <input required value={login} onChange={(e) => setLogin(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} />
+        </label>
+        {mode === 'recover' && <label className="field">Код восстановления
+          <input required value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" spellCheck={false} placeholder="XXXXX-XXXXX-XXXXX-XXXXX" />
+        </label>}
+        <label className="field">{mode === 'login' ? 'Пароль' : 'Новый пароль'}
+          <input type="password" required value={password} onChange={(e) => setPassword(e.target.value)}
+            autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={mode === 'recover' ? 10 : undefined} />
+          {mode === 'recover' && <span className="muted small">{PW_HINT}</span>}
+        </label>
+        {mode === 'recover' && <label className="field">Повторите новый пароль
+          <input type="password" required value={repeat} onChange={(e) => setRepeat(e.target.value)} autoComplete="new-password" />
+        </label>}
+        {mode === 'login' && <label className="check" title="Пароль не будет спрашиваться при запуске программы 30 дней">
+          <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />Запомнить меня на этом компьютере
+        </label>}
+        {error && <p className="error-box" role="alert">{error}</p>}
+        <button className="btn primary" disabled={busy}>{busy ? 'Подождите…' : mode === 'login' ? 'Войти' : 'Сменить пароль и войти'}</button>
+        <div className="auth-links">
+          {mode === 'login'
+            ? <button type="button" className="btn-link" onClick={() => switchTo('recover')}>Забыли пароль?</button>
+            : <button type="button" className="btn-link" onClick={() => switchTo('login')}>Я вспомнил(а) пароль</button>}
+        </div>
+      </form>
+    </div>
+  )
+}
+
+// ---------- Фото учётной записи ----------
+function AvatarPicker({ user, onUser }: { user: User; onUser: (u: User) => void }) {
+  const file = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const pick = async (f: File | undefined) => {
+    if (!f) return
+    setBusy(true); setError('')
+    try {
+      const r = await api.uploadAvatar(f)
+      onUser({ ...user, avatar_version: r.avatar_version })
+    } catch (e) { setError((e as Error).message) } finally {
+      setBusy(false)
+      if (file.current) file.current.value = ''
+    }
+  }
+  const remove = async () => {
+    setBusy(true); setError('')
+    try { await api.deleteAvatar(); onUser({ ...user, avatar_version: 0 }) } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
+  }
+  return (
+    <div className="stack-s">
+      <div className="row" style={{ alignItems: 'center', gap: 16 }}>
+        <Avatar user={user} big />
+        <div className="row">
+          <button type="button" className="btn" disabled={busy} onClick={() => file.current?.click()}>
+            <Icon name="upload" />{busy ? 'Загружаю…' : user.avatar_version ? 'Заменить фото' : 'Выбрать фото'}</button>
+          {!!user.avatar_version && <button type="button" className="btn" disabled={busy} onClick={remove}><Icon name="trash" />Убрать</button>}
+        </div>
+        <input ref={file} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => pick(e.target.files?.[0])} />
+      </div>
+      <p className="muted small" style={{ margin: 0 }}>JPG, PNG или WebP. Фото обрезается до квадрата по центру; данные о месте съёмки удаляются.</p>
+      {error && <p className="error-box" role="alert">{error}</p>}
+    </div>
+  )
+}
+
+// ---------- Мастер первого запуска ----------
+const STEPS = ['Начало', 'Учётная запись', 'Код восстановления', 'Фото', 'Модель ИИ']
+
+export function FirstRun({ user, onDone }: { user: User; onDone: (u: User, openAi: boolean) => void }) {
+  const [step, setStep] = useState(0)
+  const [me, setMe] = useState(user)
+  const [name, setName] = useState(user.name === 'Владелец' ? '' : user.name)
+  const [login, setLogin] = useState('')
+  const [password, setPassword] = useState('')
+  const [repeat, setRepeat] = useState('')
+  const [code, setCode] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [ai, setAi] = useState<boolean | null>(null)
+  const [codeSaved, setCodeSaved] = useState(false)
+  useEffect(() => { if (step === 4) api.aiStatus().then((s) => setAi(Object.keys(s.roles).length > 0)).catch(() => setAi(false)) }, [step])
+
+  const createAccount = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (password !== repeat) { setError('Пароли не совпадают'); return }
+    setBusy(true); setError('')
+    try {
+      const r = await api.localSetup({ login: login.trim(), name: name.trim(), password })
+      setMe(r.user); setCode(r.recovery_code); setPassword(''); setRepeat(''); setStep(2)
+    } catch (err) { setError((err as Error).message) } finally { setBusy(false) }
+  }
+  // До создания учётной записи можно вернуться назад; после — нет: код уже выдан.
+  const canBack = step === 1 || step === 4
+
+  return (
+    <div className="auth">
+      <div className="wizard-card first-run" role="dialog" aria-modal="true" aria-label="Настройка программы">
+        <header className="wizard-head">
+          <h1>Настройка программы</h1>
+          <span className="muted small">Шаг {step + 1} из {STEPS.length}</span>
+        </header>
+        <ol className="steps" aria-label="Шаги">
+          {STEPS.map((s, i) => (
+            <li key={s} className={i === step ? 'on' : i < step ? 'done' : ''} aria-current={i === step ? 'step' : undefined}>
+              <span className="num">{i < step ? <Icon name="check" /> : i + 1}</span>{s}
+            </li>
+          ))}
+        </ol>
+        <div className="wizard-body">
+          {step === 0 && <div className="stack">
+            <h2 style={{ margin: 0 }}>Добро пожаловать</h2>
+            <p style={{ margin: 0 }}>Программа помогает разбирать отклики: сравнивает резюме с требованиями вакансии, показывает, на чём основана оценка, и оставляет решение за вами.</p>
+            <ul className="first-run-list">
+              <li><b>Данные остаются на этом компьютере.</b> Резюме, вакансии и решения хранятся здесь; в модель ИИ уходит только обезличенный текст.</li>
+              <li><b>Вход по логину и паролю.</b> Сейчас создадим учётную запись, чтобы никто другой за этим компьютером не открыл ваши данные.</li>
+              <li><b>Модель ИИ подключается отдельно.</b> Без неё резюме загружаются, но не оцениваются — программа скажет об этом прямо.</li>
+            </ul>
+            <p className="muted small" style={{ margin: 0 }}>Настройка займёт пару минут. Всё, кроме учётной записи, можно изменить позже в «Настройках».</p>
+          </div>}
+
+          {step === 1 && <form id="account-form" className="stack" onSubmit={createAccount}>
+            <h2 style={{ margin: 0 }}>Учётная запись</h2>
+            <label className="field">Ваше имя
+              <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" placeholder="Например, Анна Смирнова" />
+              <span className="muted small">Видно в меню слева и в журнале действий.</span>
+            </label>
+            <label className="field">Логин
+              <input required value={login} onChange={(e) => setLogin(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} minLength={3} maxLength={64} />
+              <span className="muted small">{LOGIN_HINT} Регистр не важен.</span>
+            </label>
+            <label className="field">Пароль
+              <input type="password" required minLength={10} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
+              <span className="muted small">{rulesText(user.password_rules)}</span>
+            </label>
+            <label className="field">Повторите пароль
+              <input type="password" required value={repeat} onChange={(e) => setRepeat(e.target.value)} autoComplete="new-password" />
+            </label>
+            {error && <p className="error-box" role="alert">{error}</p>}
+          </form>}
+
+          {step === 2 && <div className="stack">
+            <h2 style={{ margin: 0 }}>Код восстановления</h2>
+            <RecoveryCode code={code} login={me.email} onSaved={setCodeSaved} />
+          </div>}
+
+          {step === 3 && <div className="stack">
+            <h2 style={{ margin: 0 }}>Фото</h2>
+            <p className="muted" style={{ margin: 0 }}>Необязательно. Фото видно только вам — в меню учётной записи.</p>
+            <AvatarPicker user={me} onUser={setMe} />
+          </div>}
+
+          {step === 4 && <div className="stack">
+            <h2 style={{ margin: 0 }}>Модель ИИ</h2>
+            {ai === null ? <p className="muted" style={{ margin: 0 }}>Проверяю…</p>
+              : ai ? <p className="notice n-info" style={{ margin: 0 }}>Модель уже подключена: резюме будут оцениваться сразу после загрузки.</p>
+                : <>
+                  <p style={{ margin: 0 }}>Чтобы программа оценивала резюме, подключите модель: укажите провайдера (например, YandexGPT, GigaChat или свой сервер моделей) и ключ API. Ключ хранится на этом компьютере в зашифрованном виде.</p>
+                  <p className="notice n-warn" style={{ margin: 0 }}>Без модели резюме загружаются, но не анализируются: у кандидатов будет статус «Нет анализа».</p>
+                </>}
+          </div>}
+        </div>
+        <footer className="wizard-foot">
+          {canBack && <button type="button" className="btn" disabled={busy} onClick={() => { setError(''); setStep(step - 1) }}>Назад</button>}
+          <span style={{ flex: 1 }} />
+          {step === 0 && <button className="btn primary" onClick={() => setStep(1)}>Начать</button>}
+          {step === 1 && <button className="btn primary" form="account-form" disabled={busy}>{busy ? 'Создаю…' : 'Создать учётную запись'}</button>}
+          {step === 2 && <button className="btn primary" disabled={!codeSaved} title={codeSaved ? undefined : 'Сначала сохраните код и отметьте это'}
+            onClick={() => setStep(3)}>Дальше</button>}
+          {step === 3 && <button className="btn primary" onClick={() => setStep(4)}>{me.avatar_version ? 'Дальше' : 'Пропустить'}</button>}
+          {step === 4 && (ai
+            ? <button className="btn primary" onClick={() => onDone(me, false)}>Начать работу</button>
+            : <>
+              <button className="btn" disabled={ai === null} onClick={() => onDone(me, false)}>Позже</button>
+              <button className="btn primary" disabled={ai === null} onClick={() => onDone(me, true)}>Подключить модель</button>
+            </>)}
+        </footer>
+      </div>
+    </div>
+  )
+}
+
+// ---------- Настройки → Учётная запись ----------
+export function AccountSettings({ user, onUser, onChangePassword, onSignedOut }: {
+  user: User; onUser: (u: User) => void; onChangePassword: () => void; onSignedOut: () => void
+}) {
+  const ask = useConfirm()
+  const local = !!user.local_mode
+  const [name, setName] = useState(user.name)
+  const [login, setLogin] = useState(user.email)
+  const [pw, setPw] = useState('')
+  const [saved, setSaved] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [codePw, setCodePw] = useState('')
+  const [newCode, setNewCode] = useState('')
+  const loginChanged = local && login.trim().toLowerCase() !== user.email
+  const dirty = name.trim() !== user.name || loginChanged
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setBusy(true); setError(''); setSaved('')
+    try {
+      const u = await api.updateMe({ name: name.trim(), ...(loginChanged ? { login: login.trim(), current_password: pw } : {}) })
+      onUser(u); setLogin(u.email); setPw(''); setSaved('Сохранено')
+    } catch (err) { setError((err as Error).message) } finally { setBusy(false) }
+  }
+  const regenerate = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setBusy(true); setError('')
+    try { const r = await api.newRecoveryCode(codePw); setNewCode(r.recovery_code); setCodePw('') } catch (err) { setError((err as Error).message) } finally { setBusy(false) }
+  }
+  const everywhere = async () => {
+    if (!await ask({ title: 'Выйти на всех устройствах?', ok: 'Выйти везде', danger: true,
+      text: 'Закроются все входы под вашей учётной записью, включая этот. На каждом устройстве нужно будет войти заново.' })) return
+    try { await api.logoutAll(); onSignedOut() } catch (e) { setError((e as Error).message) }
+  }
+
+  return <>
+    <section className="set-block" aria-labelledby="acc-photo">
+      <h2 id="acc-photo">Фото</h2>
+      <AvatarPicker user={user} onUser={onUser} />
+    </section>
+    <form className="set-block" aria-labelledby="acc-main" onSubmit={save}>
+      <h2 id="acc-main">Имя и {local ? 'логин' : 'email'}</h2>
+      <label className="field">Имя
+        <input value={name} onChange={(e) => { setName(e.target.value); setSaved('') }} autoComplete="name" maxLength={255} />
+      </label>
+      {local
+        ? <label className="field">Логин
+          <input required value={login} onChange={(e) => { setLogin(e.target.value); setSaved('') }} autoComplete="username" autoCapitalize="none" spellCheck={false} minLength={3} maxLength={64} />
+          <span className="muted small">{LOGIN_HINT}</span>
+        </label>
+        : <dl className="kv">
+          <dt>Email</dt><dd>{user.email}</dd>
+          <dt>Организация</dt><dd>{user.organization_name}</dd>
+          <dt>Роль</dt><dd>{user.role === 'admin' ? 'Владелец' : 'Рекрутер'}</dd>
+        </dl>}
+      {loginChanged && <label className="field">Текущий пароль
+        <input type="password" required value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" />
+        <span className="muted small">Нужен, чтобы сменить логин.</span>
+      </label>}
+      {!local && <p className="muted small" style={{ margin: 0 }}>Email меняет владелец организации в «Настройки → Пользователи».</p>}
+      <div className="row">
+        <button className="btn primary" disabled={busy || !dirty}>Сохранить</button>
+        {saved && <span className="muted small" role="status">{saved}</span>}
+      </div>
+    </form>
+    <section className="set-block" aria-labelledby="acc-pw">
+      <h2 id="acc-pw">Пароль</h2>
+      <div className="row">
+        <button className="btn" onClick={onChangePassword}><Icon name="lock" />Сменить пароль</button>
+        {!local && <button className="btn" onClick={everywhere}><Icon name="logout" />Выйти на всех устройствах</button>}
+        {local && <button className="btn" onClick={onSignedOut}><Icon name="logout" />Выйти</button>}
+      </div>
+      {!local && <p className="muted small" style={{ margin: 0 }}>Если вы входили с чужого компьютера или потеряли ноутбук, выйдите на всех устройствах и смените пароль.</p>}
+    </section>
+    {local && <section className="set-block" aria-labelledby="acc-code">
+      <h2 id="acc-code">Код восстановления</h2>
+      {newCode
+        ? <RecoveryCode code={newCode} login={user.email} doneLabel="Готово" onDone={() => setNewCode('')} />
+        : <>
+          <p className="muted small" style={{ margin: 0 }}>Код нужен, если вы забудете пароль. Если прежний код потерян, выпустите новый — старый перестанет действовать.</p>
+          <form className="row" onSubmit={regenerate}>
+            <input type="password" required value={codePw} onChange={(e) => setCodePw(e.target.value)} placeholder="Текущий пароль"
+              aria-label="Текущий пароль" autoComplete="current-password" style={{ flex: 1, minWidth: 200 }} />
+            <button className="btn" disabled={busy || !codePw}><Icon name="refresh" />Выпустить новый код</button>
+          </form>
+        </>}
+    </section>}
+    {error && <p className="error-box" role="alert">{error}</p>}
+  </>
+}

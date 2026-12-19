@@ -13,6 +13,7 @@ import { OrgView } from './Admin'
 import { SecuritySettings } from './Security'
 import { SourcesSettings } from './ResumeSources'
 import { SOURCE_LINK } from './TopBar'
+import { AccountSettings } from './Account'
 
 // Настройки — окно поверх рабочего места с затемнённым фоном: слева разделы, справа выбранный раздел.
 // Разделы для организации видит только владелец; в режиме «на этом компьютере» нет пользователей.
@@ -22,8 +23,8 @@ type Sec = { id: SettingsSection; label: string; icon: IconName; group: 'me' | '
 export function sectionsFor(user: User): Sec[] {
   const admin = user.role === 'admin'
   const all: (Sec | false | undefined)[] = [
+    { id: 'account', label: 'Учётная запись', icon: 'user', group: 'me' },
     { id: 'appearance', label: 'Внешний вид', icon: 'palette', group: 'me' },
-    !user.local_mode && { id: 'account', label: 'Учётная запись', icon: 'user', group: 'me' },
     isDesktop() && { id: 'app', label: 'Программа', icon: 'monitor', group: 'me' },
     !admin && isDesktop() && { id: 'system', label: 'Обновления', icon: 'pulse', group: 'me' },
     admin && { id: 'ai', label: 'ИИ и расходы', icon: 'chip', group: 'org' },
@@ -38,9 +39,9 @@ export function sectionsFor(user: User): Sec[] {
   return all.filter(Boolean) as Sec[]
 }
 
-export function SettingsModal({ user, section, go, onClose, onChangePassword, onSignedOut }: {
+export function SettingsModal({ user, section, go, onClose, onChangePassword, onSignedOut, onUser }: {
   user: User; section?: SettingsSection; go: (r: Route) => void; onClose: () => void
-  onChangePassword: () => void; onSignedOut: () => void
+  onChangePassword: () => void; onSignedOut: () => void; onUser: (u: User) => void
 }) {
   const secs = sectionsFor(user)
   const cur = secs.find((x) => x.id === section) ?? secs[0]
@@ -67,7 +68,7 @@ export function SettingsModal({ user, section, go, onClose, onChangePassword, on
           <button className="icon-btn settings-close" aria-label="Закрыть настройки" title="Закрыть (Esc)" onClick={onClose}><Icon name="x" /></button>
           <SheetMode.Provider value="page">
             {cur.id === 'appearance' && <Sheet title="Внешний вид" onClose={onClose}><AppearanceSettings /></Sheet>}
-            {cur.id === 'account' && <AccountSection user={user} onChangePassword={onChangePassword} onSignedOut={onSignedOut} />}
+            {cur.id === 'account' && <AccountSection user={user} onUser={onUser} onChangePassword={onChangePassword} onSignedOut={onSignedOut} />}
             {cur.id === 'app' && <Sheet title="Программа" onClose={onClose}><ProgramSection onUpdates={() => open('system')} /></Sheet>}
             {cur.id === 'ai' && <AISettings onClose={onClose} />}
             {cur.id === 'sources' && <SourcesSettings onClose={onClose} />}
@@ -119,7 +120,7 @@ function ProgramSection({ onUpdates }: { onUpdates: () => void }) {
       <div className="mode-pick" role="radiogroup" aria-labelledby="mode-h">
         <label className={!server ? 'mode-opt on' : 'mode-opt'} title={urlLocked ? MANAGED_HINT : undefined}>
           <input type="radio" name="mode" checked={!server} disabled={locked || !s.local_available} onChange={() => choose('local')} />
-          <span><b>На этом компьютере</b><span className="muted small">Данные хранятся здесь, вход не нужен. Подходит для одного рекрутера.</span></span>
+          <span><b>На этом компьютере</b><span className="muted small">Данные хранятся здесь, вход по своему логину и паролю. Подходит для одного рекрутера.</span></span>
         </label>
         <label className={server ? 'mode-opt on' : 'mode-opt'} title={urlLocked ? MANAGED_HINT : undefined}>
           <input type="radio" name="mode" checked={server} disabled={locked} onChange={() => choose('server')} />
@@ -263,30 +264,12 @@ function AboutSection() {
   )
 }
 
-function AccountSection({ user, onChangePassword, onSignedOut }: { user: User; onChangePassword: () => void; onSignedOut: () => void }) {
-  const ask = useConfirm()
-  const [error, setError] = useState('')
-  const everywhere = async () => {
-    if (!await ask({ title: 'Выйти на всех устройствах?', ok: 'Выйти везде', danger: true,
-      text: 'Закроются все входы под вашей учётной записью, включая этот. На каждом устройстве нужно будет войти заново.' })) return
-    try { await api.logoutAll(); onSignedOut() } catch (e) { setError((e as Error).message) }
-  }
+function AccountSection({ user, onUser, onChangePassword, onSignedOut }: {
+  user: User; onUser: (u: User) => void; onChangePassword: () => void; onSignedOut: () => void
+}) {
   return (
     <Sheet title="Учётная запись" onClose={() => {}}>
-      <div className="set-block">
-        <dl className="kv">
-          <dt>Имя</dt><dd>{user.name || '—'}</dd>
-          <dt>Email</dt><dd>{user.email}</dd>
-          <dt>Организация</dt><dd>{user.organization_name}</dd>
-          <dt>Роль</dt><dd>{user.role === 'admin' ? 'Владелец' : 'Рекрутер'}</dd>
-        </dl>
-        <div className="row">
-          <button className="btn" onClick={onChangePassword}><Icon name="lock" />Сменить пароль</button>
-          <button className="btn" onClick={everywhere}><Icon name="logout" />Выйти на всех устройствах</button>
-        </div>
-        <p className="muted small" style={{ margin: 0 }}>Если вы входили с чужого компьютера или потеряли ноутбук, выйдите на всех устройствах и смените пароль.</p>
-        {error && <p className="error-box" role="alert">{error}</p>}
-      </div>
+      <AccountSettings user={user} onUser={onUser} onChangePassword={onChangePassword} onSignedOut={onSignedOut} />
     </Sheet>
   )
 }

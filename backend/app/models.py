@@ -139,6 +139,9 @@ class User(Base):
     prefs: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     # Когда пароль меняли в последний раз (для срока действия пароля). У старых записей пусто: берётся created_at.
     password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=_now)
+    # Режим «на этом компьютере»: хэш кода восстановления пароля. Пусто — учётная запись ещё не настроена
+    # (первый запуск или программа обновлена со старой версии без входа), и программа покажет мастер настройки.
+    recovery_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

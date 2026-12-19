@@ -1,4 +1,4 @@
-import type { AuthConfig, SecurityPolicy, AIBudget, AICatalog, AIModels, Analytics, AIProvider, AIProviderIn, AISettings, AIUsage, AnalysisVersion, AuditEvent, Candidate, CandidateDetail, CandidateListItem, Decision, HistoryEvent, Invite, InviteInfo, Matrix, Metrics, Prefs, QueueItem, RejectReason, RequirementIn, SystemStatus, Today, TransferProgress, VacancyPoolSummary, UploadResult, User, Vacancy, VacancySummary, ResumeSource, ResumeSourceIn, SourceBrief, SourceCatalog, SourceContact, SourceSearchIn, SourceSearchPage } from './types'
+import type { AuthConfig, SecurityPolicy, AIBudget, AICatalog, AIModels, Analytics, AIProvider, AIProviderIn, AISettings, AIUsage, AnalysisVersion, AuditEvent, Candidate, CandidateDetail, CandidateListItem, Decision, HistoryEvent, Invite, InviteInfo, Matrix, Metrics, Prefs, QueueItem, RecoveryResult, RejectReason, RequirementIn, SystemStatus, Today, TransferProgress, VacancyPoolSummary, UploadResult, User, Vacancy, VacancySummary, ResumeSource, ResumeSourceIn, SourceBrief, SourceCatalog, SourceContact, SourceSearchIn, SourceSearchPage } from './types'
 
 export class ApiError extends Error {
   constructor(message: string, public status: number) { super(message) }
@@ -39,7 +39,19 @@ const json = (method: string, body: unknown): RequestInit => ({
 export const api = {
   authConfig: () => req<AuthConfig>('/auth/config'),
   me: () => req<User>('/auth/me'),
-  login: (email: string, password: string) => req<User>('/auth/login', json('POST', { email, password })),
+  login: (email: string, password: string, remember = false) => req<User>('/auth/login', json('POST', { email, password, remember })),
+  // Режим «на этом компьютере»: мастер первого запуска, код восстановления, забытый пароль.
+  localSetup: (body: { login: string; name: string; password: string }) => req<RecoveryResult>('/auth/local/setup', json('POST', body)),
+  recover: (body: { login: string; recovery_code: string; new_password: string }) => req<RecoveryResult>('/auth/recover', json('POST', body)),
+  newRecoveryCode: (password: string) => req<RecoveryResult>('/auth/recovery-code', json('POST', { password })),
+  updateMe: (body: { name?: string; login?: string; current_password?: string }) => req<User>('/auth/me', json('PATCH', body)),
+  uploadAvatar: (file: File) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return req<{ avatar_version: number }>('/me/avatar', { method: 'PUT', body: fd })
+  },
+  deleteAvatar: () => req<{ avatar_version: number }>('/me/avatar', { method: 'DELETE' }),
+  avatarUrl: (version: number) => `/api/me/avatar?v=${version}`,
   register: (body: { organization: string; name: string; email: string; password: string; setup_token?: string }) => req<User>('/auth/register', json('POST', body)),
   // Сотрудник регистрируется сам, если владелец включил это в «Безопасности». При «с одобрением» входа нет до одобрения.
   join: (body: { name: string; email: string; password: string }) =>
