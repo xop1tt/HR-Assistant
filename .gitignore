@@ -16,3 +16,6 @@ desktop/src-tauri/target/
 desktop/src-tauri/gen/
 desktop/engine/dist/
 desktop/engine/build/
+desktop/winui/**/bin/
+desktop/winui/**/obj/
+out/

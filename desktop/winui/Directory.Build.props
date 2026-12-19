@@ -1,0 +1,19 @@
+<Project>
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <!-- Сообщения программы по-русски: правило о локализации строк не нужно. -->
+    <NoWarn>$(NoWarn);CA1303;CA1305;CA1307;CA1309;CA1310;CA1311;CA1304;CA1031;CA1848;CA2007;CA1716;CA1056;CA1054;CA1055;CA2234;CA1062;CA1515;CA1819;CA1002;CA1024;CA1710</NoWarn>
+    <Authors>HR Assistant</Authors>
+    <Product>HR Assistant</Product>
+    <Copyright>AGPL-3.0-only</Copyright>
+    <!-- Сведения о git в сборке не нужны (и не читаются для репозиториев с SHA-256). -->
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <!-- Версии всех пакетов NuGet закреплены в packages.lock.json. -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+</Project>

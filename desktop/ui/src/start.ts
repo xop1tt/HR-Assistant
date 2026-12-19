@@ -1,5 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
-import { listen } from '@tauri-apps/api/event'
+import { invoke, listen } from './host'
 
 // Стартовая страница главного окна: пока запускается локальный движок или проверяется сервер,
 // а при ошибке — причина, «Повторить» и, если не открылся сервер, «Работать на этом компьютере».
