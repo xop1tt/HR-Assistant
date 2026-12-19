@@ -6,16 +6,9 @@
   "license": "AGPL-3.0-only",
   "scripts": {
     "ui:dev": "vite",
-    "ui:build": "tsc --noEmit && vite build",
-    "tauri": "tauri",
-    "dev": "tauri dev",
-    "build": "tauri build"
-  },
-  "dependencies": {
-    "@tauri-apps/api": "2.13.0"
+    "ui:build": "tsc --noEmit && vite build"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "2.13.1",
     "typescript": "~7.0.2",
     "vite": "^8.4.4"
   }

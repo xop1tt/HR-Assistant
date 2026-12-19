@@ -4,7 +4,6 @@ scripts/semgrep/
 node_modules/
 dist/
 target/
-desktop/src-tauri/gen/
 backend/tests/
 backend/quality/
 *.min.js

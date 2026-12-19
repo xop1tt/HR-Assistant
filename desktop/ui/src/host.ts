@@ -1,6 +1,6 @@
 // Связь локальных страниц (стартовая, настройки) с программой.
 // Программа на WinUI: сообщения WebView2 (chrome.webview.postMessage), ответ — по номеру запроса,
-// а изменения состояния — событием update-state. Прежняя версия на Tauri: её команды и события.
+// а изменения состояния — событием update-state.
 interface Reply { id?: string; event?: string; error: string; state: unknown }
 interface WebView {
   postMessage(msg: unknown): void
@@ -28,10 +28,7 @@ if (webview) {
 
 /** Команда программе. Ошибка — текст для пользователя. */
 export async function invoke<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
-  if (!webview) {
-    const tauri = await import('@tauri-apps/api/core')
-    return tauri.invoke<T>(cmd, args)
-  }
+  if (!webview) throw new Error('Страница открыта не в программе HR Assistant')
   const id = `${Date.now().toString(36)}-${++seq}`
   return new Promise<T>((ok, fail) => {
     waiting.set(id, { ok: ok as (v: unknown) => void, fail })
@@ -41,11 +38,7 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
 
 /** Событие программы (update-state — новое состояние). */
 export async function listen<T>(event: string, f: (e: { payload: T }) => void): Promise<void> {
-  if (!webview) {
-    const tauri = await import('@tauri-apps/api/event')
-    await tauri.listen<T>(event, f)
-    return
-  }
+  if (!webview) return
   if (!listeners.has(event)) listeners.set(event, new Set())
   listeners.get(event)!.add(f as (e: { payload: unknown }) => void)
 }

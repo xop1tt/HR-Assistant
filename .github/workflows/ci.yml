@@ -76,10 +76,10 @@ jobs:
         run: npm audit --audit-level=high
 
   desktop:
-    # Настольная программа (Tauri, только Windows): тесты Rust, clippy, окно настроек, аудит npm.
-    runs-on: windows-latest
-    timeout-minutes: 30
-    defaults: { run: { shell: bash, working-directory: desktop } }
+    # Страницы программы (стартовая и настройки, desktop/ui) и аудит их зависимостей npm.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults: { run: { working-directory: desktop } }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -87,11 +87,6 @@ jobs:
         with: { node-version: "22", cache: npm, cache-dependency-path: desktop/package-lock.json }
       - run: npm ci --ignore-scripts
       - run: npm run ui:build
-      - name: Тесты и проверка сборки
-        working-directory: desktop/src-tauri
-        run: |
-          cargo test --locked
-          cargo clippy --locked --all-targets -- -D warnings
       - name: Аудит зависимостей npm
         run: npm audit --audit-level=high
 

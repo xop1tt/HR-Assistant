@@ -2,9 +2,9 @@
 """Подпись Windows-кода в релизе (Authenticode). Включается сама, когда в секретах репозитория есть способ подписи.
 
 Smart App Control и SmartScreen проверяют подпись каждого исполняемого файла: не только установщика,
-но и программы, локального движка и его библиотек (.exe, .dll, .pyd). Поэтому release.yml подписывает
-папку движка до сборки установщика, а программу, установщик NSIS, его деинсталлятор и MSI подписывает
-сама сборка Tauri через bundle.windows.signCommand, который вызывает этот же скрипт.
+но и программы, локального движка и его библиотек (.exe, .dll, .pyd). Поэтому desktop/winui/package.py
+подписывает папку программы с движком до сборки установщика, затем деинсталлятор (через !uninstfinalize
+в NSIS), установщик NSIS и MSI.
 
 Способ выбирается по переменным окружения (секретам), первый подходящий:
 1. Azure Artifact Signing (бывш. Trusted Signing):
@@ -18,7 +18,6 @@ Smart App Control и SmartScreen проверяют подпись каждог�
 
 Использование:
   sign_windows.py --check                 есть ли способ подписи (выход 0 — да, 1 — нет)
-  sign_windows.py --tauri-config OUT.json  конфигурация Tauri с signCommand для этого скрипта
   sign_windows.py --dir DIR               подписать все .exe/.dll/.pyd в папке, кроме уже подписанных
   sign_windows.py FILE...                 подписать файлы
 """
@@ -136,16 +135,9 @@ def sign(files: list[Path], skip_signed: bool) -> int:
     return 0
 
 
-def tauri_config(script: Path) -> dict:
-    """signCommand для Tauri: он вызывает скрипт для программы, установщиков и деинсталлятора (%1 — файл)."""
-    return {"bundle": {"windows": {"signCommand": {
-        "cmd": sys.executable, "args": [script.resolve().as_posix(), "%1"]}}}}
-
-
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--check", action="store_true")
-    ap.add_argument("--tauri-config", type=Path)
     ap.add_argument("--dir", type=Path)
     ap.add_argument("files", nargs="*", type=Path)
     a = ap.parse_args(argv)
@@ -153,9 +145,6 @@ def main(argv=None) -> int:
         m = mode()
         print(f"Подпись Windows-кода: {m or 'не настроена'}")
         return 0 if m else 1
-    if a.tauri_config:
-        a.tauri_config.write_text(json.dumps(tauri_config(Path(__file__))), encoding="utf-8")
-        return 0
     if a.dir:
         return sign(signable(a.dir), skip_signed=True)
     if a.files:
