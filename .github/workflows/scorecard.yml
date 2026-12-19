@@ -1,7 +1,9 @@
 name: OpenSSF Scorecard
 on:
+  # Scorecard работает только на ветке по умолчанию (beta): на main запуск падал, и в Code scanning
+  # висели устаревшие результаты.
   push:
-    branches: [main]
+    branches: [beta]
   schedule:
     - cron: "17 5 * * 1"
   workflow_dispatch:
