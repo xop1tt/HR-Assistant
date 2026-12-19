@@ -265,7 +265,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path, help="сохранить метрики и все ответы в JSON")
     ap.add_argument("--check", action="store_true", help="код выхода 1, если порог не пройден")
     a = ap.parse_args(argv)
-    router = AIRouter.from_config(a.config)
+    router = AIRouter.from_config(a.config, demo=True)
     cases = load_dataset(a.dataset)
     runs = run_all(router, cases, a.runs,
                    progress=lambda r: print(f"  {r.case}{'/' + r.variant if r.variant else ''}: "

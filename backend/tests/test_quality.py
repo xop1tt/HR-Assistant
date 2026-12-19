@@ -44,7 +44,7 @@ def test_metrics_and_thresholds():
 
 def test_pipeline_runs_on_mock():
     cases = quality.load_dataset()[:3]
-    runs = quality.run_all(AIRouter.from_config(None), cases, runs=2)
+    runs = quality.run_all(AIRouter.from_config(None, demo=True), cases, runs=2)
     m = metrics(cases, runs)
     assert m["errors"] == 0 and m["format_first_try"] == 1 and m["stability_flips"] == 0
     # Обезличивание убирает пол, возраст и гражданство: контрольные пары дают тот же результат.

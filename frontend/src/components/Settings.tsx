@@ -12,17 +12,19 @@ import { Users } from './Users'
 import { OrgView } from './Admin'
 import { SecuritySettings } from './Security'
 import { SourcesSettings } from './ResumeSources'
+import { SOURCE_LINK } from './TopBar'
+import { AccountSettings } from './Account'
 
 // Настройки — окно поверх рабочего места с затемнённым фоном: слева разделы, справа выбранный раздел.
 // Разделы для организации видит только владелец; в режиме «на этом компьютере» нет пользователей.
 // В настольной программе «Состояние системы» есть у всех: там обновления программы.
-type Sec = { id: SettingsSection; label: string; icon: IconName; group: 'me' | 'org' }
+type Sec = { id: SettingsSection; label: string; icon: IconName; group: 'me' | 'org' | 'about' }
 
 export function sectionsFor(user: User): Sec[] {
   const admin = user.role === 'admin'
   const all: (Sec | false | undefined)[] = [
+    { id: 'account', label: 'Учётная запись', icon: 'user', group: 'me' },
     { id: 'appearance', label: 'Внешний вид', icon: 'palette', group: 'me' },
-    !user.local_mode && { id: 'account', label: 'Учётная запись', icon: 'user', group: 'me' },
     isDesktop() && { id: 'app', label: 'Программа', icon: 'monitor', group: 'me' },
     !admin && isDesktop() && { id: 'system', label: 'Обновления', icon: 'pulse', group: 'me' },
     admin && { id: 'ai', label: 'ИИ и расходы', icon: 'chip', group: 'org' },
@@ -32,13 +34,14 @@ export function sectionsFor(user: User): Sec[] {
     admin && { id: 'data', label: 'Журнал и хранение резюме', icon: 'shield', group: 'org' },
     admin && user.local_mode && { id: 'transfer', label: 'Перенос на сервер', icon: 'server', group: 'org' },
     admin && { id: 'system', label: 'Состояние системы', icon: 'pulse', group: 'org' },
+    { id: 'about', label: 'О программе', icon: 'code', group: 'about' },
   ]
   return all.filter(Boolean) as Sec[]
 }
 
-export function SettingsModal({ user, section, go, onClose, onChangePassword, onSignedOut }: {
+export function SettingsModal({ user, section, go, onClose, onChangePassword, onSignedOut, onUser }: {
   user: User; section?: SettingsSection; go: (r: Route) => void; onClose: () => void
-  onChangePassword: () => void; onSignedOut: () => void
+  onChangePassword: () => void; onSignedOut: () => void; onUser: (u: User) => void
 }) {
   const secs = sectionsFor(user)
   const cur = secs.find((x) => x.id === section) ?? secs[0]
@@ -58,12 +61,14 @@ export function SettingsModal({ user, section, go, onClose, onChangePassword, on
           {secs.filter((x) => x.group === 'me').map(link)}
           {secs.some((x) => x.group === 'org') && <div className="rail-sec">{user.local_mode ? 'Программа и данные' : 'Для организации'}</div>}
           {secs.filter((x) => x.group === 'org').map(link)}
+          <div className="rail-sec" aria-hidden="true" />
+          {secs.filter((x) => x.group === 'about').map(link)}
         </nav>
         <div className="settings-content" key={cur.id} tabIndex={-1} data-autofocus>
           <button className="icon-btn settings-close" aria-label="Закрыть настройки" title="Закрыть (Esc)" onClick={onClose}><Icon name="x" /></button>
           <SheetMode.Provider value="page">
             {cur.id === 'appearance' && <Sheet title="Внешний вид" onClose={onClose}><AppearanceSettings /></Sheet>}
-            {cur.id === 'account' && <AccountSection user={user} onChangePassword={onChangePassword} onSignedOut={onSignedOut} />}
+            {cur.id === 'account' && <AccountSection user={user} onUser={onUser} onChangePassword={onChangePassword} onSignedOut={onSignedOut} />}
             {cur.id === 'app' && <Sheet title="Программа" onClose={onClose}><ProgramSection onUpdates={() => open('system')} /></Sheet>}
             {cur.id === 'ai' && <AISettings onClose={onClose} />}
             {cur.id === 'sources' && <SourcesSettings onClose={onClose} />}
@@ -71,6 +76,7 @@ export function SettingsModal({ user, section, go, onClose, onChangePassword, on
             {cur.id === 'security' && <SecuritySettings onClose={onClose} />}
             {cur.id === 'data' && <Sheet title="Журнал и хранение резюме" onClose={onClose}><OrgView /></Sheet>}
             {cur.id === 'transfer' && <TransferDialog onClose={onClose} onProgram={() => open('app')} />}
+            {cur.id === 'about' && <Sheet title="О программе" onClose={onClose}><AboutSection /></Sheet>}
             {cur.id === 'system' && <Sheet title={cur.label} onClose={onClose}>
               {isDesktop() && <UpdatesBlock />}
               <ConnectionWarning user={user} />
@@ -114,7 +120,7 @@ function ProgramSection({ onUpdates }: { onUpdates: () => void }) {
       <div className="mode-pick" role="radiogroup" aria-labelledby="mode-h">
         <label className={!server ? 'mode-opt on' : 'mode-opt'} title={urlLocked ? MANAGED_HINT : undefined}>
           <input type="radio" name="mode" checked={!server} disabled={locked || !s.local_available} onChange={() => choose('local')} />
-          <span><b>На этом компьютере</b><span className="muted small">Данные хранятся здесь, вход не нужен. Подходит для одного рекрутера.</span></span>
+          <span><b>На этом компьютере</b><span className="muted small">Данные хранятся здесь, вход по своему логину и паролю. Подходит для одного рекрутера.</span></span>
         </label>
         <label className={server ? 'mode-opt on' : 'mode-opt'} title={urlLocked ? MANAGED_HINT : undefined}>
           <input type="radio" name="mode" checked={server} disabled={locked} onChange={() => choose('server')} />
@@ -242,30 +248,28 @@ function ConnectionWarning({ user }: { user: User }) {
   </p>
 }
 
-function AccountSection({ user, onChangePassword, onSignedOut }: { user: User; onChangePassword: () => void; onSignedOut: () => void }) {
-  const ask = useConfirm()
-  const [error, setError] = useState('')
-  const everywhere = async () => {
-    if (!await ask({ title: 'Выйти на всех устройствах?', ok: 'Выйти везде', danger: true,
-      text: 'Закроются все входы под вашей учётной записью, включая этот. На каждом устройстве нужно будет войти заново.' })) return
-    try { await api.logoutAll(); onSignedOut() } catch (e) { setError((e as Error).message) }
-  }
+// ---------- О программе: версия, лицензия, исходный код ----------
+function AboutSection() {
+  const d = useDesktop()
+  return (
+    <section className="set-block">
+      <h2>AI-ассистент рекрутера</h2>
+      {d && <p style={{ margin: 0 }}>Версия {d.app_version}</p>}
+      <p className="muted small" style={{ margin: 0 }}>
+        Программа распространяется по лицензии AGPL-3.0: исходный код открыт, его можно изучать и изменять.
+        Для использования без условий AGPL есть коммерческая лицензия.
+      </p>
+      <div className="row"><a className="btn" href={SOURCE_LINK} target="_blank" rel="noreferrer"><Icon name="code" />Исходный код на GitHub</a></div>
+    </section>
+  )
+}
+
+function AccountSection({ user, onUser, onChangePassword, onSignedOut }: {
+  user: User; onUser: (u: User) => void; onChangePassword: () => void; onSignedOut: () => void
+}) {
   return (
     <Sheet title="Учётная запись" onClose={() => {}}>
-      <div className="set-block">
-        <dl className="kv">
-          <dt>Имя</dt><dd>{user.name || '—'}</dd>
-          <dt>Email</dt><dd>{user.email}</dd>
-          <dt>Организация</dt><dd>{user.organization_name}</dd>
-          <dt>Роль</dt><dd>{user.role === 'admin' ? 'Владелец' : 'Рекрутер'}</dd>
-        </dl>
-        <div className="row">
-          <button className="btn" onClick={onChangePassword}><Icon name="lock" />Сменить пароль</button>
-          <button className="btn" onClick={everywhere}><Icon name="logout" />Выйти на всех устройствах</button>
-        </div>
-        <p className="muted small" style={{ margin: 0 }}>Если вы входили с чужого компьютера или потеряли ноутбук, выйдите на всех устройствах и смените пароль.</p>
-        {error && <p className="error-box" role="alert">{error}</p>}
-      </div>
+      <AccountSettings user={user} onUser={onUser} onChangePassword={onChangePassword} onSignedOut={onSignedOut} />
     </Sheet>
   )
 }

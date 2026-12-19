@@ -1,4 +1,6 @@
 import hmac
+import re
+import secrets
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -27,7 +29,7 @@ class UserOut(BaseModel):
     must_change_password: bool
     organization_id: str
     organization_name: str = ""
-    # Локальный режим настольной программы: один пользователь, без входа и без сотрудников.
+    # Локальный режим настольной программы: один пользователь, без сотрудников.
     local_mode: bool = False
     # Требования к паролю по политике организации, чтобы показать их рядом с полем.
     password_rules: str = ""
@@ -37,11 +39,47 @@ class UserOut(BaseModel):
     active_sessions: int | None = None
     # Сотрудник зарегистрировался сам и ждёт одобрения администратора.
     signup_pending: bool = False
+    # Режим «на этом компьютере»: учётная запись ещё не настроена, интерфейс показывает мастер первого запуска.
+    setup_required: bool = False
+    # Номер версии своего фото (0 — фото нет): меняется при каждой загрузке.
+    avatar_version: int = 0
 
 
 class LoginIn(BaseModel):
-    email: EmailStr
+    # На сервере это email, на этом компьютере — логин, поэтому без проверки формата адреса.
+    email: str = Field(min_length=1, max_length=255)
     password: str = Field(min_length=1, max_length=256)
+    # Только на этом компьютере: не спрашивать пароль при следующих запусках программы (30 дней).
+    remember: bool = False
+
+
+class LocalSetupIn(BaseModel):
+    login: str = Field(min_length=1, max_length=64)
+    name: str = Field(default="", max_length=255)
+    password: str = Field(min_length=1, max_length=256)
+
+
+class RecoverIn(BaseModel):
+    login: str = Field(min_length=1, max_length=64)
+    recovery_code: str = Field(min_length=1, max_length=64)
+    new_password: str = Field(min_length=1, max_length=256)
+
+
+class PasswordOnlyIn(BaseModel):
+    password: str = Field(min_length=1, max_length=256)
+
+
+class RecoveryOut(BaseModel):
+    # Код показывается один раз: в базе хранится только его хэш.
+    recovery_code: str
+    user: "UserOut"
+
+
+class ProfileIn(BaseModel):
+    name: str | None = Field(default=None, max_length=255)
+    # Только на этом компьютере: новый логин (нужен текущий пароль).
+    login: str | None = Field(default=None, max_length=64)
+    current_password: str = Field(default="", max_length=256)
 
 
 class RegisterIn(BaseModel):
@@ -98,7 +136,9 @@ def user_out(db: Session, u: User, sessions: int | None = None) -> UserOut:
                    must_change_password=u.must_change_password, organization_id=u.organization_id,
                    organization_name=org.name if org else "", local_mode=get_settings().local_mode,
                    password_rules=password_rules(policy), password_expired=expired, active_sessions=sessions,
-                   signup_pending=u.signup_pending)
+                   signup_pending=u.signup_pending,
+                   setup_required=get_settings().local_mode and u.recovery_hash is None,
+                   avatar_version=int((u.prefs or {}).get("avatar_version", 0) or 0))
 
 
 def _cookie_secure(request: Request | None) -> bool:
@@ -117,13 +157,23 @@ def _cookie_secure(request: Request | None) -> bool:
     return not origin.lower().startswith("http://")
 
 
-def _start_session(db: Session, response: Response, user: User, request: Request | None = None) -> None:
+# На этом компьютере «запомнить меня» держит вход 30 дней; без него вход живёт до закрытия программы.
+REMEMBER_DAYS = 30
+
+
+def _start_session(db: Session, response: Response, user: User, request: Request | None = None,
+                   remember: bool = False) -> None:
     s = get_settings()
     token, digest = new_token()
     now = datetime.now(timezone.utc)
+    ttl = timedelta(hours=s.session_ttl_hours)
+    max_age: int | None = s.session_ttl_hours * 3600
+    if s.local_mode:
+        # Cookie без срока программа забывает при выходе: при следующем запуске она спросит пароль.
+        ttl, max_age = (timedelta(days=REMEMBER_DAYS), REMEMBER_DAYS * 86400) if remember else (ttl, None)
     db.add(AuthSession(id=digest, user_id=user.id, organization_id=user.organization_id, last_seen_at=now,
-                       expires_at=now + timedelta(hours=s.session_ttl_hours)))
-    response.set_cookie(COOKIE, token, max_age=s.session_ttl_hours * 3600, httponly=True,
+                       expires_at=now + ttl))
+    response.set_cookie(COOKIE, token, max_age=max_age, httponly=True,
                         secure=_cookie_secure(request), samesite="strict", path="/api")
 
 
@@ -131,8 +181,12 @@ LOCAL_EMAIL = "owner@local"
 
 
 def _local_owner(db: Session) -> User:
-    """Единственный пользователь локального режима; создаётся при первом запуске."""
+    """Единственный пользователь локального режима; создаётся при первом запуске.
+    До настройки у него служебный адрес, после — свой логин и код восстановления."""
     user = db.scalar(select(User).where(User.email == LOCAL_EMAIL))
+    if user is None:
+        user = db.scalar(select(User).where(User.role == "admin", User.recovery_hash.is_not(None))
+                         .order_by(User.created_at))
     if user is not None:
         return user
     org = Organization(name="Мой компьютер")
@@ -150,7 +204,56 @@ def _local_owner(db: Session) -> User:
 
 def _local_only() -> None:
     if get_settings().local_mode:
-        raise HTTPException(403, "В локальном режиме вход не нужен")
+        raise HTTPException(403, "На этом компьютере регистрация и сотрудники не нужны")
+
+
+def _server_only() -> None:
+    """Обратное к _local_only: адрес нужен только программе на этом компьютере."""
+    if not get_settings().local_mode:
+        raise HTTPException(404, "Not Found")
+
+
+LOGIN_RE = re.compile(r"^[\w.@-]{3,64}$")
+LOGIN_RULES = "Логин: от 3 до 64 символов — буквы, цифры, точка, дефис, подчёркивание или @"
+
+
+def _norm_login(value: str) -> str:
+    login = value.strip().lower()
+    if not LOGIN_RE.fullmatch(login):
+        raise HTTPException(422, LOGIN_RULES)
+    return login
+
+
+def _check_login_free(db: Session, login: str, user_id: str) -> None:
+    other = db.scalar(select(User).where(func.lower(User.email) == login))
+    if other is not None and other.id != user_id:
+        raise HTTPException(409, "Такой логин уже занят")
+
+
+# Код восстановления: 20 знаков без похожих (0/O, 1/I/L), группами по 5. Около 100 бит случайности.
+_RC_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+
+
+def _rc_norm(code: str) -> str:
+    return re.sub(r"[^A-Z0-9]", "", code.upper())
+
+
+def _new_recovery_code(user: User) -> str:
+    raw = "".join(secrets.choice(_RC_ALPHABET) for _ in range(20))
+    user.recovery_hash = hash_password(raw)
+    return "-".join(raw[i:i + 5] for i in range(0, 20, 5))
+
+
+def _check_own_password(c: "Ctx", password: str, wrong: str = "Текущий пароль указан неверно") -> None:
+    """Проверить пароль самого пользователя с ограничением попыток (как при смене пароля)."""
+    s = get_settings()
+    key = [f"pwd:{c.user.id}"]
+    if login_limiter.blocked(key, s.login_max_attempts, s.login_window_seconds):
+        raise HTTPException(429, "Слишком много неверных попыток. Подождите 15 минут.")
+    if not verify_password(c.user.password_hash, password):
+        login_limiter.fail(key)
+        raise HTTPException(400, wrong)
+    login_limiter.reset(key)
 
 
 def _check_password(password: str, policy: dict | None = None) -> None:
@@ -245,7 +348,10 @@ def local_login(token: str, db: Session = Depends(get_db)):
         raise HTTPException(404, "Not Found")
     user = _local_owner(db)
     response = RedirectResponse("/", status_code=303)
-    _start_session(db, response, user)
+    # Пока учётная запись не настроена, программа входит сама и показывает мастер первого запуска.
+    # Потом вход только по логину и паролю: токен запуска знает любая программа этого пользователя Windows.
+    if user.recovery_hash is None:
+        _start_session(db, response, user)
     db.commit()
     return response
 
@@ -284,9 +390,8 @@ def register(body: RegisterIn, request: Request, response: Response, db: Session
 
 @router.post("/auth/login", response_model=UserOut)  # nosemgrep: hra-endpoint-without-auth — вход по паролю, лимит попыток
 def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
-    _local_only()
     s = get_settings()
-    email = body.email.lower()
+    email = body.email.strip().lower()
     ip_key = f"ip:{request.client.host if request.client else '-'}"
     keys = [f"email:{email}", ip_key]
     # С одного IP может входить целый офис, поэтому лимит по IP в 10 раз мягче.
@@ -297,12 +402,12 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
     ok = verify_password(user.password_hash if user else None, body.password)
     if not ok or user is None or not user.is_active:
         login_limiter.fail(keys)
-        raise HTTPException(401, "Неверный email или пароль")
+        raise HTTPException(401, "Неверный логин или пароль" if s.local_mode else "Неверный email или пароль")
     login_limiter.reset(keys[:1])
     if user.signup_pending:
         # Пароль верный, так что сообщить о заявке можно, не раскрывая чужих адресов.
         raise HTTPException(403, "Заявка на доступ ждёт одобрения администратора вашей компании")
-    _start_session(db, response, user, request)
+    _start_session(db, response, user, request, remember=body.remember)
     set_org(db, user.organization_id)
     audit(db, user.organization_id, user.id, "auth.login", "user", user.id)
     max_age = _policy(db, user.organization_id)["password_max_age_days"]
@@ -327,7 +432,6 @@ def logout(response: Response, db: Session = Depends(get_db), sess: AuthSession 
 @router.post("/auth/logout-all", status_code=204)
 def logout_all(response: Response, c: Ctx = Depends(ctx)):
     """Выйти на всех устройствах, включая это: например, если остался открытым чужой компьютер."""
-    _local_only()
     n = c.db.execute(delete(AuthSession).where(AuthSession.user_id == c.user.id)).rowcount
     audit(c.db, c.org, c.user.id, "auth.logout_all", "user", c.user.id, sessions=n)
     c.db.commit()
@@ -341,18 +445,97 @@ def me(c: Ctx = Depends(ctx)):
     return user_out(c.db, c.user)
 
 
+@router.patch("/auth/me", response_model=UserOut)
+def update_me(body: ProfileIn, c: Ctx = Depends(ctx)):
+    """Своё имя (везде) и логин (только на этом компьютере; на сервере email меняет администратор)."""
+    user = c.db.get(User, c.user.id)
+    changed: list[str] = []
+    if body.name is not None and body.name.strip() != user.name:
+        user.name = body.name.strip()
+        changed.append("name")
+    if body.login is not None:
+        if not get_settings().local_mode:
+            raise HTTPException(403, "Email учётной записи меняет администратор организации")
+        login = _norm_login(body.login)
+        if login != user.email.lower():
+            _check_own_password(c, body.current_password, "Чтобы сменить логин, введите текущий пароль")
+            _check_login_free(c.db, login, user.id)
+            user.email = login
+            changed.append("login")
+    if changed:
+        audit(c.db, c.org, user.id, "user.profile", "user", user.id, fields=changed)
+        c.db.commit()
+    return user_out(c.db, user)
+
+
+@router.post("/auth/local/setup", response_model=RecoveryOut)
+def local_setup(body: LocalSetupIn, c: Ctx = Depends(ctx)):
+    """Мастер первого запуска: логин, имя и пароль владельца программы на этом компьютере.
+    Возвращает код восстановления — единственный раз."""
+    _server_only()
+    user = c.db.get(User, c.user.id)
+    if user.recovery_hash is not None:
+        raise HTTPException(409, "Учётная запись уже настроена. Изменить её можно в «Настройки → Учётная запись».")
+    login = _norm_login(body.login)
+    _check_login_free(c.db, login, user.id)
+    _check_password(body.password, _policy(c.db, c.org))
+    user.email = login
+    user.name = body.name.strip()
+    user.password_hash = hash_password(body.password)
+    user.password_changed_at = datetime.now(timezone.utc)
+    user.must_change_password = False
+    code = _new_recovery_code(user)
+    audit(c.db, c.org, user.id, "auth.local_setup", "user", user.id)
+    c.db.commit()
+    return RecoveryOut(recovery_code=code, user=user_out(c.db, user))
+
+
+@router.post("/auth/recover", response_model=RecoveryOut)  # nosemgrep: hra-endpoint-without-auth — восстановление пароля по коду, лимит попыток
+def recover(body: RecoverIn, request: Request, response: Response, db: Session = Depends(get_db)):
+    """Забытый пароль на этом компьютере: логин + код восстановления → новый пароль и новый код.
+    На сервере пароль восстанавливает администратор организации."""
+    _server_only()
+    s = get_settings()
+    login = body.login.strip().lower()
+    keys = [f"recover:{login}", f"recover-ip:{request.client.host if request.client else '-'}"]
+    if login_limiter.blocked(keys, s.login_max_attempts, s.login_window_seconds):
+        raise HTTPException(429, "Слишком много попыток. Подождите 15 минут.")
+    user = db.scalar(select(User).where(func.lower(User.email) == login))
+    ok = verify_password(user.recovery_hash if user else None, _rc_norm(body.recovery_code))
+    if not ok or user is None or not user.is_active:
+        login_limiter.fail(keys)
+        raise HTTPException(401, "Неверный логин или код восстановления")
+    login_limiter.reset(keys)
+    _check_password(body.new_password, _policy(db, user.organization_id))
+    user.password_hash = hash_password(body.new_password)
+    user.password_changed_at = datetime.now(timezone.utc)
+    user.must_change_password = False
+    code = _new_recovery_code(user)  # старый код использован: выдаём новый
+    db.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
+    set_org(db, user.organization_id)
+    audit(db, user.organization_id, user.id, "auth.password_recover", "user", user.id)
+    _start_session(db, response, user, request)
+    db.commit()
+    return RecoveryOut(recovery_code=code, user=user_out(db, user))
+
+
+@router.post("/auth/recovery-code", response_model=RecoveryOut)
+def regenerate_recovery_code(body: PasswordOnlyIn, c: Ctx = Depends(ctx)):
+    """Новый код восстановления (старый перестаёт действовать). Нужен текущий пароль."""
+    _server_only()
+    _check_own_password(c, body.password)
+    user = c.db.get(User, c.user.id)
+    code = _new_recovery_code(user)
+    audit(c.db, c.org, user.id, "auth.recovery_code", "user", user.id)
+    c.db.commit()
+    return RecoveryOut(recovery_code=code, user=user_out(c.db, user))
+
+
 @router.post("/auth/password", status_code=204)
 def change_password(body: PasswordIn, response: Response, c: Ctx = Depends(ctx),
                     sess: AuthSession = Depends(current_session)):
-    s = get_settings()
     # Чужая открытая сессия не должна давать подбирать текущий пароль без ограничений.
-    key = [f"pwd:{c.user.id}"]
-    if login_limiter.blocked(key, s.login_max_attempts, s.login_window_seconds):
-        raise HTTPException(429, "Слишком много неверных попыток. Подождите 15 минут.")
-    if not verify_password(c.user.password_hash, body.current_password):
-        login_limiter.fail(key)
-        raise HTTPException(400, "Текущий пароль указан неверно")
-    login_limiter.reset(key)
+    _check_own_password(c, body.current_password)
     _check_password(body.new_password, _policy(c.db, c.org))
     if verify_password(c.user.password_hash, body.new_password):
         raise HTTPException(422, "Новый пароль должен отличаться от текущего")

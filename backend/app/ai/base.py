@@ -6,7 +6,7 @@ class ProviderError(Exception):
     """Сбой провайдера: сеть, лимиты, невалидный ответ. Роутер переключится на резерв.
 
     kind — категория для показа пользователю: auth, not_found, rate_limit, server, timeout,
-    network, key, policy, other. rate_limit, server, timeout и network — временные: роутер
+    network, key, policy, no_model, other. no_model — модель ИИ не подключена. rate_limit, server, timeout и network — временные: роутер
     повторяет запрос с паузой, прежде чем переключиться на резерв.
     """
 

@@ -28,8 +28,13 @@ export const DEC_BADGE: Record<Decision, [string, string]> = { invite: ['bd-good
 const CONSENT: Record<Candidate['consent'], string> = { unknown: 'не отмечено', given: 'получено', withdrawn: 'отозвано' }
 const date = (s: string) => new Date(s).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })
 
+const NO_ANALYSIS = /^(Модель ИИ не подключена|Прежняя оценка была сделана демонстрационной)/
+
 export function ScoreCell({ c }: { c: Candidate }) {
-  if (c.status === 'error') return <span className="badge bd-bad"><i />Ошибка анализа</span>
+  // Без подключённой модели анализа нет — это не сбой, а причина, которую надо назвать прямо.
+  if (c.status === 'error') return NO_ANALYSIS.test(c.error ?? '')
+    ? <span className="badge bd-mid" title={c.error}><i />Нет анализа</span>
+    : <span className="badge bd-bad" title={c.error}><i />Ошибка анализа</span>
   if (c.score === null) return <span className="muted">анализ…</span>
   const tone = c.recommendation === 'good' ? 'bar-good' : c.recommendation === 'bad' ? 'bar-bad' : 'bar-mid'
   return <span className="scorecell"><span className={`bar ${tone}`} aria-hidden="true"><div style={{ width: `${c.score}%` }} /></span><b>{c.score}</b>

@@ -98,3 +98,8 @@ class VacancySummaryAI(BaseModel):
     leaders: list[PoolLeader] = Field(default_factory=list, max_length=5)
     gaps: list[str] = Field(default_factory=list, max_length=10)
     advice: str = Field(default="", max_length=800)
+
+
+class ChatAnswer(BaseModel):
+    """Ответ модели в чате по резюме."""
+    answer: str = Field(min_length=1, max_length=8000)

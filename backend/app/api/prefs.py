@@ -119,8 +119,9 @@ def put_prefs(body: Prefs, c: Ctx = Depends(ctx)):
     return _out(raw)
 
 
-def _normalize_image(data: bytes) -> bytes:
-    """Проверить картинку и пересохранить: без метаданных (EXIF, геометки), не больше 2560 px по стороне."""
+def _normalize_image(data: bytes, square: int = 0) -> bytes:
+    """Проверить картинку и пересохранить: без метаданных (EXIF, геометки), не больше 2560 px по стороне.
+    square — обрезать по центру до квадрата этой стороны (фото учётной записи)."""
     from PIL import Image, ImageOps, UnidentifiedImageError
 
     Image.MAX_IMAGE_PIXELS = MAX_BG_PIXELS
@@ -133,7 +134,10 @@ def _normalize_image(data: bytes) -> bytes:
         with Image.open(io.BytesIO(data)) as img:
             img = ImageOps.exif_transpose(img)
             img = img.convert("RGB")
-            img.thumbnail((MAX_BG_SIDE, MAX_BG_SIDE))
+            if square:
+                img = ImageOps.fit(img, (square, square))
+            else:
+                img.thumbnail((MAX_BG_SIDE, MAX_BG_SIDE))
             out = io.BytesIO()
             img.save(out, "WEBP", quality=82, method=4)
             return out.getvalue()
@@ -186,3 +190,54 @@ def delete_background(c: Ctx = Depends(ctx)):
     c.user.prefs = raw
     c.db.commit()
     return _out(raw)
+
+
+# ---------- Фото учётной записи ----------
+AVATAR_SIDE = 256
+
+
+class AvatarOut(BaseModel):
+    avatar_version: int
+
+
+def _avatar_key(c: Ctx) -> str:
+    return f"avatars/{c.org}/{c.user.id}.webp"
+
+
+@router.put("/avatar", response_model=AvatarOut)
+async def upload_avatar(file: UploadFile = File(...), c: Ctx = Depends(ctx)):
+    data = await file.read(MAX_BG_BYTES + 1)
+    if len(data) > MAX_BG_BYTES:
+        raise HTTPException(413, "Картинка больше 15 МБ")
+    webp = _normalize_image(data, square=AVATAR_SIDE)
+    get_storage().put(_avatar_key(c), webp, "image/webp")
+    raw = _stored(c)
+    raw["avatar_version"] = int(raw.get("avatar_version", 0) or 0) + 1
+    c.user.prefs = raw
+    audit(c.db, c.org, c.user.id, "user.avatar", "user", c.user.id, bytes=len(webp))
+    c.db.commit()
+    return AvatarOut(avatar_version=raw["avatar_version"])
+
+
+@router.get("/avatar")
+def get_avatar(c: Ctx = Depends(ctx)):
+    if not _stored(c).get("avatar_version"):
+        raise HTTPException(404, "Фото не загружено")
+    try:
+        data = get_storage().get(_avatar_key(c))
+    except Exception:
+        raise HTTPException(404, "Фото не найдено")
+    return Response(data, media_type="image/webp", headers={"Cache-Control": "private, max-age=31536000"})
+
+
+@router.delete("/avatar", response_model=AvatarOut)
+def delete_avatar(c: Ctx = Depends(ctx)):
+    try:
+        get_storage().delete(_avatar_key(c))
+    except Exception:
+        log.warning("avatar delete failed", exc_info=True)
+    raw = _stored(c)
+    raw["avatar_version"] = 0
+    c.user.prefs = raw
+    c.db.commit()
+    return AvatarOut(avatar_version=0)

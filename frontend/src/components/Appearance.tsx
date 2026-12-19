@@ -33,10 +33,10 @@ export const ACCENTS = ['#7C8CFF', '#6CB4EE', '#3FBF84', '#2EC4B6', '#E3B04B', '
 // Готовые наборы: меняют сразу несколько параметров, дальше их можно подстроить.
 export const PRESETS: { id: string; label: string; patch: Partial<Appearance> }[] = [
   { id: 'default', label: 'По умолчанию', patch: DEFAULT_APPEARANCE },
-  { id: 'focus', label: 'Сосредоточенный', patch: { bg_mode: 'none', density: 'compact', accent: '#7C8CFF', contrast: 'normal' } },
-  { id: 'calm', label: 'Спокойный', patch: { bg_mode: 'image', bg_image: 'aurora', dim: 60, panel_opacity: 90, accent: '#2EC4B6', density: 'normal' } },
+  { id: 'focus', label: 'Сосредоточенный', patch: { bg_mode: 'none', accent: '#7C8CFF', contrast: 'normal' } },
+  { id: 'calm', label: 'Спокойный', patch: { bg_mode: 'image', bg_image: 'aurora', dim: 60, panel_opacity: 90, accent: '#2EC4B6' } },
   { id: 'evening', label: 'Вечерний', patch: { bg_mode: 'gradient', gradient: ['#1a1222', '#2a1630', '#141018'], gradient_angle: 120, dim: 30, panel_opacity: 94, accent: '#C38BFF' } },
-  { id: 'readable', label: 'Лучшая читаемость', patch: { bg_mode: 'none', contrast: 'high', font_scale: 110, density: 'comfortable', motion: 'reduce' } },
+  { id: 'readable', label: 'Лучшая читаемость', patch: { bg_mode: 'none', contrast: 'high', font_scale: 110, motion: 'reduce' } },
 ]
 
 // ---------- Применение к странице ----------
@@ -68,7 +68,8 @@ export function applyAppearance(a: Appearance, version: number) {
   set('--accent', a.accent)
   set('--on-accent', luminance(a.accent) > 0.35 ? '#0B0E1A' : '#FFFFFF')
   set('--fs', String(a.font_scale / 100))
-  set('--dens', a.density === 'compact' ? '0.84' : a.density === 'comfortable' ? '1.14' : '1')
+  // Плотность интерфейса больше не настраивается: одна, обычная (поле density в настройках оставлено для совместимости).
+  set('--dens', '1')
   set('--dim', String(a.dim / 100))
   root.classList.toggle('has-bg', !!bg)
   root.classList.toggle('bg-blur', !!bg && a.blur && op < 1)
@@ -160,9 +161,9 @@ export function AppearanceSettings() {
 
       <section className="set-block">
         <div className="set-head"><h2>Фон</h2><span className="muted small">Как выглядит пространство за панелями</span></div>
-        <div className="segmented" role="radiogroup" aria-label="Тип фона">
+        <div className="choice-grid" role="radiogroup" aria-label="Тип фона">
           {([['none', 'Без фона'], ['image', 'Изображение'], ['color', 'Цвет'], ['gradient', 'Градиент']] as const).map(([m, l]) => (
-            <button key={m} role="radio" aria-checked={a.bg_mode === m} className={a.bg_mode === m ? 'on' : ''}
+            <button key={m} role="radio" aria-checked={a.bg_mode === m} className={a.bg_mode === m ? 'btn on' : 'btn'}
               onClick={() => setAppearance({ bg_mode: m })}>{l}</button>
           ))}
         </div>
@@ -235,16 +236,8 @@ export function AppearanceSettings() {
       </section>
 
       <section className="set-block">
-        <div className="set-head"><h2>Текст и плотность</h2></div>
+        <div className="set-head"><h2>Текст</h2></div>
         <div className="row" style={{ gap: 24, alignItems: 'flex-start' }}>
-          <div className="stack-s">
-            <span className="muted small">Плотность интерфейса</span>
-            <div className="segmented" role="radiogroup" aria-label="Плотность">
-              {([['compact', 'Компактно'], ['normal', 'Обычно'], ['comfortable', 'Свободно']] as const).map(([d, l]) => (
-                <button key={d} role="radio" aria-checked={a.density === d} className={a.density === d ? 'on' : ''} onClick={() => setAppearance({ density: d })}>{l}</button>
-              ))}
-            </div>
-          </div>
           <div className="stack-s">
             <span className="muted small">Размер шрифта</span>
             <div className="segmented" role="radiogroup" aria-label="Размер шрифта">

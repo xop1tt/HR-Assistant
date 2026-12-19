@@ -70,6 +70,10 @@ class RouterError(ProviderError):
         self.calls = calls
 
 
+NO_MODEL = ("Модель ИИ не подключена, поэтому анализа нет. Добавьте учётную запись провайдера "
+            "в «Настройки → ИИ и расходы» и назначьте модели.")
+
+
 class Breaker:
     """Провайдер с серией сбоев временно выводится из маршрутизации (в пределах процесса)."""
 
@@ -125,9 +129,17 @@ class AIRouter:
         # id() провайдеров, которых проверка доступности считает лежащими: к ним идём только последними.
         self.unhealthy = unhealthy or set()
 
+    @property
+    def configured(self) -> bool:
+        return bool(self.roles)
+
     @classmethod
-    def from_config(cls, path: Path | None) -> "AIRouter":
+    def from_config(cls, path: Path | None, demo: bool = False) -> "AIRouter":
+        """Без конфига модели нет: анализ не выполняется, пользователь видит это прямо.
+        demo=True (HRA_AI_DEMO) — мок-модель по ключевым словам, только для разработки и тестов."""
         if not path or not Path(path).exists():
+            if not demo:
+                return cls({})
             mock = MockProvider()
             return cls({role: mock for role in ROLES})
         cfg = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -151,6 +163,8 @@ class AIRouter:
         return [p for p in chain if p not in down] + down
 
     def run(self, role: str, request: LLMRequest, schema: type[T]) -> Result:
+        if role not in self.roles:
+            raise ProviderError(NO_MODEL, kind="no_model")
         chain = self.chain(role)
         primary = self.roles[role]
         errors = []

@@ -1,4 +1,4 @@
-import type { AuthConfig, SecurityPolicy, AIBudget, AICatalog, AIModels, Analytics, AIProvider, AIProviderIn, AISettings, AIUsage, AnalysisVersion, AuditEvent, Candidate, CandidateDetail, CandidateListItem, Decision, HistoryEvent, Invite, InviteInfo, Matrix, Metrics, Prefs, QueueItem, RejectReason, RequirementIn, SystemStatus, Today, TransferProgress, VacancyPoolSummary, UploadResult, User, Vacancy, VacancySummary, ResumeSource, ResumeSourceIn, SourceBrief, SourceCatalog, SourceContact, SourceSearchIn, SourceSearchPage } from './types'
+import type { AuthConfig, SecurityPolicy, AIBudget, AICatalog, AIModels, Analytics, AIProvider, AIProviderIn, AISettings, AIUsage, AnalysisVersion, AuditEvent, Candidate, CandidateDetail, ChatMessage, CandidateListItem, Decision, HistoryEvent, Invite, InviteInfo, Matrix, Metrics, Prefs, QueueItem, RecoveryResult, RejectReason, RequirementIn, SystemStatus, Today, TransferProgress, VacancyPoolSummary, UploadResult, User, Vacancy, VacancySummary, ResumeSource, ResumeSourceIn, SourceBrief, SourceCatalog, SourceContact, SourceSearchIn, SourceSearchPage } from './types'
 
 export class ApiError extends Error {
   constructor(message: string, public status: number) { super(message) }
@@ -39,7 +39,19 @@ const json = (method: string, body: unknown): RequestInit => ({
 export const api = {
   authConfig: () => req<AuthConfig>('/auth/config'),
   me: () => req<User>('/auth/me'),
-  login: (email: string, password: string) => req<User>('/auth/login', json('POST', { email, password })),
+  login: (email: string, password: string, remember = false) => req<User>('/auth/login', json('POST', { email, password, remember })),
+  // Режим «на этом компьютере»: мастер первого запуска, код восстановления, забытый пароль.
+  localSetup: (body: { login: string; name: string; password: string }) => req<RecoveryResult>('/auth/local/setup', json('POST', body)),
+  recover: (body: { login: string; recovery_code: string; new_password: string }) => req<RecoveryResult>('/auth/recover', json('POST', body)),
+  newRecoveryCode: (password: string) => req<RecoveryResult>('/auth/recovery-code', json('POST', { password })),
+  updateMe: (body: { name?: string; login?: string; current_password?: string }) => req<User>('/auth/me', json('PATCH', body)),
+  uploadAvatar: (file: File) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return req<{ avatar_version: number }>('/me/avatar', { method: 'PUT', body: fd })
+  },
+  deleteAvatar: () => req<{ avatar_version: number }>('/me/avatar', { method: 'DELETE' }),
+  avatarUrl: (version: number) => `/api/me/avatar?v=${version}`,
   register: (body: { organization: string; name: string; email: string; password: string; setup_token?: string }) => req<User>('/auth/register', json('POST', body)),
   // Сотрудник регистрируется сам, если владелец включил это в «Безопасности». При «с одобрением» входа нет до одобрения.
   join: (body: { name: string; email: string; password: string }) =>
@@ -73,6 +85,9 @@ export const api = {
     return req<UploadResult>(`/vacancies/${vacancyId}/candidates`, { method: 'POST', body: fd })
   },
   candidate: (id: string) => req<CandidateDetail>(`/candidates/${id}`),
+  chat: (id: string) => req<ChatMessage[]>(`/candidates/${id}/chat`),
+  askChat: (id: string, message: string) => req<ChatMessage[]>(`/candidates/${id}/chat`, json('POST', { message })),
+  clearChat: (id: string) => req<void>(`/candidates/${id}/chat`, { method: 'DELETE' }),
   allCandidates: () => req<CandidateListItem[]>('/candidates'),
   prefs: () => req<Prefs>('/me/prefs'),
   savePrefs: (body: Pick<Prefs, 'appearance' | 'ui'>) => req<Prefs>('/me/prefs', json('PUT', body)),
@@ -123,6 +138,7 @@ export const api = {
   aiCatalog: () => req<AICatalog>('/ai/catalog'),
   aiModels: (id: string) => req<AIModels>(`/ai/providers/${id}/models`),
   testAiProvider: (id: string, model: string) => req<{ ok: boolean; message: string }>(`/ai/providers/${id}/test`, json('POST', { model })),
+  aiStatus: () => req<{ source: 'organization' | 'server'; roles: Record<string, { provider: string; model: string }> }>('/ai/status'),
   aiBudget: () => req<AIBudget>('/ai/budget'),
   aiUsageMonth: (month?: string) => req<AIUsage>(`/ai/usage${month ? `?month=${month}` : ''}`),
   sourceCatalog: () => req<SourceCatalog>('/sources/catalog'),

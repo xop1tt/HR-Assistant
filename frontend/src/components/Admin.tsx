@@ -22,6 +22,9 @@ const ACTIONS: Record<string, string> = {
   'candidate.view': 'Просмотр карточки кандидата', 'auth.logout_all': 'Выход на всех устройствах',
   'auth.password_expired': 'Истёк срок пароля', 'user.sessions_end': 'Завершены сеансы пользователя',
   'organization.security': 'Изменена политика безопасности', 'audit.export': 'Выгрузка журнала',
+  'candidate.chat': 'Вопрос ИИ по резюме', 'candidate.chat_clear': 'Очищен чат по резюме', 'user.profile': 'Изменена учётная запись',
+  'user.avatar': 'Изменено фото', 'auth.local_setup': 'Настроена учётная запись', 'auth.password_recover': 'Пароль восстановлен по коду',
+  'auth.recovery_code': 'Выпущен новый код восстановления',
 }
 
 const PERIODS = [{ d: 7, l: '7 дней' }, { d: 30, l: '30 дней' }, { d: 90, l: '90 дней' }, { d: 365, l: 'Год' }, { d: 0, l: 'Всё время' }]
