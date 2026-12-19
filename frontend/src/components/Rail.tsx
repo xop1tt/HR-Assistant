@@ -2,7 +2,7 @@ import type { User } from '../types'
 import type { Route } from '../router'
 import { Icon, type IconName } from './Icon'
 import { MenuButton } from './Overlay'
-import { SOURCE_LINK, initials } from './TopBar'
+import { initials } from './TopBar'
 
 // Полоса разделов слева: сверху учётная запись, затем разделы с количеством, внизу настройки.
 // Кнопка сворачивания внизу.
@@ -32,9 +32,8 @@ export function Rail({ user, route, vacancyId, counts, collapsed, onToggle, sett
           {(close) => <>
             <div className="menu-head">{user.local_mode ? 'Работа на этом компьютере, данные хранятся здесь' : `${user.email} · ${user.organization_name}`}</div>
             {!user.local_mode && <button className="menu-item" role="menuitem" onClick={() => { close(); go({ page: 'settings', section: 'account' }) }}><Icon name="user" />Учётная запись</button>}
-            <button className="menu-item" role="menuitem" onClick={() => { close(); go({ page: 'settings', section: 'appearance' }) }}><Icon name="palette" />Внешний вид</button>
+            {user.local_mode && <button className="menu-item" role="menuitem" onClick={() => { close(); go({ page: 'settings' }) }}><Icon name="gear" />Настройки</button>}
             {!user.local_mode && <button className="menu-item" role="menuitem" onClick={() => { close(); onChangePassword() }}><Icon name="lock" />Сменить пароль</button>}
-            <a className="menu-item" role="menuitem" href={SOURCE_LINK} target="_blank" rel="noreferrer" onClick={close}><Icon name="code" />Исходный код (AGPL-3.0)</a>
             {!user.local_mode && <><div className="menu-sep" /><button className="menu-item" role="menuitem" onClick={() => { close(); onLogout() }}><Icon name="logout" />Выйти</button></>}
           </>}
         </MenuButton>

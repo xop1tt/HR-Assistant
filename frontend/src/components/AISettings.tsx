@@ -37,9 +37,23 @@ export function BudgetBar({ b }: { b: AIBudget }) {
 }
 
 // Предупреждение о бюджете для всех пользователей: с порога и до исчерпания.
+// Предупреждения над рабочими экранами: модель не подключена; бюджет на ИИ или суточный лимит на исходе.
 export function BudgetNotice({ admin, onOpen }: { admin: boolean; onOpen: () => void }) {
   const [b, setB] = useState<AIBudget | null>(null)
-  useEffect(() => { api.aiBudget().then(setB).catch(() => setB(null)) }, [])
+  const [noModel, setNoModel] = useState(false)
+  useEffect(() => {
+    api.aiBudget().then(setB).catch(() => setB(null))
+    api.aiStatus().then((s) => setNoModel(Object.keys(s.roles).length === 0)).catch(() => setNoModel(false))
+  }, [])
+  if (noModel) {
+    return (
+      <div className="notice n-warn" role="status">
+        <span className="grow"><b>Модель ИИ не подключена.</b> Резюме загружаются, но не анализируются: баллов, выводов и вопросов
+          к интервью не будет. {admin ? 'Подключите модель, и анализ можно будет повторить.' : 'Попросите владельца подключить модель.'}</span>
+        {admin && <button className="btn" onClick={onOpen}>Подключить модель</button>}
+      </div>
+    )
+  }
   if (!b) return null
   const limitHit = b.user_daily_limit > 0 && b.used_24h >= b.user_daily_limit
   if (!b.warn && !limitHit) return null
@@ -156,7 +170,9 @@ export function AISettings({ onClose }: { onClose: () => void }) {
         <div className={own ? 'ok-box' : 'notice n-info'}>
           {own
             ? <>Анализы идут через ваших провайдеров: {ROLES.filter((r) => s.roles[r.id]).map((r) => `${r.label.toLowerCase()} — ${providerName(s.roles[r.id]!.provider_id)} · ${s.roles[r.id]!.model}`).join('; ')}.</>
-            : demo
+            : Object.keys(s.server_roles).length === 0
+              ? <span><b>Модель ИИ не подключена.</b> Резюме не анализируются, пока вы не добавите учётную запись провайдера ниже и не назначите модели.</span>
+              : demo
               ? <span><b>Сейчас работает демонстрационная модель.</b> Она сверяет резюме с требованиями по ключевым словам, без нейросети, поэтому оценки приблизительные. Для настоящего анализа добавьте учётную запись провайдера ниже и назначьте модели.</span>
               : <>Сейчас работают {builtIn}: {Object.entries(s.server_roles).map(([k, v]) => `${ROLES.find((r) => r.id === k)?.label.toLowerCase() ?? k} — ${v.provider} · ${v.model}`).join('; ')}. Чтобы платить своему провайдеру и видеть расход в рублях, добавьте его ниже и назначьте модели.</>}
         </div>

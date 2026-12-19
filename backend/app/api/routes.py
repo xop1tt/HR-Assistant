@@ -141,7 +141,7 @@ def extract_requirements(body: s.ExtractIn, c: Ctx = Depends(ctx)):
         data = analysis_service.extract_requirements(body.description, db=c.db, org=c.org, user_id=c.user.id)
         c.db.commit()
     except ProviderError as exc:
-        if exc.kind == "policy":
+        if exc.kind in ("policy", "no_model"):
             raise HTTPException(409, str(exc))
         raise HTTPException(502, "Модель недоступна, попробуйте позже или добавьте требования вручную")
     return s.ExtractOut(requirements=[s.RequirementIn(text=r.text, kind=r.kind) for r in data.requirements])
@@ -377,7 +377,7 @@ def second_opinion(candidate_id: str, c: Ctx = Depends(ctx)):
         raise HTTPException(409, str(exc))
     except ProviderError as exc:
         c.db.commit()  # расход токенов уже записан
-        if exc.kind == "policy":
+        if exc.kind in ("policy", "no_model"):
             raise HTTPException(409, str(exc))
         raise HTTPException(502, "Вторая модель недоступна или ответила некорректно, попробуйте позже")
     audit(c.db, c.org, c.user.id, "candidate.second_opinion", "candidate", cand.id)
@@ -491,7 +491,7 @@ def make_vacancy_summary(vacancy_id: str, c: Ctx = Depends(ctx)):
         raise HTTPException(409, str(exc))
     except ProviderError as exc:
         c.db.commit()
-        if exc.kind == "policy":
+        if exc.kind in ("policy", "no_model"):
             raise HTTPException(409, str(exc))
         raise HTTPException(502, "Модель недоступна или ответила некорректно, попробуйте позже")
     audit(c.db, c.org, c.user.id, "vacancy.summary", "vacancy", v.id)

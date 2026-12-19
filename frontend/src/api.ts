@@ -123,6 +123,7 @@ export const api = {
   aiCatalog: () => req<AICatalog>('/ai/catalog'),
   aiModels: (id: string) => req<AIModels>(`/ai/providers/${id}/models`),
   testAiProvider: (id: string, model: string) => req<{ ok: boolean; message: string }>(`/ai/providers/${id}/test`, json('POST', { model })),
+  aiStatus: () => req<{ source: 'organization' | 'server'; roles: Record<string, { provider: string; model: string }> }>('/ai/status'),
   aiBudget: () => req<AIBudget>('/ai/budget'),
   aiUsageMonth: (month?: string) => req<AIUsage>(`/ai/usage${month ? `?month=${month}` : ''}`),
   sourceCatalog: () => req<SourceCatalog>('/sources/catalog'),

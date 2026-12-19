@@ -12,11 +12,12 @@ import { Users } from './Users'
 import { OrgView } from './Admin'
 import { SecuritySettings } from './Security'
 import { SourcesSettings } from './ResumeSources'
+import { SOURCE_LINK } from './TopBar'
 
 // Настройки — окно поверх рабочего места с затемнённым фоном: слева разделы, справа выбранный раздел.
 // Разделы для организации видит только владелец; в режиме «на этом компьютере» нет пользователей.
 // В настольной программе «Состояние системы» есть у всех: там обновления программы.
-type Sec = { id: SettingsSection; label: string; icon: IconName; group: 'me' | 'org' }
+type Sec = { id: SettingsSection; label: string; icon: IconName; group: 'me' | 'org' | 'about' }
 
 export function sectionsFor(user: User): Sec[] {
   const admin = user.role === 'admin'
@@ -32,6 +33,7 @@ export function sectionsFor(user: User): Sec[] {
     admin && { id: 'data', label: 'Журнал и хранение резюме', icon: 'shield', group: 'org' },
     admin && user.local_mode && { id: 'transfer', label: 'Перенос на сервер', icon: 'server', group: 'org' },
     admin && { id: 'system', label: 'Состояние системы', icon: 'pulse', group: 'org' },
+    { id: 'about', label: 'О программе', icon: 'code', group: 'about' },
   ]
   return all.filter(Boolean) as Sec[]
 }
@@ -58,6 +60,8 @@ export function SettingsModal({ user, section, go, onClose, onChangePassword, on
           {secs.filter((x) => x.group === 'me').map(link)}
           {secs.some((x) => x.group === 'org') && <div className="rail-sec">{user.local_mode ? 'Программа и данные' : 'Для организации'}</div>}
           {secs.filter((x) => x.group === 'org').map(link)}
+          <div className="rail-sec" aria-hidden="true" />
+          {secs.filter((x) => x.group === 'about').map(link)}
         </nav>
         <div className="settings-content" key={cur.id} tabIndex={-1} data-autofocus>
           <button className="icon-btn settings-close" aria-label="Закрыть настройки" title="Закрыть (Esc)" onClick={onClose}><Icon name="x" /></button>
@@ -71,6 +75,7 @@ export function SettingsModal({ user, section, go, onClose, onChangePassword, on
             {cur.id === 'security' && <SecuritySettings onClose={onClose} />}
             {cur.id === 'data' && <Sheet title="Журнал и хранение резюме" onClose={onClose}><OrgView /></Sheet>}
             {cur.id === 'transfer' && <TransferDialog onClose={onClose} onProgram={() => open('app')} />}
+            {cur.id === 'about' && <Sheet title="О программе" onClose={onClose}><AboutSection /></Sheet>}
             {cur.id === 'system' && <Sheet title={cur.label} onClose={onClose}>
               {isDesktop() && <UpdatesBlock />}
               <ConnectionWarning user={user} />
@@ -240,6 +245,22 @@ function ConnectionWarning({ user }: { user: User }) {
     Сервер открыт по http без шифрования: пароли и данные кандидатов передаются по сети открытым текстом.
     Включите HTTPS на сервере (инструкция в DEPLOY.md).
   </p>
+}
+
+// ---------- О программе: версия, лицензия, исходный код ----------
+function AboutSection() {
+  const d = useDesktop()
+  return (
+    <section className="set-block">
+      <h2>AI-ассистент рекрутера</h2>
+      {d && <p style={{ margin: 0 }}>Версия {d.app_version}</p>}
+      <p className="muted small" style={{ margin: 0 }}>
+        Программа распространяется по лицензии AGPL-3.0: исходный код открыт, его можно изучать и изменять.
+        Для использования без условий AGPL есть коммерческая лицензия.
+      </p>
+      <div className="row"><a className="btn" href={SOURCE_LINK} target="_blank" rel="noreferrer"><Icon name="code" />Исходный код на GitHub</a></div>
+    </section>
+  )
 }
 
 function AccountSection({ user, onChangePassword, onSignedOut }: { user: User; onChangePassword: () => void; onSignedOut: () => void }) {

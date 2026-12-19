@@ -13,6 +13,7 @@ os.environ["HRA_ALLOW_SIGNUP"] = "true"
 os.environ["HRA_COOKIE_SECURE"] = "false"
 os.environ["HRA_JOBS_MODE"] = "inline"
 os.environ.pop("HRA_AI_CONFIG_PATH", None)
+os.environ["HRA_AI_DEMO"] = "true"  # мок-модель: тесты не ходят к настоящим провайдерам
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 FIXTURES = Path(__file__).parent / "fixtures"

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from ..ai import prompts
 from ..ai.base import LLMRequest, ProviderError
-from ..ai.router import AIRouter, RouterError
+from ..ai.router import NO_MODEL, AIRouter, RouterError
 from ..ai.schemas import CandidateAnalysis, ExtractedRequirements, RequirementCheck, VacancySummaryAI
 from ..config import get_settings
 from ..models import Analysis, Candidate
@@ -25,7 +25,7 @@ STATUS_VALUE = {"yes": 1.0, "claimed": 0.75, "unknown": 0.5, "no": 0.0}
 @lru_cache
 def get_router() -> AIRouter:
     """Маршрутизатор из конфига сервера: для организаций без своих настроек ИИ."""
-    return AIRouter.from_config(get_settings().ai_config_path)
+    return AIRouter.from_config(get_settings().ai_config_path, demo=get_settings().ai_demo)
 
 
 def router_for(db: Session | None, org: str | None) -> AIRouter:
@@ -121,7 +121,9 @@ def input_hash(router: AIRouter, role: str, request: LLMRequest) -> str:
     import hashlib
     import json
 
-    p = router.roles[role]
+    p = router.roles.get(role)
+    if p is None:
+        raise ProviderError(NO_MODEL, kind="no_model")
     data = [prompts.PROMPT_VERSION, p.name, getattr(p, "base_url", ""), p.model, request.system, request.user]
     return hashlib.sha256(json.dumps(data, ensure_ascii=False).encode()).hexdigest()
 
@@ -351,9 +353,9 @@ def run_analysis_job(org_id: str, payload: dict) -> None:
             analyze_candidate(db, cand, user_id=payload.get("user_id"), fresh=bool(payload.get("fresh")),
                               full=bool(payload.get("full")))
         except ProviderError as exc:
-            if exc.kind != "policy":
+            if exc.kind not in ("policy", "no_model"):
                 raise
-            # Политика ПДн не изменится от повтора: показываем причину сразу.
+            # Политика ПДн или отсутствие модели не изменятся от повтора: показываем причину сразу.
             db.rollback()
             cand.status, cand.error = "error", str(exc)
             db.commit()

@@ -35,6 +35,8 @@ x-backend: &backend
     HRA_SESSION_TTL_HOURS: ${HRA_SESSION_TTL_HOURS:-12}
     HRA_COOKIE_SECURE: ${COOKIE_SECURE:-true}
     HRA_AI_CONFIG_PATH: ${HRA_AI_CONFIG_PATH:-}
+    # Только для проверки стенда: демонстрационная модель без нейросети. В проде не включайте.
+    HRA_AI_DEMO: ${HRA_AI_DEMO:-false}
     # Шифрует ключи API, которые владелец вводит в «Настройках ИИ». Без него свои ключи не сохраняются.
     HRA_SECRET_KEY: ${HRA_SECRET_KEY:-}
     HRA_AI_ALLOW_PRIVATE_HOSTS: ${HRA_AI_ALLOW_PRIVATE_HOSTS:-false}

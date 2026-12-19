@@ -397,6 +397,7 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border: 1px soli
 input[type=number] { background: var(--card); color: var(--ink); }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; word-break: break-all; }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.main-body > .notice { margin-bottom: 16px; }
 .notice { display: flex; gap: 12px; align-items: center; padding: 12px 14px; border-radius: 8px; }
 .n-warn { background: var(--warn-bg); color: var(--warn); }
 .n-bad { background: var(--bad-bg); color: var(--bad); }
@@ -664,6 +665,10 @@ html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after 
 .toolbar .sp { flex: 1; }
 .toolbar input[type=search] { width: 220px; min-height: 32px; }
 .toolbar select { min-height: 32px; }
+/* Выбор из нескольких вариантов отдельными кнопками равной ширины на всю строку. */
+.choice-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+.choice-grid .btn { justify-content: center; width: 100%; }
+.choice-grid .btn.on { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
 .segmented { display: inline-flex; border: 1px solid var(--line2); border-radius: var(--r-sm); overflow: hidden; background: var(--card); max-width: 100%; flex-wrap: wrap; }
 .segmented button { min-height: calc(31px * var(--dens)); padding: 0 12px; border: 0; border-right: 1px solid var(--line2); background: none; color: var(--ink2); font: inherit; cursor: pointer; white-space: nowrap; }
 .segmented button:last-child { border-right: 0; }
