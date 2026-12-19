@@ -15,7 +15,7 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![React + TypeScript](https://img.shields.io/badge/React-TypeScript-61DAFB?logo=react&logoColor=black)
 ![PostgreSQL + RLS](https://img.shields.io/badge/PostgreSQL-RLS-4169E1?logo=postgresql&logoColor=white)
-![Tauri](https://img.shields.io/badge/Tauri-Windows-24C8DB?logo=tauri&logoColor=white)
+![WinUI 3](https://img.shields.io/badge/WinUI_3-Windows-0078D4?logo=windows&logoColor=white)
 
 [Возможности](#возможности) •
 [Быстрый старт](#быстрый-старт) •
@@ -109,7 +109,7 @@ backend/   FastAPI + SQLAlchemy
   app/jobs.py     очередь фоновых задач в БД, воркер: python -m app.worker
   alembic/        миграции; 0002 включает Row Level Security по organization_id
 frontend/  React + Vite + TypeScript; в проде статику раздаёт Caddy (HTTPS, прокси /api)
-desktop/   настольная программа на Tauri и локальный движок (desktop/engine)
+desktop/   настольная программа на WinUI 3 (desktop/winui) и локальный движок (desktop/engine)
 deploy/    прод на одном сервере: docker-compose.prod.yml, .env.example, бэкапы
 scripts/   smoke_test.py для проверки стенда, release/ для выпуска версий
 docs/      развёртывание, безопасность и 152-ФЗ, качество, релизы, план
@@ -184,7 +184,8 @@ HRA_DB_APP_ROLE=hra_app pytest
 
 ## Настольная программа
 
-`desktop/` содержит программу для Windows (10 и 11, x64) на Tauri. Установщики лежат в
+`desktop/` содержит программу для Windows (10 и 11, x64) на WinUI 3 (C#, .NET 10) с интерфейсом
+в WebView2. Установщики лежат в
 [релизах](https://github.com/xop1tt/HR-Assistant/releases). Главное окно открывается сразу,
 адрес сервера при запуске не нужен.
 

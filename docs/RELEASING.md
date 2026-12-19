@@ -1,6 +1,6 @@
 # Выпуск версий и каналы обновлений
 
-Настольная программа (Tauri, `desktop/`) работает на этом компьютере со встроенным локальным
+Настольная программа (WinUI 3, `desktop/winui`) работает на этом компьютере со встроенным локальным
 движком или открывает веб-интерфейс сервера компании и сама обновляется из выбранного канала. Версии по [SemVer](https://semver.org/lang/ru/). Два канала:
 
 | Канал | Откуда | Теги | Кто получает |
@@ -147,15 +147,19 @@ Smart App Control пропускает файлы с действительно�
 ## Разработка программы
 
 ```bash
-cd desktop && npm ci --ignore-scripts
-npm run dev        # окно настроек на Vite + программа в режиме разработки
+cd desktop && npm ci --ignore-scripts && npm run ui:build   # стартовая страница и настройки
+cd winui && dotnet test                                     # тесты логики (на любой системе)
+dotnet run --project src/HrAssistant.Desktop                # программа (только Windows)
 ```
+
+Подробнее о проекте — [desktop/winui/README.md](../desktop/winui/README.md).
 
 Локальный движок собирается отдельно: `python desktop/engine/build.py` (нужны зависимости
 `backend/requirements.txt` и `desktop/engine/requirements.txt`), проверка —
 `python desktop/engine/smoke.py desktop/engine/dist/hra-engine`. Отладочная сборка берёт его из
-`HRA_ENGINE_DIR=desktop/engine/dist/hra-engine`; в релизе папка попадает в установщик через
-`src-tauri/tauri.engine.json`. Для режима сервера в разработке укажите в настройках
+`HRA_ENGINE_DIR=desktop/engine/dist/hra-engine`; в релизе папку кладёт рядом с программой
+`desktop/winui/package.py`, он же собирает установщик NSIS и MSI
+(`python desktop/winui/package.py --version X.Y.Z --out out [--msi]`, нужны NSIS 3 и .NET 10 SDK). Для режима сервера в разработке укажите в настройках
 `http://localhost:5173` (фронтенд из `frontend/`). В отладочной
 сборке для проверки обновлений можно задать `HRA_DEBUG_MANIFEST_URL` и
 `HRA_DEBUG_DOWNLOAD_PREFIX` (откуда разрешено скачивать установщик; в отладке допускается http).

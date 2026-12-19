@@ -12,8 +12,6 @@ deploy/backups/
 deploy/*.log
 backend/VERSION
 desktop/dist/
-desktop/src-tauri/target/
-desktop/src-tauri/gen/
 desktop/engine/dist/
 desktop/engine/build/
 desktop/winui/**/bin/

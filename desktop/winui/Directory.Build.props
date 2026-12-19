@@ -13,5 +13,9 @@
     <!-- Сведения о git в сборке не нужны (и не читаются для репозиториев с SHA-256). -->
     <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- Известные уязвимости пакетов NuGet, в том числе косвенных, ломают сборку (TreatWarningsAsErrors). -->
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <NuGetAuditLevel>low</NuGetAuditLevel>
   </PropertyGroup>
 </Project>

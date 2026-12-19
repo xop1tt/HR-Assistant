@@ -4,7 +4,7 @@
 2. Упаковывает backend (FastAPI + SQLite) в папку desktop/engine/dist/hra-engine с помощью PyInstaller.
 3. Кладёт интерфейс рядом: dist/hra-engine/web.
 
-Программа (Tauri) берёт эту папку в ресурсы установщика (src-tauri/tauri.engine.json)
+Программа (desktop/winui) берёт эту папку в установщик (desktop/winui/package.py)
 и запускает движок, когда работает без сервера. Нужны Python 3.12+ с зависимостями
 backend/requirements.txt и pyinstaller, Node 20+.
 """

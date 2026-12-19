@@ -137,15 +137,13 @@ def test_signing_without_secrets_is_noop(monkeypatch, tmp_path, capsys):
     assert sign.main(["--check"]) == 1
 
 
-def test_custom_sign_command_and_tauri_config(tmp_path):
+def test_custom_sign_command(tmp_path):
     f = tmp_path / "dir with space" / "hra-engine.exe"
     assert sign.custom_command("CodeSignTool sign -input_file_path={file} -override", f) == \
         ["CodeSignTool", "sign", f"-input_file_path={f}", "-override"]
     assert sign.custom_command("tool {file}", f) == ["tool", str(f)]
     with pytest.raises(SystemExit):
         sign.custom_command("tool sign", f)
-    cfg = sign.tauri_config(SCRIPTS / "sign_windows.py")["bundle"]["windows"]["signCommand"]
-    assert cfg["args"][-1] == "%1" and cfg["args"][0].endswith("sign_windows.py")
 
 
 def test_signable_files(tmp_path):
