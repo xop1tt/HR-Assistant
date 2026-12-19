@@ -38,3 +38,10 @@ updates:
     directories: [/backend, /frontend]
     target-branch: beta
     schedule: { interval: weekly }
+  - package-ecosystem: gomod
+    # Caddy для образа веб-сервера (frontend/caddy): сама версия Caddy и исправления в его библиотеках.
+    directory: /frontend/caddy
+    target-branch: beta
+    schedule: { interval: weekly }
+    groups:
+      caddy-deps: { patterns: ["*"] }

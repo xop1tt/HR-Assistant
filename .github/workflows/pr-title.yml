@@ -10,6 +10,11 @@ on:
 permissions:
   contents: read
 
+# Повторный запуск для той же ветки или PR отменяет устаревший.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   conventional-title:
     runs-on: ubuntu-latest

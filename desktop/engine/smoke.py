@@ -29,7 +29,8 @@ def main() -> None:
            "HRA_STORAGE_DIR": str(data / "files"), "HRA_LOCAL_TOKEN": token,
            "HRA_SECRET_KEY": os.urandom(32).hex(), "HRA_STATIC_DIR": str(engine / "web"),
            "HRA_AI_DEMO": "true"}  # проверка без нейросети: демонстрационная модель
-    proc = subprocess.Popen([str(exe), "--port", str(port)], env=env, cwd=data, stdin=subprocess.PIPE)
+    # Bandit B603: свой собранный движок, аргументы без shell.
+    proc = subprocess.Popen([str(exe), "--port", str(port)], env=env, cwd=data, stdin=subprocess.PIPE)  # nosec B603
     base = f"http://127.0.0.1:{port}"
     jar = http.cookiejar.CookieJar()
     web = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), urllib.request.ProxyHandler({}))
@@ -51,10 +52,12 @@ def main() -> None:
                 time.sleep(0.5)
         else:
             sys.exit("движок не ответил за 60 секунд")
-        assert b"<div id=\"root\"" in call("/") or b"id=\"root\"" in call("/"), "нет интерфейса"
+        # Bandit B101: проверка в тесте сборки.
+        assert b"<div id=\"root\"" in call("/") or b"id=\"root\"" in call("/"), "нет интерфейса"  # nosec B101
         call(f"/api/auth/local?token={token}")
         me = json.loads(call("/api/auth/me"))
-        assert me["local_mode"] and me["role"] == "admin", me
+        # Bandit B101: проверка в тесте сборки.
+        assert me["local_mode"] and me["role"] == "admin", me  # nosec B101
         v = json.loads(call("/api/vacancies", {"title": "Python", "description": "",
                                                "requirements": [{"text": "Python", "kind": "must"}]}))
         boundary = "hra-smoke"
@@ -67,7 +70,8 @@ def main() -> None:
             if cands and cands[0]["status"] in ("done", "error"):
                 break
             time.sleep(0.5)
-        assert cands[0]["status"] == "done", cands
+        # Bandit B101: проверка в тесте сборки.
+        assert cands[0]["status"] == "done", cands  # nosec B101
         print(f"Движок работает: анализ готов, балл {cands[0]['score']}")
     finally:
         proc.stdin.close()  # программа закрылась — движок должен завершиться сам
