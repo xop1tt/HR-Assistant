@@ -64,6 +64,7 @@ def main() -> None:
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--msi", action="store_true", help="ещё и MSI (только стабильные версии: в MSI версия из цифр)")
     ap.add_argument("--engine", type=Path, default=DESKTOP / "engine" / "dist" / "hra-engine")
+    ap.add_argument("--app", type=Path, help="готовая сборка программы (dotnet publish) вместо новой; для проверки в CI")
     a = ap.parse_args()
 
     out = a.out.resolve()
@@ -71,14 +72,18 @@ def main() -> None:
     if app.exists():
         shutil.rmtree(app)
     out.mkdir(parents=True, exist_ok=True)
-    if not (DESKTOP / "dist" / "start.html").is_file():
+    if a.app:
+        shutil.copytree(a.app, app)
+    elif not (DESKTOP / "dist" / "start.html").is_file():
         sys.exit("Нет страниц программы: выполните npm run ui:build в desktop/")
-    if not (a.engine / "hra-engine.exe").is_file():
+    if not (app / "engine").exists() and not (a.engine / "hra-engine.exe").is_file():
         sys.exit(f"Нет движка в {a.engine}: выполните python desktop/engine/build.py")
 
-    run("dotnet", "publish", HERE / "src" / "HrAssistant.Desktop", "-c", "Release",
-        f"-p:Version={a.version}", f"-p:FileVersion={numeric(a.version)}", "-o", app)
-    shutil.copytree(a.engine, app / "engine")
+    if not a.app:
+        run("dotnet", "publish", HERE / "src" / "HrAssistant.Desktop", "-c", "Release",
+            f"-p:Version={a.version}", f"-p:FileVersion={numeric(a.version)}", "-o", app)
+    if not (app / "engine").exists():
+        shutil.copytree(a.engine, app / "engine")
     # Отладочные символы в установщике не нужны.
     for pdb in app.rglob("*.pdb"):
         pdb.unlink()

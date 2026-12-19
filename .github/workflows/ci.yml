@@ -146,13 +146,14 @@ jobs:
         run: cp -r engine/dist/hra-engine ../out/HR-Assistant/engine
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: HR-Assistant-WinUI-portable, path: out/HR-Assistant, retention-days: 7 }
-      - name: Установщик MSI собирается
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with: { global-json-file: desktop/winui/global.json }
+      - name: Установщики NSIS и MSI собираются
         # MSI выпускается только в стабильном канале (слияние в main): без этой проверки ошибка
         # в его настройке (WiX) всплыла бы уже при выпуске стабильной версии.
         run: |
-          npm ci --ignore-scripts
-          npx tauri build --ci --config '{"version":"0.0.1"}' --config src-tauri/tauri.engine.json --bundles msi
-          ls -la src-tauri/target/release/bundle/msi/
+          python winui/package.py --version 0.0.1 --app ../out/HR-Assistant --out ../out/pkg --msi
+          ls -la ../out/pkg
 
   stack:
     # Прод-стенд целиком, как на VPS: образы из Dockerfile, PostgreSQL с ролью приложения
