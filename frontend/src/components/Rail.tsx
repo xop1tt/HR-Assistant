@@ -42,7 +42,7 @@ export function Rail({ user, route, vacancyId, counts, collapsed, onToggle, sett
       {link('home', 'Сегодня', route.page === 'today', () => go({ page: 'today' }))}
       {link('brief', 'Вакансии', route.page === 'vacancies' || route.page === 'triage', () => go({ page: 'vacancies' }), { count: counts.vacancies })}
       {link('users', 'Кандидаты', route.page === 'candidates', () => go({ page: 'candidates' }), { count: counts.candidates })}
-      {link('cols', 'Сравнение', route.page === 'compare', () => vacancyId && go({ page: 'compare', vacancyId }),
+      {link('cols', 'Матрица', route.page === 'compare', () => vacancyId && go({ page: 'compare', vacancyId }),
         { disabled: !vacancyId, title: vacancyId ? (inVacancy ? 'Матрица кандидатов этой вакансии' : 'Матрица последней открытой вакансии') : 'Сначала откройте вакансию' })}
       {link('chart', 'Отчёты', route.page === 'reports', () => go({ page: 'reports' }))}
       <div className="rail-bottom">

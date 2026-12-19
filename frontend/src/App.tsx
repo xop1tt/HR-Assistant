@@ -239,11 +239,13 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
         <div className="page-actions">
           <button className="btn" onClick={() => go({ page: 'triage', vacancyId: vacancy.id })}><Icon name="check" />Разбор по одному</button>
           <button className="btn" onClick={() => go({ page: 'compare', vacancyId: vacancy.id })}>Матрица</button>
-          <a className="btn" href={api.matrixXlsxUrl(vacancy.id)}><Icon name="download" />Excel</a>
-          <button className="btn" onClick={() => setSourcing(true)}><Icon name="search" />Найти на площадках</button>
           <button className="btn primary" disabled={uploading} onClick={pickFiles}>{uploading ? 'Загружаем…' : 'Загрузить резюме'}</button>
+          {/* Редкие действия — в меню «…», чтобы в шапке оставались ежедневные: загрузка и разбор. */}
           <MenuButton label="Действия с вакансией" listClassName="right">
             {(close) => <>
+              <button className="menu-item" role="menuitem" onClick={() => { close(); setSourcing(true) }}><Icon name="search" />Найти на площадках</button>
+              <a className="menu-item" role="menuitem" href={api.matrixXlsxUrl(vacancy.id)} onClick={close}><Icon name="download" />Скачать в Excel</a>
+              <div className="menu-sep" role="separator" />
               <button className="menu-item" role="menuitem" onClick={() => { close(); setEditOpen(true) }}><Icon name="edit" />Изменить требования</button>
               <button className="menu-item" role="menuitem" onClick={() => { close(); duplicate(vacancy.id) }}><Icon name="copy" />Создать копию</button>
               {stale > 0 && <button className="menu-item" role="menuitem" onClick={() => { close(); reanalyzeStale() }}><Icon name="refresh" />Пересчитать устаревшие ({stale})</button>}
