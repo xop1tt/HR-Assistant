@@ -129,7 +129,7 @@ def sign(files: list[Path], skip_signed: bool) -> int:
         # Пароль и ключи не печатаются: только имена файлов.
         print("  " + ", ".join(f.name for f in chunk), flush=True)
         # Bandit B603: команда подписи из секрета владельца, без shell.
-        r = subprocess.run(cmd)  # nosec B603
+        r = subprocess.run(cmd)  # nosec B603  # nosemgrep
         if r.returncode != 0:
             print(f"Ошибка подписи (код {r.returncode})", file=sys.stderr)
             return r.returncode
