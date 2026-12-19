@@ -37,7 +37,8 @@ jobs:
     defaults: { run: { working-directory: backend } }
     services:
       postgres:
-        image: postgres:17
+        # Закреплён по digest (zizmor: unpinned-images); обновлять вместе с тегом.
+        image: postgres:17@sha256:6525076e7f52379c00944325cbe0c01d649cc01a505e24d9873b2a5199cadb30
         env:
           POSTGRES_DB: hra_test
           POSTGRES_USER: hra_owner

@@ -96,7 +96,8 @@ def finish_login(db: Session, src: ResumeSource, code: str, verifier: str) -> No
 
 
 def disconnect(src: ResumeSource) -> None:
-    src.access_token_enc = src.refresh_token_enc = ""
+    # Bandit B105: очистка токенов при отключении.
+    src.access_token_enc = src.refresh_token_enc = ""  # nosec B105
     src.token_expires_at = None
     src.account = None
     src.status, src.status_error = "disconnected", ""

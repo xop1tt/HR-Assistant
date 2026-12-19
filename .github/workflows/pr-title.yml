@@ -10,6 +10,12 @@ on:
 permissions:
   contents: read
 
+# Запуски для одного PR идут по очереди. Без отмены: правка описания PR запускает проверку заново,
+# и отменённый запуск висел бы в PR серым крестиком.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
 jobs:
   conventional-title:
     runs-on: ubuntu-latest

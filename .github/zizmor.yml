@@ -1,0 +1,6 @@
+# Настройки zizmor (workflow Security, job «GitHub Actions»). У каждого исключения — причина.
+rules:
+  anonymous-definition:
+    # Имена job используются как имена обязательных проверок в правилах веток (backend, frontend,
+    # review, analyze …). Добавить job `name:` — значит переименовать проверки и сломать правила.
+    disable: true
