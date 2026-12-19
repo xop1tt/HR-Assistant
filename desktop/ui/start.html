@@ -22,9 +22,14 @@
         <p id="error" class="error small pre" role="alert"></p>
         <div class="row">
           <button id="retry" class="btn primary" type="button">Повторить</button>
-          <button id="settings" class="btn" type="button">Настройки</button>
+          <button id="local" class="btn" type="button" hidden>Работать на этом компьютере</button>
           <button id="logs" class="btn" type="button">Папка журналов</button>
         </div>
+        <p id="local-hint" class="muted small" hidden>
+          Вакансии и резюме будут храниться на этом компьютере. Адрес сервера можно поменять потом:
+          «Настройки → Программа».
+        </p>
+        <p id="action-error" class="error small" role="alert" hidden></p>
       </div>
     </div>
   </main>

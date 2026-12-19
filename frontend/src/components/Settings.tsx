@@ -56,7 +56,7 @@ export function SettingsModal({ user, section, go, onClose, onChangePassword, on
           <div className="settings-title">Настройки</div>
           <div className="rail-sec">Для вас</div>
           {secs.filter((x) => x.group === 'me').map(link)}
-          {secs.some((x) => x.group === 'org') && <div className="rail-sec">Для организации</div>}
+          {secs.some((x) => x.group === 'org') && <div className="rail-sec">{user.local_mode ? 'Программа и данные' : 'Для организации'}</div>}
           {secs.filter((x) => x.group === 'org').map(link)}
         </nav>
         <div className="settings-content" key={cur.id} tabIndex={-1} data-autofocus>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import type { Analytics, AuditEvent, Decision, Recommendation, User } from '../types'
-import { plural } from '../ui'
+import { plural, useLocal } from '../ui'
 import { rub } from './AISettings'
 import { REJECT_REASONS } from './RejectDialog'
 import { Icon } from './Icon'
@@ -198,6 +198,8 @@ export function OrgView() {
   const [due, setDue] = useState<number | null>(null)
   const [saved, setSaved] = useState(false)
   const [audit, setAudit] = useState<AuditEvent[]>([])
+  // На этом компьютере работает один человек: столбец «Кто» показывал бы служебный адрес owner@local.
+  const local = useLocal()
   const [error, setError] = useState('')
   const [from, setFrom] = useState(() => new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10))
   const [to, setTo] = useState(() => new Date().toISOString().slice(0, 10))
@@ -242,11 +244,11 @@ export function OrgView() {
       </div>
       <div className="audit">
         <table className="users">
-          <thead><tr><th>Когда</th><th>Кто</th><th>Действие</th></tr></thead>
+          <thead><tr><th>Когда</th>{!local && <th>Кто</th>}<th>Действие</th></tr></thead>
           <tbody>{audit.map((a) => (
             <tr key={a.id}>
               <td className="small">{new Date(a.created_at).toLocaleString('ru-RU')}</td>
-              <td className="small">{a.user_email}</td>
+              {!local && <td className="small">{a.user_email}</td>}
               <td className="small">{ACTIONS[a.action] ?? a.action}{typeof a.details.reason === 'string' ? ` (${REASON_LABEL[a.details.reason] ?? a.details.reason}${typeof a.details.comment === 'string' ? `: ${a.details.comment}` : ''})` : ''}</td>
             </tr>
           ))}</tbody>

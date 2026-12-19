@@ -3,7 +3,7 @@ import { api } from '../api'
 import { applyFilters, groupOf, type Filters } from '../listing'
 import { MAX_COMPARE } from '../router'
 import type { Candidate, Column, Decision, Matrix, RejectReason, Requirement, Status } from '../types'
-import { plural } from '../ui'
+import { plural, REC_RULE } from '../ui'
 import { Icon } from './Icon'
 import { MenuButton, useConfirm, useToast } from './Overlay'
 import { RejectDialog } from './RejectDialog'
@@ -193,7 +193,7 @@ export function CandidateTable({ candidates, requirements, matrix, filters, onFi
         <span><i style={{ background: 'var(--info)' }} />заявлено без фактов</span>
         <span><i style={{ background: 'var(--unk-bg)', boxShadow: 'inset 0 0 0 1px var(--line2)' }} />нет данных</span>
         <span><i style={{ background: 'var(--bad)' }} />не соответствует</span>
-        <span className="faint">Балл — совпадение с требованиями вакансии, а не вероятность успеха кандидата.</span>
+        <span className="faint">Балл — совпадение с требованиями вакансии, а не вероятность успеха кандидата. {REC_RULE}</span>
       </div>
 
       {selected.length > 0 && (
