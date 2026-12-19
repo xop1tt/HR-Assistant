@@ -12,8 +12,6 @@
     <Copyright>AGPL-3.0-only</Copyright>
     <!-- Сведения о git в сборке не нужны (и не читаются для репозиториев с SHA-256). -->
     <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
-    <!-- Версии всех пакетов NuGet закреплены в packages.lock.json. -->
-    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
   </PropertyGroup>
 </Project>
