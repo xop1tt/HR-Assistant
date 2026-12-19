@@ -4,12 +4,12 @@ import { Icon, type IconName } from './Icon'
 import { MenuButton } from './Overlay'
 import { Avatar } from './Account'
 
-// Полоса разделов слева: сверху учётная запись, затем разделы с количеством, внизу настройки.
+// Полоса разделов слева: сверху учётная запись (в её меню — учётная запись, настройки и выход), затем разделы.
 // Кнопка сворачивания внизу.
-export function Rail({ user, route, vacancyId, counts, collapsed, onToggle, settingsOpen, go, onChangePassword, onLogout }: {
+export function Rail({ user, route, vacancyId, counts, collapsed, onToggle, go, onLogout }: {
   user: User; route: Route; vacancyId: string | null; counts: { vacancies: number; candidates: number }
-  collapsed: boolean; onToggle: () => void; settingsOpen?: boolean; go: (r: Route) => void
-  onChangePassword: () => void; onLogout: () => void
+  collapsed: boolean; onToggle: () => void; go: (r: Route) => void
+  onLogout: () => void
 }) {
   const inVacancy = route.page === 'vacancies' && !!route.vacancyId
   const link = (icon: IconName, label: string, on: boolean, onClick: () => void, opts: { count?: number; disabled?: boolean; title?: string } = {}) => (
@@ -32,8 +32,7 @@ export function Rail({ user, route, vacancyId, counts, collapsed, onToggle, sett
           {(close) => <>
             <div className="menu-head">{user.local_mode ? 'Работа на этом компьютере, данные хранятся здесь' : `${user.email} · ${user.organization_name}`}</div>
             <button className="menu-item" role="menuitem" onClick={() => { close(); go({ page: 'settings', section: 'account' }) }}><Icon name="user" />Учётная запись</button>
-            <button className="menu-item" role="menuitem" onClick={() => { close(); go({ page: 'settings', section: 'appearance' }) }}><Icon name="gear" />Настройки</button>
-            <button className="menu-item" role="menuitem" onClick={() => { close(); onChangePassword() }}><Icon name="lock" />Сменить пароль</button>
+            <button className="menu-item" role="menuitem" onClick={() => { close(); go({ page: 'settings' }) }}><Icon name="gear" />Настройки</button>
             <div className="menu-sep" /><button className="menu-item" role="menuitem" onClick={() => { close(); onLogout() }}><Icon name="logout" />Выйти</button>
           </>}
         </MenuButton>
@@ -45,7 +44,6 @@ export function Rail({ user, route, vacancyId, counts, collapsed, onToggle, sett
         { disabled: !vacancyId, title: vacancyId ? (inVacancy ? 'Матрица кандидатов этой вакансии' : 'Матрица последней открытой вакансии') : 'Сначала откройте вакансию' })}
       {link('chart', 'Отчёты', route.page === 'reports', () => go({ page: 'reports' }))}
       <div className="rail-bottom">
-        {link('gear', 'Настройки', !!settingsOpen || route.page === 'settings', () => go({ page: 'settings' }))}
         {link(collapsed ? 'expand' : 'collapse', collapsed ? 'Развернуть меню' : 'Свернуть меню', false, onToggle)}
       </div>
     </nav>

@@ -352,10 +352,10 @@ function Workspace({ user, onUser, onLogout, onChangePassword }: {
     <LocalContext.Provider value={!!user.local_mode}>
     <div className={prefs.ui.rail_collapsed ? 'shell rail-collapsed' : 'shell'}>
       <div className="shell-row">
-        <Rail user={user} route={route} vacancyId={vacancyId} go={go} settingsOpen={!!settings}
+        <Rail user={user} route={route} vacancyId={vacancyId} go={go}
           counts={{ vacancies: vacancies.length, candidates: totalCandidates }}
           collapsed={prefs.ui.rail_collapsed} onToggle={toggleRail}
-          onChangePassword={onChangePassword} onLogout={onLogout} />
+          onLogout={onLogout} />
         <div className="frame">
           {topbar}
           <div className="frame-body">
