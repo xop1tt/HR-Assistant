@@ -18,7 +18,7 @@
     <Icon Id="AppIcon" SourceFile="!(bindpath.Source)\Assets\icon.ico" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon" />
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/xop1tt/HR-Assistant" />
-    <Property Id="ARPNOMODIFY" Value="1" />
+    <!-- ARPNOMODIFY уже задаёт WixUI_Minimal. -->
     <Property Id="ARPNOREPAIR" Value="1" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
