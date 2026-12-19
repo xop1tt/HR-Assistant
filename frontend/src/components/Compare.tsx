@@ -25,8 +25,7 @@ export function Compare({ matrix, filters, selected, onToggle, onOpen }: {
     <div className="stack-s">
       <div className="row between no-print">
         <span className="muted small">
-          {isFiltered(filters) ? `Показано ${rows.length} из ${matrix.rows.length}. ` : ''}
-          Отметьте 2–{MAX_COMPARE} кандидатов, чтобы сравнить их рядом.
+          {isFiltered(filters) ? `Показано ${rows.length} из ${matrix.rows.length}.` : ''}
         </span>
         <label className="switch small"><input type="checkbox" checked={diffOnly} onChange={(e) => setDiffOnly(e.target.checked)} /> Только различия</label>
       </div>

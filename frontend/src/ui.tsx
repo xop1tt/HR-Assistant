@@ -5,6 +5,24 @@ import type { Decision, Recommendation, Status } from './types'
 export const OwnerContext = createContext(false)
 export const useOwner = () => useContext(OwnerContext)
 
+// Работа на этом компьютере (локальный движок): тексты про «сервер компании» и «организацию» там не к месту.
+export const LocalContext = createContext(false)
+export const useLocal = () => useContext(LocalContext)
+
+/** Почему ИИ дал такую рекомендацию: правило из backend (analysis.score) — обязательные требования и пороги 75/50. */
+export function recReason(rec: Recommendation, score: number, failedMust: string[]): string {
+  if (rec === 'bad') {
+    return failedMust.length
+      ? `Не выполнено обязательное: ${failedMust.map((t) => `«${t}»`).join(', ')}. Тогда балл не важен.`
+      : `Балл ${score} ниже 50.`
+  }
+  if (rec === 'mid') return `Балл ${score}: от 50 до 74. Обязательные требования не нарушены, но многое не подтверждено.`
+  return `Балл ${score}: от 75, обязательные требования не нарушены.`
+}
+
+/** Правило рекомендации одной строкой — для легенд под списками. */
+export const REC_RULE = 'Рекомендован — балл от 75; под вопросом — от 50 до 74; не рекомендован — ниже 50 или не выполнено обязательное требование.'
+
 export const REC: Record<Recommendation, { label: string; cls: string }> = {
   good: { label: 'рекомендован к интервью', cls: 'tag-good' },
   mid: { label: 'под вопросом', cls: 'tag-mid' },

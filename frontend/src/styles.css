@@ -56,6 +56,8 @@ a { color: var(--accent); }
 .reqs summary { cursor: pointer; font-weight: 600; min-height: 32px; }
 .reqs ul { margin: 4px 0 0; padding-left: 18px; }
 .empty { display: grid; place-items: center; min-height: 240px; color: var(--muted); text-align: center; }
+/* Пустое состояние внутри блока настроек: без большой дыры на полэкрана. */
+.empty.small { min-height: 96px; }
 
 .bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .bar > div { height: 100%; background: var(--accent); }
@@ -626,6 +628,7 @@ html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after 
 .dtable-wrap { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); overflow: auto; }
 .dtable { width: 100%; border-collapse: collapse; }
 .dtable th { position: sticky; top: 0; z-index: 1; background: var(--card); text-align: left; font-size: calc(11px * var(--fs)); font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; padding: calc(9px * var(--dens)) 14px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.dtable.wrap-head th { white-space: normal; }
 .dtable td { padding: calc(10px * var(--dens)) 14px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .dtable tbody tr:last-child td { border-bottom: 0; }
 .dtable tbody tr { cursor: pointer; }

@@ -58,7 +58,7 @@ export function TodayPage({ user, vacancies, go, onNew }: { user: User; vacancie
         <section className="panel-card" aria-labelledby="t-att">
           <header><h2 id="t-att">Что требует внимания</h2><span className="muted small">{rows.length} {plural(rows.length, 'вакансия', 'вакансии', 'вакансий')}</span></header>
           {rows.length === 0 ? <div className="panel-empty">Новых резюме, ошибок и кандидатов без решения нет.</div> : (
-            <div className="dtable-wrap"><table className="dtable">
+            <div className="dtable-wrap"><table className="dtable wrap-head">
               <thead><tr><th>Вакансия</th><th className="num">Ждут решения</th><th className="num">Новые за сутки</th><th>Состояние</th><th className="act" /></tr></thead>
               <tbody>{rows.map((v) => (
                 <tr key={v.id} onClick={() => go({ page: 'vacancies', vacancyId: v.id })}>

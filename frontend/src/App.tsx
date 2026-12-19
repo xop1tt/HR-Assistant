@@ -28,7 +28,7 @@ import type { Candidate, CandidateDetail, Matrix, User, Vacancy, VacancySummary 
 import { onDesktopOpen } from './desktop'
 
 import { MAX_COMPARE, useRoute, type Route, type SettingsSection } from './router'
-import { OwnerContext } from './ui'
+import { LocalContext, OwnerContext } from './ui'
 
 
 export default function App() {
@@ -340,6 +340,7 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
 
   return (
     <OwnerContext.Provider value={admin}>
+    <LocalContext.Provider value={!!user.local_mode}>
     <div className={prefs.ui.rail_collapsed ? 'shell rail-collapsed' : 'shell'}>
       <div className="shell-row">
         <Rail user={user} route={route} vacancyId={vacancyId} go={go} settingsOpen={!!settings}
@@ -374,6 +375,7 @@ function Workspace({ user, onLogout, onChangePassword }: { user: User; onLogout:
         setWizard(false); await loadVacancies(); openVacancy(id)
       }} />}
     </div>
+    </LocalContext.Provider>
     </OwnerContext.Provider>
   )
 }

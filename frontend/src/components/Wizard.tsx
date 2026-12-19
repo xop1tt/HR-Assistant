@@ -113,7 +113,7 @@ export function Wizard({ onDone, onCancel }: { onDone: (vacancyId: string) => vo
         <footer className="wizard-foot">
           {step > 0 && <button className="btn" disabled={busy} onClick={() => setStep(step - 1)}>Назад</button>}
           <span className="grow" />
-          {step === 0 && <button className="btn primary" disabled={busy || !title.trim()} onClick={goRequirements}>{busy ? 'Выделяем требования…' : 'Далее'}</button>}
+          {step === 0 && <button className="btn primary" disabled={busy || !title.trim()} title={!title.trim() ? 'Сначала укажите название вакансии' : undefined} onClick={goRequirements}>{busy ? 'Выделяем требования…' : 'Далее'}</button>}
           {step === 1 && <button className="btn primary" onClick={() => setStep(2)}>Далее</button>}
           {step === 2 && <button className="btn primary" onClick={() => setStep(3)}>Далее</button>}
           {step === 3 && <button className="btn primary" disabled={busy} onClick={finish}>{busy ? 'Создаём…' : files.length && !noReqs ? 'Создать и запустить анализ' : 'Создать вакансию'}</button>}

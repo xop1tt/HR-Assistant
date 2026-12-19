@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import type { AnalysisResult, CandidateDetail, Decision, RejectReason, Requirement, RequirementCheck } from '../types'
-import { DECISION, REC, STATUS_LABEL, StatusIcon, useOwner } from '../ui'
+import { DECISION, REC, STATUS_LABEL, StatusIcon, recReason, useOwner } from '../ui'
 import { CandidateHistory } from './CandidateHistory'
 import { Icon } from './Icon'
 import { RejectDialog } from './RejectDialog'
@@ -97,6 +97,7 @@ export function Report({ cand, requirements, active, onActivate, onChanged, onDe
   const items: Item[] = requirements.map((req, i) => ({ req, check: byId.get(req.id), n: i + 1 }))
   const count = (s: string) => items.filter((x) => (x.check?.status ?? 'unknown') === s).length
   const rec = REC[a.recommendation]
+  const failedMust = items.filter((x) => x.req.kind === 'must' && x.check?.status === 'no').map((x) => x.req.text)
   const spans = cand.evidence_spans ?? {}
 
   const copyQuestions = async () => {
@@ -143,6 +144,7 @@ export function Report({ cand, requirements, active, onActivate, onChanged, onDe
           <div className="score-big" aria-label={`${a.score} из 100`}><b>{a.score}</b><span>/ 100</span></div>
           <div className="score-note">совпадение с требованиями вакансии, это не вероятность успеха кандидата</div>
           <div className={`small b ${rec.cls}-fg`}>ИИ: {rec.label}</div>
+          <div className="score-note">{recReason(a.recommendation, a.score, failedMust)}</div>
         </div>
         {onClose && <CloseBtn onClick={onClose} />}
       </header>

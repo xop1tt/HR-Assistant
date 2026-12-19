@@ -54,7 +54,7 @@ export function AccountsSection({ providers, catalog, secretReady, onChanged, on
       <p className="muted small">У одного провайдера может быть несколько учётных записей, например разные ключи для отделов или резервная. Ключи хранятся зашифрованными и после сохранения не показываются. Доступность проверяется каждые 5 минут.</p>
       {!secretReady && <div className="notice n-warn">На сервере не задан HRA_SECRET_KEY, поэтому ключи сохранить нельзя. Его задаёт тот, кто разворачивал сервер (см. docs/DEPLOY.md).</div>}
       {providers.length === 0
-        ? <div className="empty small">Учётных записей пока нет: анализы идут через модели сервера.</div>
+        ? <div className="empty small">Учётных записей пока нет: анализы идут через встроенные модели (см. выше).</div>
         : <table className="users ai-accounts">
           <thead><tr><th>Учётная запись</th><th>Подключение</th><th>Ключ</th><th>Данные</th><th>Состояние</th><th /></tr></thead>
           <tbody>{providers.map((p) => {

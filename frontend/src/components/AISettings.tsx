@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import type { AIBudget, AICatalog, AIModels, AIPolicy, AIPreset, AIPrice, AIRole, AIRoleSetting, AISettings as Settings, AIUsage } from '../types'
-import { plural } from '../ui'
+import { plural, useLocal } from '../ui'
 import { AccountsSection, templateOf } from './AIAccounts'
 import { Sheet } from './Overlay'
 
@@ -59,6 +59,7 @@ export function BudgetNotice({ admin, onOpen }: { admin: boolean; onOpen: () => 
 
 export function AISettings({ onClose }: { onClose: () => void }) {
   const [s, setS] = useState<Settings | null>(null)
+  const local = useLocal()
   const [budget, setBudget] = useState<AIBudget | null>(null)
   const [usage, setUsage] = useState<AIUsage | null>(null)
   const [roles, setRoles] = useState<Partial<Record<AIRole, AIRoleSetting>>>({})
@@ -144,6 +145,9 @@ export function AISettings({ onClose }: { onClose: () => void }) {
   }
 
   const own = s.source === 'organization'
+  // Мок-модель: анализ по ключевым словам без нейросети (демо). Говорим об этом прямо.
+  const demo = !own && Object.values(s.server_roles).every((v) => v.provider === 'mock')
+  const builtIn = local ? 'встроенные модели программы' : 'модели сервера'
   const providerName = (id: string) => s.providers.find((p) => p.id === id)?.name ?? '—'
 
   return (
@@ -152,7 +156,9 @@ export function AISettings({ onClose }: { onClose: () => void }) {
         <div className={own ? 'ok-box' : 'notice n-info'}>
           {own
             ? <>Анализы идут через ваших провайдеров: {ROLES.filter((r) => s.roles[r.id]).map((r) => `${r.label.toLowerCase()} — ${providerName(s.roles[r.id]!.provider_id)} · ${s.roles[r.id]!.model}`).join('; ')}.</>
-            : <>Сейчас работают модели сервера: {Object.entries(s.server_roles).map(([k, v]) => `${ROLES.find((r) => r.id === k)?.label.toLowerCase() ?? k} — ${v.provider} · ${v.model}`).join('; ')}. Чтобы платить своему провайдеру и видеть расход в рублях, добавьте его ниже и назначьте модели.</>}
+            : demo
+              ? <span><b>Сейчас работает демонстрационная модель.</b> Она сверяет резюме с требованиями по ключевым словам, без нейросети, поэтому оценки приблизительные. Для настоящего анализа добавьте учётную запись провайдера ниже и назначьте модели.</span>
+              : <>Сейчас работают {builtIn}: {Object.entries(s.server_roles).map(([k, v]) => `${ROLES.find((r) => r.id === k)?.label.toLowerCase() ?? k} — ${v.provider} · ${v.model}`).join('; ')}. Чтобы платить своему провайдеру и видеть расход в рублях, добавьте его ниже и назначьте модели.</>}
         </div>
         {budget && <div className="stats">
           <div><div className="score">{rub(budget.spent)}</div><div className="muted small">потрачено в этом месяце{budget.budget ? ` из ${rub(budget.budget)}` : ''}</div>
