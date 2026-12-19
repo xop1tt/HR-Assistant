@@ -31,7 +31,7 @@ getrandom = "0.4"
 
 # Политика администратора в реестре (HKLM/HKCU\SOFTWARE\Policies\HR Assistant). Уже есть в дереве зависимостей.
 [target.'cfg(windows)'.dependencies]
-windows-registry = "0.6"
+windows-registry = "0.101"
 
 [profile.release]
 codegen-units = 1
