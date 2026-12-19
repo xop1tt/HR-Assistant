@@ -12,7 +12,8 @@
 
 Не создавайте публичный issue. Сообщите приватно через
 **Security → Report a vulnerability** на странице репозитория
-(GitHub Private Vulnerability Reporting).
+(GitHub Private Vulnerability Reporting):
+https://github.com/xop1tt/HR-Assistant/security/advisories/new
 
 Укажите, что затронуто, шаги воспроизведения и возможные последствия.
 Мы подтвердим получение в течение 3 рабочих дней и сообщим план исправления

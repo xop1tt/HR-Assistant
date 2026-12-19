@@ -6,12 +6,19 @@ import http.cookiejar
 import json
 import os
 import socket
-import subprocess
+# Проверка запускает собранный движок.
+import subprocess  # nosec B404
 import sys
 import tempfile
 import time
 import urllib.request
 from pathlib import Path
+
+
+def check(ok: bool, detail: object) -> None:
+    """Явная проверка вместо assert: assert исчезает при запуске python -O."""
+    if not ok:
+        sys.exit(f"проверка не прошла: {detail}")
 
 
 def free_port() -> int:
@@ -29,7 +36,9 @@ def main() -> None:
            "HRA_STORAGE_DIR": str(data / "files"), "HRA_LOCAL_TOKEN": token,
            "HRA_SECRET_KEY": os.urandom(32).hex(), "HRA_STATIC_DIR": str(engine / "web"),
            "HRA_AI_DEMO": "true"}  # проверка без нейросети: демонстрационная модель
-    proc = subprocess.Popen([str(exe), "--port", str(port)], env=env, cwd=data, stdin=subprocess.PIPE)
+    # Запускается только что собранный движок с окружением проверки (без оболочки): так и задумано.
+    # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
+    proc = subprocess.Popen([str(exe), "--port", str(port)], env=env, cwd=data, stdin=subprocess.PIPE)  # nosec B603
     base = f"http://127.0.0.1:{port}"
     jar = http.cookiejar.CookieJar()
     web = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), urllib.request.ProxyHandler({}))
@@ -51,10 +60,11 @@ def main() -> None:
                 time.sleep(0.5)
         else:
             sys.exit("движок не ответил за 60 секунд")
-        assert b"<div id=\"root\"" in call("/") or b"id=\"root\"" in call("/"), "нет интерфейса"
+        # Явные проверки вместо assert: assert исчезает при запуске python -O, и проверка прошла бы молча.
+        check(b"id=\"root\"" in call("/"), "нет интерфейса")
         call(f"/api/auth/local?token={token}")
         me = json.loads(call("/api/auth/me"))
-        assert me["local_mode"] and me["role"] == "admin", me
+        check(me["local_mode"] and me["role"] == "admin", me)
         v = json.loads(call("/api/vacancies", {"title": "Python", "description": "",
                                                "requirements": [{"text": "Python", "kind": "must"}]}))
         boundary = "hra-smoke"
@@ -67,7 +77,7 @@ def main() -> None:
             if cands and cands[0]["status"] in ("done", "error"):
                 break
             time.sleep(0.5)
-        assert cands[0]["status"] == "done", cands
+        check(bool(cands) and cands[0]["status"] == "done", cands)
         print(f"Движок работает: анализ готов, балл {cands[0]['score']}")
     finally:
         proc.stdin.close()  # программа закрылась — движок должен завершиться сам

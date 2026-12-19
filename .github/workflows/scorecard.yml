@@ -1,19 +1,28 @@
 name: OpenSSF Scorecard
+# Оценка OpenSSF Scorecard публикуется только для ветки по умолчанию (beta): на main действие
+# падает с «Only the default branch beta is supported», поэтому запуск — по push в beta.
 on:
   push:
-    branches: [main]
+    branches: [beta]
   schedule:
     - cron: "17 5 * * 1"
   workflow_dispatch:
 
-permissions: read-all
+permissions:
+  contents: read
+
+concurrency:
+  group: scorecard-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   analysis:
     runs-on: ubuntu-latest
     permissions:
-      security-events: write
-      id-token: write
+      contents: read
+      actions: read            # проверки Scorecard читают историю запусков workflow
+      security-events: write   # отчёт во вкладку Code scanning
+      id-token: write          # подпись результатов для публикации на api.securityscorecards.dev
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -22,5 +31,5 @@ jobs:
           results_file: results.sarif
           results_format: sarif
           publish_results: true
-      - uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with: { sarif_file: results.sarif }

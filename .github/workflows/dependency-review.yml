@@ -6,6 +6,11 @@ on:
 permissions:
   contents: read
 
+# Новый запуск для той же ветки или PR отменяет устаревший.
+concurrency:
+  group: dependency-review-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   review:
     runs-on: ubuntu-latest

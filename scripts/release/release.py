@@ -21,7 +21,8 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import subprocess
+# Скрипт выпуска вызывает git.
+import subprocess  # nosec B404
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -115,7 +116,8 @@ class Commit:
 
 
 def git(*args: str) -> str:
-    return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout
+    # git из PATH раннера, аргументы — свои, без оболочки.
+    return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout  # nosec B603 B607
 
 
 def all_tags() -> list[tuple[Version, str]]:

@@ -168,7 +168,7 @@ jobs:
     permissions:
       contents: write        # создать тег и GitHub Release
       id-token: write        # подписать происхождение сборки
-      attestations: write
+      attestations: write    # сохранить подписанное происхождение сборки (attestation)
     env:
       VERSION: ${{ needs.plan.outputs.version }}
       TAG: ${{ needs.plan.outputs.tag }}

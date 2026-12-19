@@ -28,7 +28,7 @@ jobs:
       - name: Тест качества на эталонном наборе (мок, проверка конвейера)
         run: python -m app.quality --runs 2 --out quality-report.json >> "$GITHUB_STEP_SUMMARY"
       - name: Аудит зависимостей Python
-        run: pip install pip-audit && pip-audit -r requirements.txt -r requirements-ner.txt --strict
+        run: pip install "pip-audit==2.10.1" && pip-audit -r requirements.txt -r requirements-ner.txt --strict
 
   backend-postgres:
     # Тот же набор тестов на PostgreSQL: проверяет миграции и политики RLS.
@@ -37,7 +37,8 @@ jobs:
     defaults: { run: { working-directory: backend } }
     services:
       postgres:
-        image: postgres:17
+        # Закреплён по дайджесту (тег — для читателя). Обновлять вручную вместе с docker-compose.yml.
+        image: postgres:17@sha256:6525076e7f52379c00944325cbe0c01d649cc01a505e24d9873b2a5199cadb30
         env:
           POSTGRES_DB: hra_test
           POSTGRES_USER: hra_owner

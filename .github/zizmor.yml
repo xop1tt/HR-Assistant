@@ -1,0 +1,7 @@
+# Настройки zizmor (workflow Security, job «GitHub Actions»).
+rules:
+  anonymous-definition:
+    # Имя job совпадает с его ключом (backend, frontend, desktop…): эти имена видны в проверках PR и
+    # в правилах защиты веток. Отдельное поле name: дублировало бы ключ и при расхождении ломало бы
+    # обязательные проверки, поэтому правило выключено.
+    disable: true

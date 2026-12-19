@@ -63,8 +63,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      pages: write
-      id-token: write
+      pages: write      # опубликовать манифесты обновлений на GitHub Pages
+      id-token: write   # удостоверение для развёртывания Pages
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

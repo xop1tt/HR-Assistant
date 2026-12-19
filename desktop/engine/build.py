@@ -11,7 +11,8 @@ backend/requirements.txt и pyinstaller, Node 20+.
 import argparse
 import os
 import shutil
-import subprocess
+# Сборка запускает PyInstaller.
+import subprocess  # nosec B404
 import sys
 from pathlib import Path
 

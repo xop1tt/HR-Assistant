@@ -10,6 +10,11 @@ on:
 permissions:
   contents: read
 
+# Новый запуск для той же ветки или PR отменяет устаревший.
+concurrency:
+  group: pr-title-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   conventional-title:
     runs-on: ubuntu-latest

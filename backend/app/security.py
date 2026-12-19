@@ -28,7 +28,8 @@ def verify_password(password_hash: str | None, password: str) -> bool:
 
 
 # Политика безопасности организации (Organization.security). Пустое значение = эти значения.
-SECURITY_DEFAULTS: dict[str, int] = {
+# Здесь числа политики паролей, а не сами пароли (Bandit B105 срабатывает на слово password в ключе).
+SECURITY_DEFAULTS: dict[str, int] = {  # nosec B105
     "idle_minutes": 0,            # выход при бездействии; 0 — не выходить (сессия всё равно живёт session_ttl_hours)
     "password_min_length": MIN_PASSWORD_LENGTH,
     "password_classes": 2,        # сколько разных групп символов: строчные, прописные, цифры, прочие

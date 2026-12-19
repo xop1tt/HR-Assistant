@@ -28,7 +28,8 @@ import glob
 import json
 import os
 import shlex
-import subprocess
+# Подпись запускает signtool, nuget или свою команду.
+import subprocess  # nosec B404
 import sys
 import tempfile
 from pathlib import Path
@@ -75,7 +76,9 @@ def azure_dlib() -> Path:
     dlibs = sorted(WORK.glob(f"{DLIB_PACKAGE}*/bin/x64/Azure.CodeSigning.Dlib.dll"))
     if not dlibs:
         WORK.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["nuget", "install", DLIB_PACKAGE, "-OutputDirectory", str(WORK), "-NonInteractive"], check=True)
+        # nuget из PATH раннера Windows, аргументы свои, без оболочки.
+        cmd = ["nuget", "install", DLIB_PACKAGE, "-OutputDirectory", str(WORK), "-NonInteractive"]
+        subprocess.run(cmd, check=True)  # nosec B603 B607
         dlibs = sorted(WORK.glob(f"{DLIB_PACKAGE}*/bin/x64/Azure.CodeSigning.Dlib.dll"))
     if not dlibs:
         raise SystemExit(f"В пакете {DLIB_PACKAGE} нет Azure.CodeSigning.Dlib.dll")
@@ -106,7 +109,7 @@ def sign_args(m: str) -> list[str]:
 
 def is_signed(file: Path) -> bool:
     """Уже подписан доверенной подписью (Python и его библиотеки подписаны PSF, системные — Microsoft)."""
-    r = subprocess.run([signtool(), "verify", "/pa", "/q", str(file)], capture_output=True)
+    r = subprocess.run([signtool(), "verify", "/pa", "/q", str(file)], capture_output=True)  # nosec B603
     return r.returncode == 0
 
 
@@ -126,7 +129,10 @@ def sign(files: list[Path], skip_signed: bool) -> int:
             else args + [str(f) for f in chunk]
         # Пароль и ключи не печатаются: только имена файлов.
         print("  " + ", ".join(f.name for f in chunk), flush=True)
-        r = subprocess.run(cmd)
+        # Команда — signtool или WINDOWS_SIGN_COMMAND из секретов репозитория (её задаёт владелец),
+        # без оболочки; путь к файлу передаётся отдельным аргументом.
+        # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
+        r = subprocess.run(cmd)  # nosec B603
         if r.returncode != 0:
             print(f"Ошибка подписи (код {r.returncode})", file=sys.stderr)
             return r.returncode

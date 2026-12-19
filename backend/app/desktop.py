@@ -53,7 +53,8 @@ def _watch_parent() -> None:
     try:
         while sys.stdin.buffer.read(1024):
             pass
-    except Exception:
+    # Любая ошибка чтения stdin значит, что программы больше нет: выходим ниже.
+    except Exception:  # nosec B110
         pass
     os._exit(0)
 
