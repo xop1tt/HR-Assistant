@@ -127,7 +127,7 @@ export function Triage({ vacancy, candidates, filters, detail, candId, go, onCha
   return (
     <div className="triage">
       <div className="triage-bar no-print">
-        <button className="btn-link small" onClick={exit}>← Выйти</button>
+        <button className="btn-link small" onClick={exit} title="Закончить разбор и вернуться к списку кандидатов. Принятые решения сохранены.">← К списку</button>
         <div className="triage-pos" aria-live="polite"><b>{idx + 1}</b> из {queue.length}</div>
         <div className="triage-prog" aria-hidden="true">
           {queue.map((id, i) => <span key={id} className={`tp ${done[id] ? 'd-' + done[id] : ''} ${i === idx ? 'cur' : ''}`} />)}

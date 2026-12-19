@@ -9,7 +9,7 @@ fn main() {
             "check_now",
             "install_update",
             "retry_open",
-            "open_settings_window",
+            "use_local",
             "open_log_folder",
         ]),
     ))

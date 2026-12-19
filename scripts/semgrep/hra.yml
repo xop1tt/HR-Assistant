@@ -1,0 +1,144 @@
+# Свои правила Semgrep для HR-Assistant: инварианты безопасности этого кода. Проверка в CI (workflow Security)
+# падает на любом срабатывании. Если исключение оправдано, поставьте рядом комментарий
+# «# nosemgrep: <id> — причина» (в TS/TSX — «// nosemgrep: <id> — причина»).
+# Тесты правил: semgrep --test scripts/semgrep/ (файлы hra.py и hra.tsx рядом).
+rules:
+  - id: hra-endpoint-without-auth
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Обработчик API без входа: нет Depends(ctx), Depends(admin_ctx) или Depends(current_session).
+      Публичные адреса (здоровье, вход, приглашения) помечайте «# nosemgrep: hra-endpoint-without-auth — причина».
+    paths:
+      include: [backend/app/api/]
+    patterns:
+      - pattern-either:
+          - pattern: |
+              @router.$METHOD(...)
+              def $F(...):
+                  ...
+          - pattern: |
+              @router.$METHOD(...)
+              async def $F(...):
+                  ...
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^(get|post|put|patch|delete)$
+      - pattern-not: |
+          @router.$METHOD(...)
+          def $F(..., $C: Ctx = Depends(ctx), ...):
+              ...
+      - pattern-not: |
+          @router.$METHOD(...)
+          def $F(..., $C: Ctx = Depends(admin_ctx), ...):
+              ...
+      - pattern-not: |
+          @router.$METHOD(...)
+          def $F(..., $S: AuthSession = Depends(current_session), ...):
+              ...
+      - pattern-not: |
+          @router.$METHOD(...)
+          async def $F(..., $C: Ctx = Depends(ctx), ...):
+              ...
+      - pattern-not: |
+          @router.$METHOD(...)
+          async def $F(..., $C: Ctx = Depends(admin_ctx), ...):
+              ...
+
+  - id: hra-httpx-follow-redirects
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Переадресации в запросах к внешним адресам выключены: с ними проверка адреса (SSRF, app/netguard.py)
+      проходит для одного хоста, а запрос уходит на другой.
+    pattern-either:
+      - pattern: httpx.$M(..., follow_redirects=True, ...)
+      - pattern: httpx.Client(..., follow_redirects=True, ...)
+      - pattern: httpx.AsyncClient(..., follow_redirects=True, ...)
+
+  - id: hra-tls-verify-disabled
+    languages: [python]
+    severity: ERROR
+    message: Проверка TLS-сертификата отключена. Для своего корневого сертификата есть HRA_AI_CA_BUNDLE и HRA_SOURCES_CA_BUNDLE.
+    pattern-either:
+      - pattern: $F(..., verify=False, ...)
+      - pattern: ssl._create_unverified_context(...)
+
+  - id: hra-subprocess-shell
+    languages: [python]
+    severity: ERROR
+    message: Команда через shell. Передавайте список аргументов без shell=True.
+    pattern-either:
+      - pattern: subprocess.$F(..., shell=True, ...)
+      - pattern: os.system(...)
+      - pattern: os.popen(...)
+
+  - id: hra-unsafe-deserialization
+    languages: [python]
+    severity: ERROR
+    message: Небезопасная десериализация (выполнение кода из данных).
+    pattern-either:
+      - pattern: pickle.loads(...)
+      - pattern: pickle.load(...)
+      - pattern: yaml.load(...)
+      - pattern: marshal.loads(...)
+      - pattern: eval(...)
+      - pattern: exec(...)
+
+  - id: hra-xml-parse-untrusted
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Разбор XML из файла пользователя без запрета DTD (XML-бомба, внешние сущности).
+      Используйте docformats._parse_no_dtd.
+    paths:
+      exclude: [backend/app/services/docformats.py]
+    pattern-either:
+      - pattern: xml.etree.ElementTree.fromstring(...)
+      - pattern: xml.etree.ElementTree.parse(...)
+      - pattern: ET.fromstring(...)
+      - pattern: ET.parse(...)
+      - pattern: lxml.etree.fromstring(...)
+      - pattern: xml.dom.minidom.parseString(...)
+
+  - id: hra-sql-string-format
+    languages: [python]
+    severity: ERROR
+    message: SQL из строки с подстановкой значений. Используйте параметры (text(...) с :param) или выражения SQLAlchemy.
+    paths:
+      exclude: [backend/alembic/]
+    pattern-either:
+      - pattern: sqlalchemy.text(f"...")
+      - pattern: text(f"...")
+      - pattern: $DB.execute(f"...", ...)
+      - pattern: sqlalchemy.text("..." % $X)
+      - pattern: sqlalchemy.text("...".format(...))
+
+  - id: hra-react-raw-html
+    languages: [typescript]
+    severity: ERROR
+    message: Вставка HTML в обход экранирования React. Текст резюме и ответы модели — недоверенные данные (XSS).
+    pattern-either:
+      - pattern: <$EL dangerouslySetInnerHTML={...} />
+      - pattern: $X.innerHTML = $Y
+      - pattern: $X.outerHTML = $Y
+      - pattern: $X.insertAdjacentHTML(...)
+      - pattern: document.write(...)
+
+  - id: hra-js-eval
+    languages: [typescript]
+    severity: ERROR
+    message: Выполнение строки как кода.
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: new Function(...)
+      - pattern: setTimeout("...", ...)
+      - pattern: setInterval("...", ...)
+
+  - id: hra-cookie-without-flags
+    languages: [python]
+    severity: ERROR
+    message: Cookie сеанса без httponly=True и samesite="strict".
+    patterns:
+      - pattern: $R.set_cookie(...)
+      - pattern-not: $R.set_cookie(..., httponly=True, ..., samesite="strict", ...)

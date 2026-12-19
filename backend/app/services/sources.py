@@ -19,7 +19,7 @@ from .. import jobs, keystore
 from ..db import is_postgres
 from ..models import Candidate, ResumeSource, Vacancy
 from ..sources import SourceError, connector
-from ..sources.base import Connector, ResumeDoc
+from ..sources.base import Connector, ResumeDoc, web_url
 from ..storage import get_storage
 from .anonymize import anonymize
 from .extraction import text_fingerprint
@@ -199,7 +199,7 @@ def add_candidate(db: Session, v: Vacancy, src: ResumeSource, doc: ResumeDoc, us
     cand = Candidate(organization_id=v.organization_id, vacancy_id=v.id, file_name=f"{src.kind}-{ref}.txt"[:255],
                      content_type="text/plain", storage_key=key, display_name=name[:255], raw_text=doc.text,
                      anonymized_text=anon.text, text_hash=fp, status="uploaded", source=src.kind,
-                     source_ref=ref, source_url=doc.url[:512], source_account_id=src.id)
+                     source_ref=ref, source_url=web_url(doc.url)[:512], source_account_id=src.id)
     db.add(cand)
     db.flush()
     job = jobs.enqueue(db, v.organization_id, "analyze_candidate", {"candidate_id": cand.id, "user_id": user_id})

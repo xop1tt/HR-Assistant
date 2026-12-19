@@ -6,11 +6,13 @@ RTF и ODT разбираются своим кодом (стандартная 
 import io
 import re
 import shutil
-import subprocess
+# subprocess — только LibreOffice со списком аргументов, без shell (bandit B404).
+import subprocess  # nosec B404
 import tempfile
 import zipfile
 from pathlib import Path
-from xml.etree import ElementTree as ET
+# XML из файлов разбирается только через _parse_no_dtd: DTD и сущности запрещены (bandit B405).
+from xml.etree import ElementTree as ET  # nosec B405
 
 # Группы RTF, в которых нет текста документа.
 _SKIP = {"fonttbl", "colortbl", "stylesheet", "info", "pict", "object", "header", "footer", "headerl",
@@ -98,6 +100,32 @@ _NS_TABLE = "urn:oasis:names:tc:opendocument:xmlns:table:1.0"
 MAX_XML = 20 * 1024 * 1024
 
 
+class _DTDForbidden(Exception):
+    pass
+
+
+def _forbid_dtd(*_args) -> None:
+    raise _DTDForbidden
+
+
+def _parse_no_dtd(raw: bytes):
+    """XML без DTD. Сначала проход expat: его обработчики обрывают разбор на <!DOCTYPE> и <!ENTITY>
+    в любой кодировке файла (проверка по байтам UTF-16 не увидела бы). Потом обычный разбор."""
+    from xml.parsers import expat
+
+    probe = expat.ParserCreate()
+    probe.StartDoctypeDeclHandler = _forbid_dtd
+    probe.EntityDeclHandler = _forbid_dtd
+    probe.ExternalEntityRefHandler = _forbid_dtd
+    try:
+        probe.Parse(raw, True)  # nosec B314
+    except _DTDForbidden:
+        raise ET.ParseError("DTD и объявления сущностей в документе запрещены") from None
+    except expat.ExpatError as exc:
+        raise ET.ParseError(str(exc)) from None
+    return ET.fromstring(raw)  # nosec B314
+
+
 def odt_to_text(data: bytes) -> str:
     try:
         zf = zipfile.ZipFile(io.BytesIO(data))
@@ -106,8 +134,13 @@ def odt_to_text(data: bytes) -> str:
         raise DocFormatError("Файл не похож на ODT") from exc
     if info.file_size > MAX_XML:
         raise DocFormatError("Документ слишком большой")
+    raw = zf.read(info)
+    if len(raw) > MAX_XML:
+        raise DocFormatError("Документ слишком большой")
+    # В content.xml настоящего ODT нет DTD. <!DOCTYPE>/<!ENTITY> — признак XML-бомбы («billion laughs»)
+    # или внешних сущностей: такой файл не разбираем (_parse_no_dtd).
     try:
-        root = ET.fromstring(zf.read(info))
+        root = _parse_no_dtd(raw)
     except ET.ParseError as exc:
         raise DocFormatError(f"Не удалось прочитать ODT: {exc}") from exc
     lines: list[str] = []
@@ -158,7 +191,8 @@ def doc_to_text(data: bytes, timeout: int = 90) -> str:
         # Отдельный профиль: не мешает LibreOffice пользователя и не зависит от его настроек.
         profile = (Path(tmp) / "profile").as_uri()
         try:
-            subprocess.run([office, f"-env:UserInstallation={profile}", "--headless", "--norestore",
+            # Путь к soffice из PATH, список аргументов без shell; имя входного файла задаём сами.
+            subprocess.run([office, f"-env:UserInstallation={profile}", "--headless", "--norestore",  # nosec B603
                             "--convert-to", "txt:Text (encoded):UTF8", "--outdir", tmp, str(src)],
                            check=True, capture_output=True, timeout=timeout)
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:

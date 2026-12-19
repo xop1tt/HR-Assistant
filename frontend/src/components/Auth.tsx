@@ -12,6 +12,7 @@ export function AuthScreen({ onSignedIn, notice }: { onSignedIn: (u: User) => vo
   const [password, setPassword] = useState('')
   const [organization, setOrganization] = useState('')
   const [name, setName] = useState('')
+  const [setupToken, setSetupToken] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   // Заявка сотрудника отправлена и ждёт одобрения владельца.
@@ -40,7 +41,8 @@ export function AuthScreen({ onSignedIn, notice }: { onSignedIn: (u: User) => vo
       } else {
         u = mode === 'login'
           ? await api.login(email.trim(), password)
-          : await api.register({ organization, name, email: email.trim(), password })
+          : await api.register({ organization, name, email: email.trim(), password,
+            ...(cfg?.setup_token_required ? { setup_token: setupToken.trim() } : {}) })
       }
       // Сервер принял вход, но браузер мог не сохранить cookie (например, «только для HTTPS» на адресе http).
       // Тогда следующий же запрос вернётся без входа: говорим об этом прямо, а не показываем форму снова.
@@ -97,6 +99,10 @@ export function AuthScreen({ onSignedIn, notice }: { onSignedIn: (u: User) => vo
           <div style={{ marginTop: 8 }}><button type="button" className="btn sm" onClick={loadConfig}>Повторить</button></div>
         </div>}
         {notice && mode === 'login' && <p className="notice n-warn" role="status">{notice}</p>}
+        {mode === 'register' && cfg?.setup_token_required && <label className="field">Код первого запуска
+          <input required value={setupToken} onChange={(e) => setSetupToken(e.target.value)} autoComplete="off" spellCheck={false} />
+          <span className="muted small">Его задал администратор сервера при установке (HRA_SETUP_TOKEN).</span>
+        </label>}
         {mode === 'register' && <label className="field">Название компании
           <input required value={organization} onChange={(e) => setOrganization(e.target.value)} autoComplete="organization" />
         </label>}

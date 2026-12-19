@@ -1,0 +1,4 @@
+# Настройки CodeQL. scripts/semgrep/ — нарочно уязвимые примеры для тестов своих правил Semgrep
+# (semgrep --test): CodeQL не должен считать их кодом программы.
+paths-ignore:
+  - scripts/semgrep

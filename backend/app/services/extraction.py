@@ -39,6 +39,22 @@ def ocr_available() -> bool:
     return True
 
 
+# Не больше стольких пикселей на страницу при распознавании. Размер страницы задаёт сам файл: PDF
+# со страницей 200×200 дюймов при 300 dpi дал бы картинку 60000×60000 (≈10 ГБ памяти) и уронил сервер.
+# 300 dpi для листа A4 — около 8,7 млн пикселей, так что обычные резюме распознаются как раньше.
+OCR_DPI = 300
+OCR_MAX_PIXELS = 12_000_000
+OCR_MAX_SIDE = 6000
+
+
+def ocr_scale(width_pt: float, height_pt: float) -> float:
+    """Масштаб отрисовки страницы (точки PDF → пиксели): 300 dpi, но в пределах лимитов памяти."""
+    scale = OCR_DPI / 72
+    w, h = max(float(width_pt), 1.0), max(float(height_pt), 1.0)
+    scale = min(scale, OCR_MAX_SIDE / w, OCR_MAX_SIDE / h, (OCR_MAX_PIXELS / (w * h)) ** 0.5)
+    return max(scale, 0.001)
+
+
 def _ocr_pdf(data: bytes) -> str:
     """Распознать текст скана: страницы PDF → картинки → tesseract."""
     import pypdfium2 as pdfium
@@ -51,7 +67,8 @@ def _ocr_pdf(data: bytes) -> str:
         raise ExtractionError(f"Не удалось прочитать PDF: {exc}") from exc
     parts = []
     for i in range(min(len(pdf), settings.ocr_max_pages)):
-        image = pdf[i].render(scale=300 / 72).to_pil()
+        page = pdf[i]
+        image = page.render(scale=ocr_scale(page.get_width(), page.get_height())).to_pil()
         parts.append(pytesseract.image_to_string(image, lang=settings.ocr_languages, timeout=60))
     return "\n".join(parts)
 

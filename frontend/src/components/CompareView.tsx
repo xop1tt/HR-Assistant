@@ -46,7 +46,7 @@ export function CompareView({ ids, requirements, vacancyTitle, xlsxUrl, onOpen, 
         <div className="row">
           <label className="switch small"><input type="checkbox" checked={diffOnly} onChange={(e) => setDiffOnly(e.target.checked)} /> Только различия</label>
           <button className="btn" onClick={() => window.print()}>Печать или PDF</button>
-          <a className="btn" href={xlsxUrl}>Скачать XLSX</a>
+          <a className="btn" href={xlsxUrl}><Icon name="download" />Excel</a>
         </div>
       </div>
       <div>

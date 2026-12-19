@@ -210,12 +210,15 @@ async def upload_candidates(vacancy_id: str, background: BackgroundTasks, files:
     items: list[tuple[str, bytes, str]] = []
     for f in files[:MAX_FILES]:
         name = _safe_name(f.filename or "resume")
+        if len(items) > MAX_FILES:
+            # Лимит уже превышен: следующие файлы и архивы не читаем в память вовсе (сообщение о лимите ниже).
+            continue
         data = await f.read(limit + 1)
         if name.lower().endswith(".zip"):
             # Архив может весить больше одного резюме: читаем остаток до лимита архива.
             data += await f.read(ZIP_MAX_BYTES - len(data) + 1)
             try:
-                items.extend(unpack_zip(data))
+                items.extend(unpack_zip(data, MAX_FILES - len(items)))
             except ZipError as exc:
                 errors.append(s.UploadError(file_name=name, error=str(exc)))
             continue

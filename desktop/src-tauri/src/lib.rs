@@ -11,8 +11,10 @@
 //! Программа» и «Состояние системы». Интерфейс открыт с адреса движка или сервера и команд Tauri
 //! не получает; вместо этого он переходит на служебные адреса /__desktop/<команда>, программа
 //! перехватывает переход (страница не уходит) и отвечает вызовом window.__hraDesktopState(...)
-//! (см. bridge). Если рабочее место не открылось, те же настройки — локальная страница settings.html
-//! в главном окне.
+//! (см. bridge). Настройки открываются только в запущенной программе: пока идёт запуск или он не удался,
+//! пункты «Настройки…» и «Проверить обновления» в меню недоступны, а стартовая страница предлагает
+//! «Повторить» и (для сервера) «Работать на этом компьютере». Локальная страница settings.html остаётся
+//! для интерфейса сервера старой версии, у которого нет своего раздела «Программа».
 //!
 //! Работа в фоне: программа держит значок в области уведомлений (трей). Закрытие окна крестиком
 //! прячет его, а программа и локальный движок продолжают работать; «Выход» в меню значка или в меню
@@ -163,6 +165,8 @@ pub struct AppState {
     config_path: PathBuf,
     checking: AtomicBool,
     install_item: Mutex<Option<MenuItem<Wry>>>,
+    /// Пункты меню, которые открывают настройки: доступны, только когда рабочее место открыто.
+    settings_items: Mutex<Vec<MenuItem<Wry>>>,
     /// Почему не удалось открыть рабочее место: сервер или локальный движок (пусто, если всё в порядке).
     server_error: Mutex<String>,
     /// Идёт запуск движка или проверка подключения к серверу.
@@ -414,8 +418,8 @@ async fn probe_server(app: &AppHandle, url: &str) -> Result<(), String> {
 }
 
 /// Открыть рабочее место в главном окне: локальный движок или сервер из настроек.
-/// Пока идёт запуск, окно показывает стартовую страницу; при ошибке — причину и кнопки
-/// «Повторить» и «Настройки» (а не белое окно).
+/// Пока идёт запуск, окно показывает стартовую страницу; при ошибке — причину и кнопку «Повторить»
+/// (а не белое окно). Настроек на стартовой странице нет: они открываются в запущенной программе.
 async fn open_workspace(app: AppHandle) {
     let st = app.state::<AppState>();
     if st.connecting.swap(true, Ordering::SeqCst) {
@@ -610,6 +614,10 @@ fn emit_state(app: &AppHandle) {
     let st = app.state::<AppState>();
     let out = snapshot(app, &st);
     let ready = out.ready_version.clone();
+    let started = st.allowed.lock().unwrap().is_some();
+    for item in st.settings_items.lock().unwrap().iter() {
+        let _ = item.set_enabled(started);
+    }
     if let Some(item) = st.install_item.lock().unwrap().as_ref() {
         let _ = item.set_enabled(ready.is_some() && out.phase == Phase::Ready);
         let _ = item.set_text(match &ready {
@@ -934,16 +942,14 @@ fn create_main(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
 }
 
 /// Настройки программы: в рабочем месте — окно настроек интерфейса (раздел «Программа»);
-/// если рабочее место не открыто или его интерфейс старой версии — локальная страница settings.html
-/// в главном окне.
+/// у интерфейса старой версии — локальная страница settings.html в главном окне.
+/// Пока рабочее место не открыто (запуск или ошибка запуска), настроек нет: окно показывает стартовую страницу.
 fn open_settings(app: &AppHandle, section: &str) -> tauri::Result<()> {
-    let Some(w) = app.get_webview_window(MAIN) else {
-        create_main(app)?;
-        return show_settings_page(app);
+    let started = app.state::<AppState>().allowed.lock().unwrap().is_some();
+    let Some(w) = app.get_webview_window(MAIN).filter(|_| started) else {
+        show_main(app);
+        return Ok(());
     };
-    if app.state::<AppState>().allowed.lock().unwrap().is_none() {
-        return show_settings_page(app);
-    }
     let fallback = app_page(app, "settings.html").map(|u| u.to_string()).unwrap_or_default();
     let section = serde_json::to_string(section).unwrap_or_default();
     let fallback = serde_json::to_string(&fallback).unwrap_or_default();
@@ -1014,10 +1020,12 @@ fn retry_open(app: AppHandle) {
     tauri::async_runtime::spawn(open_workspace(app));
 }
 
-/// Стартовая страница: «Настройки» (страница настроек программы в том же окне).
+/// Стартовая страница, сервер компании не открылся: «Работать на этом компьютере» — режим без сервера.
+/// Адрес сервера потом меняют в настройках запущенной программы («Настройки → Программа»).
 #[tauri::command]
-fn open_settings_window(app: AppHandle) -> Result<(), String> {
-    show_settings_page(&app).map_err(|e| e.to_string())
+fn use_local(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    let s = Settings { server_url: String::new(), ..state.settings.lock().unwrap().clone() };
+    apply_settings(&app, &state, s).map(|_| ())
 }
 
 /// Открыть папку журналов программы (desktop.log, engine.log) в файловом менеджере.
@@ -1126,9 +1134,10 @@ fn quit(app: &AppHandle) {
 }
 
 /// Значок в области уведомлений: щелчок открывает окно, в меню — «Открыть», «Настройки», «Выход».
-fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+/// Возвращает пункт «Настройки…»: он доступен, только когда рабочее место открыто.
+fn build_tray(app: &AppHandle) -> tauri::Result<MenuItem<Wry>> {
     let open = MenuItem::with_id(app, "tray-open", "Открыть HR Assistant", true, None::<&str>)?;
-    let settings = MenuItem::with_id(app, "settings", "Настройки…", true, None::<&str>)?;
+    let settings = MenuItem::with_id(app, "settings", "Настройки…", false, None::<&str>)?;
     let exit = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &settings, &PredefinedMenuItem::separator(app)?, &exit])?;
     let mut tray = TrayIconBuilder::with_id(TRAY)
@@ -1145,13 +1154,16 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     }
     // Пункты меню значка обрабатывает общий on_menu_event (ниже, в run).
     tray.build(app)?;
-    Ok(())
+    Ok(settings)
 }
 
-fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuItem<Wry>)> {
-    let settings = MenuItem::with_id(app, "settings", "Настройки…", true, Some("CmdOrCtrl+,"))?;
+/// Меню программы, пункт установки обновления и пункты, открывающие настройки (до запуска недоступны).
+type AppMenu = (Menu<Wry>, MenuItem<Wry>, Vec<MenuItem<Wry>>);
+
+fn build_menu(app: &AppHandle) -> tauri::Result<AppMenu> {
+    let settings = MenuItem::with_id(app, "settings", "Настройки…", false, Some("CmdOrCtrl+,"))?;
     let install = MenuItem::with_id(app, "install", "Нет готовых обновлений", false, None::<&str>)?;
-    let check = MenuItem::with_id(app, "check", "Проверить обновления", true, None::<&str>)?;
+    let check = MenuItem::with_id(app, "check", "Проверить обновления", false, None::<&str>)?;
     let reload = MenuItem::with_id(app, "reload", "Обновить страницу", true, Some("CmdOrCtrl+R"))?;
     let browser = MenuItem::with_id(app, "browser", "Открыть сервер в браузере", true, None::<&str>)?;
     let logs = MenuItem::with_id(app, "logs", "Папка журналов", true, None::<&str>)?;
@@ -1183,7 +1195,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuItem<Wry>)> {
         ],
     )?;
     let view = Submenu::with_items(app, "Вид", true, &[&reload, &browser, &PredefinedMenuItem::separator(app)?, &logs])?;
-    Ok((Menu::with_items(app, &[&app_menu, &edit, &view])?, install))
+    Ok((Menu::with_items(app, &[&app_menu, &edit, &view])?, install, vec![settings, check]))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -1202,7 +1214,7 @@ pub fn run() {
             check_now,
             install_update,
             retry_open,
-            open_settings_window,
+            use_local,
             open_log_folder
         ])
         .setup(|app| {
@@ -1228,7 +1240,7 @@ pub fn run() {
             }
             let mut settings = load_settings(&config_path);
             enforce(&mut settings, &policy);
-            let (menu, install_item) = build_menu(&handle)?;
+            let (menu, install_item, menu_settings) = build_menu(&handle)?;
             app.set_menu(menu)?;
             app.manage(AppState {
                 settings: Mutex::new(settings.clone()),
@@ -1244,6 +1256,7 @@ pub fn run() {
                 config_path,
                 checking: AtomicBool::new(false),
                 install_item: Mutex::new(Some(install_item)),
+                settings_items: Mutex::new(menu_settings),
                 server_error: Mutex::new(String::new()),
                 connecting: AtomicBool::new(false),
                 engine: Mutex::new(None),
@@ -1256,7 +1269,8 @@ pub fn run() {
             // Главное окно — сразу, без вопроса об адресе сервера: по умолчанию программа
             // работает на этом компьютере, сервер указывается в настройках.
             create_main(&handle)?;
-            build_tray(&handle)?;
+            let tray_settings = build_tray(&handle)?;
+            handle.state::<AppState>().settings_items.lock().unwrap().push(tray_settings);
             tauri::async_runtime::spawn(open_workspace(handle.clone()));
             // Фоновая проверка канала: через 20 с после запуска и дальше раз в 6 часов.
             tauri::async_runtime::spawn(async move {

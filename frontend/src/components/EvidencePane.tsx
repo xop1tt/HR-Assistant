@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { CandidateDetail } from '../types'
 import { Icon } from './Icon'
+import { useLocal } from '../ui'
 
 const PII_LABEL: Record<string, string> = {
   name: 'ФИО', email: 'email', url: 'ссылки', contact: 'контакты', phone: 'телефон',
@@ -15,6 +16,7 @@ export function EvidencePane({ cand, order, active, onActivate, onClose }: {
   cand: CandidateDetail; order: string[]; active: string | null
   onActivate: (requirementId: string | null) => void; onClose: () => void
 }) {
+  const local = useLocal()
   const activeRef = useRef<HTMLElement | null>(null)
   useEffect(() => {
     activeRef.current?.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
@@ -64,7 +66,7 @@ export function EvidencePane({ cand, order, active, onActivate, onClose }: {
         <button className="icon-btn" aria-label="Скрыть панель резюме" onClick={onClose}><Icon name="panel" /></button>
       </div>
       <div className="scroll stack-s">
-        <div className="small muted row" style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}><Icon name="lock" />Этот текст получила модель. Исходный файл хранится на сервере компании.</div>
+        <div className="small muted row" style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}><Icon name="lock" />Этот текст получила модель. Исходный файл хранится {local ? 'на этом компьютере' : 'на сервере компании'} и в модель не отправляется.</div>
         {removed.length > 0 && <div className="pii">{removed.map(([k, n]) => <span key={k}>{PII_LABEL[k] ?? k}: {n}</span>)}</div>}
         {active && !act && (activeCheck && activeCheck.status !== 'unknown' && activeCheck.evidence
           ? <div className="small tag-mid-fg">Эту цитату не удалось найти в тексте резюме дословно.</div>

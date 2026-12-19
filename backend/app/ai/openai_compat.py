@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 
 import httpx
 
+from .. import netguard
 from ..config import get_settings
 from .base import LLMRequest, LLMResponse, ProviderError
 
@@ -44,7 +45,7 @@ def is_yandex(base_url: str) -> bool:
 class OpenAICompatibleProvider:
     def __init__(self, name: str, base_url: str, model: str, api_key_env: str | None = None,
                  timeout: float = 120.0, json_mode: bool = True, extra_headers: dict | None = None,
-                 api_key: str | None = None, max_concurrency: int = 8):
+                 api_key: str | None = None, max_concurrency: int = 8, guard_private: bool = False):
         self.name = name
         self.base_url = base_url.rstrip("/")
         self.model = model
@@ -54,6 +55,16 @@ class OpenAICompatibleProvider:
         self.extra_headers = {**(NO_LOGGING if is_yandex(base_url) else {}), **(extra_headers or {})}
         self.api_key = api_key
         self.max_concurrency = max_concurrency
+        # Адрес ввёл пользователь (настройки ИИ организации): не ходить во внутреннюю сеть сервера.
+        self.guard_private = guard_private
+
+    def _guard(self, url: str) -> None:
+        if not self.guard_private:
+            return
+        try:
+            netguard.check_public_url(url)
+        except netguard.PrivateAddressError as exc:
+            raise ProviderError(f"{self.name}: {exc}", kind="blocked") from exc
 
     def _headers(self) -> dict:
         key = self.api_key or (os.environ.get(self.api_key_env, "") if self.api_key_env else "")
@@ -66,6 +77,7 @@ class OpenAICompatibleProvider:
 
     def ping(self, timeout: float = 10.0) -> None:
         """Лёгкая проверка доступности без расхода токенов: список моделей (GET /models)."""
+        self._guard(self.base_url)
         try:
             resp = httpx.get(f"{self.base_url}/models", headers=self._headers(), timeout=timeout, **tls_options())
         except httpx.HTTPError as exc:
@@ -81,6 +93,7 @@ class OpenAICompatibleProvider:
     def list_models(self, timeout: float = 15.0) -> list[str]:
         """Названия моделей из GET /models (формат OpenAI: {"data": [{"id": ...}]}).
         Пустой список — провайдер список не отдаёт, модель вводят вручную."""
+        self._guard(self.base_url)
         try:
             resp = httpx.get(f"{self.base_url}/models", headers=self._headers(), timeout=timeout, **tls_options())
         except httpx.HTTPError as exc:
@@ -106,6 +119,7 @@ class OpenAICompatibleProvider:
         """Хук для адаптеров с временным токеном: сбросить токен после 401."""
 
     def complete_json(self, request: LLMRequest) -> LLMResponse:
+        self._guard(self.base_url)
         headers = self._headers()
         body = {
             "model": self.model,

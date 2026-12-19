@@ -1,0 +1,226 @@
+name: Security
+# Проверки безопасности кода, зависимостей, образов Docker и самих workflow. Что проверяется и почему
+# выбраны такие пороги — docs/SECURITY_AUDIT.md, раздел «Проверки в CI».
+#
+# Порог: сборка падает только на находках, которые надо чинить до слияния (известная уязвимость
+# с исправлением, нарушение своих правил, опасная настройка workflow). Всё остальное — отчёт SARIF
+# во вкладке Security → Code scanning, без красного креста на каждом PR.
+#
+# Инструменты ставятся точными версиями; бинарные файлы сверяются с SHA-256, а actions закреплены
+# по коммиту (как в остальных workflow репозитория).
+on:
+  push:
+    branches: [main, beta]
+  pull_request:
+    branches: [main, beta]
+  schedule:
+    # Раз в неделю: новые уязвимости появляются и без изменений в коде.
+    - cron: "37 2 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # SARIF загружается во вкладку Code scanning, если у запуска есть на это права (не PR из форка).
+  UPLOAD_SARIF: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+  TRIVY_VERSION: "0.77.0"
+  TRIVY_SHA256: "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6"
+  ACTIONLINT_VERSION: "1.7.12"
+  ACTIONLINT_SHA256: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+  CARGO_DENY_VERSION: "0.22.3"
+  CARGO_DENY_SHA256: "f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c"
+  CARGO_AUDIT_VERSION: "0.23.0"
+  CARGO_AUDIT_SHA256: "4f01c74ed84b2dffd0b1d37012a62cdf2a92c96e25bdf8eec7fcc0d4d3eb7811"
+
+jobs:
+  python:
+    name: Python (Bandit, pip-audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write   # отчёт Bandit во вкладку Code scanning
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.13" }
+      - name: Установить инструменты
+        run: python -m pip install "bandit[sarif]==1.9.4" "pip-audit==2.10.1"
+      - name: Bandit — ошибка на средней и высокой серьёзности
+        # -ll -ii: средняя и высокая серьёзность при средней и высокой уверенности. Низкие (например,
+        # «subprocess импортирован») — шум для этого кода; они в полном отчёте ниже.
+        run: bandit -r backend/app desktop/engine scripts -x scripts/semgrep -ll -ii
+      - name: Bandit — полный отчёт
+        if: always()
+        run: bandit -r backend/app desktop/engine scripts -x scripts/semgrep -f sarif -o bandit.sarif --exit-zero
+      - uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        if: always() && env.UPLOAD_SARIF == 'true' && hashFiles('bandit.sarif') != ''
+        with: { sarif_file: bandit.sarif, category: bandit }
+      - name: pip-audit — точные версии сборки (requirements-lock.txt)
+        # requirements.txt задаёт нижние границы, а в образ и движок ставятся версии из lock-файла:
+        # проверяем именно их. --strict: пакет, который не удалось проверить, — тоже ошибка.
+        run: |
+          pip-audit --strict --progress-spinner off -r backend/requirements-lock.txt
+          pip-audit --strict --progress-spinner off -r desktop/engine/requirements.txt
+
+  semgrep:
+    name: Semgrep
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write   # отчёт правил реестра во вкладку Code scanning
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.13" }
+      - run: python -m pip install "semgrep==1.190.0"
+      - name: Тесты своих правил
+        run: semgrep --test scripts/semgrep/
+      - name: Свои правила — ошибка на любом срабатывании
+        # Инварианты этого кода: у каждого адреса API есть проверка входа, нет переадресаций в httpx,
+        # нет shell, eval, отключённой проверки TLS, сырого HTML в React (scripts/semgrep/hra.yml).
+        run: semgrep scan --config scripts/semgrep/hra.yml --error --metrics=off --disable-version-check .
+      - name: Правила реестра Semgrep — отчёт
+        # Общие наборы правил дают много предупреждений «на всякий случай»: в отчёт, а не в ошибку сборки.
+        if: always()
+        run: |
+          semgrep scan --config p/python --config p/typescript --config p/react --config p/secrets \
+            --config p/dockerfile --config p/github-actions \
+            --metrics=off --disable-version-check --sarif --output semgrep.sarif . || true
+      - uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        if: always() && env.UPLOAD_SARIF == 'true' && hashFiles('semgrep.sarif') != ''
+        with: { sarif_file: semgrep.sarif, category: semgrep }
+
+  npm:
+    name: npm (подписи пакетов)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        dir: [frontend, desktop]
+    defaults: { run: { working-directory: "${{ matrix.dir }}" } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: "22" }
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Подписи и происхождение пакетов из реестра npm
+        # Подменённый пакет (не тот, что опубликован в реестре) не пройдёт проверку подписи.
+        # Известные уязвимости npm проверяет workflow CI (npm audit --audit-level=high).
+        run: npm audit signatures
+
+  rust:
+    name: Rust (cargo deny, cargo audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults: { run: { working-directory: desktop/src-tauri } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Установить cargo-deny и cargo-audit (с проверкой контрольных сумм)
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -sSfL -o deny.tgz "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_VERSION}/cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          echo "${CARGO_DENY_SHA256}  deny.tgz" | sha256sum -c -
+          curl -sSfL -o audit.tgz "https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv${CARGO_AUDIT_VERSION}/cargo-audit-x86_64-unknown-linux-musl-v${CARGO_AUDIT_VERSION}.tgz"
+          echo "${CARGO_AUDIT_SHA256}  audit.tgz" | sha256sum -c -
+          mkdir -p bin
+          tar -xzf deny.tgz --strip-components=1 -C bin "cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl/cargo-deny"
+          tar -xzf audit.tgz --strip-components=1 -C bin "cargo-audit-x86_64-unknown-linux-musl-v${CARGO_AUDIT_VERSION}/cargo-audit"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: cargo deny — уязвимости, заброшенные пакеты, лицензии, источники
+        # Настройки и исключения с причинами — desktop/src-tauri/deny.toml.
+        run: cargo-deny --locked check
+      - name: cargo audit — уязвимости RustSec
+        # Ошибка на уязвимостях, отозванных (yanked) и «unsound» версиях; заброшенные пакеты — в отчёте,
+        # решение по ним — в deny.toml.
+        run: cargo-audit audit --deny unsound --deny yanked
+
+  containers:
+    name: Docker (Trivy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write   # отчёты Trivy во вкладку Code scanning
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Установить Trivy (с проверкой контрольной суммы)
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -sSfL -o trivy.tgz "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  trivy.tgz" | sha256sum -c -
+          mkdir -p bin && tar -xzf trivy.tgz -C bin trivy
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Настройки Dockerfile и compose
+        # Ошибка на высокой и критической серьёзности; осознанные исключения с причинами — .trivyignore.yaml.
+        run: trivy config --exit-code 1 --severity HIGH,CRITICAL --ignorefile .trivyignore.yaml .
+      - name: Собрать образы
+        run: |
+          docker build -t hra-backend:scan backend
+          docker build -t hra-web:scan --target prod frontend
+      - name: Образы — ошибка на критических уязвимостях с исправлением
+        # Только CRITICAL и только те, для которых уже вышло исправление (--ignore-unfixed): их закрывает
+        # пересборка образа или обновление пакета. Остальное — в отчёте ниже.
+        run: |
+          for img in hra-backend:scan hra-web:scan; do
+            trivy image --exit-code 1 --severity CRITICAL --ignore-unfixed --ignorefile .trivyignore.yaml \
+              --scanners vuln "$img"
+          done
+      - name: Образы — полный отчёт (HIGH и CRITICAL)
+        if: always()
+        run: |
+          trivy image --format sarif --output trivy-backend.sarif --severity HIGH,CRITICAL --scanners vuln,secret hra-backend:scan || true
+          trivy image --format sarif --output trivy-web.sarif --severity HIGH,CRITICAL --scanners vuln,secret hra-web:scan || true
+      - uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        if: always() && env.UPLOAD_SARIF == 'true' && hashFiles('trivy-backend.sarif') != ''
+        with: { sarif_file: trivy-backend.sarif, category: trivy-backend }
+      - uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        if: always() && env.UPLOAD_SARIF == 'true' && hashFiles('trivy-web.sarif') != ''
+        with: { sarif_file: trivy-web.sarif, category: trivy-web }
+
+  workflows:
+    name: GitHub Actions (zizmor, actionlint)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write   # отчёт zizmor во вкладку Code scanning
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.13" }
+      - run: python -m pip install "zizmor==1.33.1"
+      - name: zizmor — опасные настройки workflow
+        # Инъекции в run:, опасные триггеры, лишние права токена, незакреплённые actions, утечка
+        # учётных данных checkout. Ошибка на средней и высокой серьёзности.
+        env:
+          GH_TOKEN: ${{ github.token }}   # онлайн-проверки: подменённые коммиты actions, известные уязвимости actions
+        run: zizmor --min-severity medium .github/workflows
+      - name: zizmor — полный отчёт
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: zizmor --persona auditor --format sarif .github/workflows > zizmor.sarif || true
+      - uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        if: always() && env.UPLOAD_SARIF == 'true' && hashFiles('zizmor.sarif') != ''
+        with: { sarif_file: zizmor.sarif, category: zizmor }
+      - name: actionlint — ошибки в workflow и скриптах run (shellcheck)
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -sSfL -o actionlint.tgz "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "${ACTIONLINT_SHA256}  actionlint.tgz" | sha256sum -c -
+          tar -xzf actionlint.tgz actionlint
+          cd "$GITHUB_WORKSPACE" && "$RUNNER_TEMP/actionlint" -color

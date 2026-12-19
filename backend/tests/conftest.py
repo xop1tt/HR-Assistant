@@ -85,3 +85,17 @@ def _fast_router(monkeypatch):
     monkeypatch.setattr(router.AIRouter, "retry_delays", (0.0, 0.0))
     router.breaker._fails.clear()
     router.breaker._until.clear()
+
+
+@pytest.fixture(autouse=True)
+def _offline_dns(monkeypatch):
+    """Тесты не ходят в DNS: проверка SSRF (app/netguard.py) видит «имя не разрешается» и адрес не отклоняет.
+    Тесты защиты от SSRF подставляют свои ответы DNS."""
+    import socket
+
+    from app import netguard
+
+    def offline(host, port=None):
+        raise socket.gaierror(f"offline test: {host}")
+
+    monkeypatch.setattr(netguard, "resolve", offline)
