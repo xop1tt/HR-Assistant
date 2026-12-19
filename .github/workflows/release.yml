@@ -110,23 +110,15 @@ jobs:
           python -m pip install -r ../backend/requirements.txt -c ../backend/requirements-lock.txt -r engine/requirements.txt
           python engine/build.py
           python engine/smoke.py engine/dist/hra-engine
-      - name: Подпись движка (если настроена)
-        # Smart App Control проверяет подпись каждого .exe, .dll и .pyd движка, а не только установщика.
-        # Без секретов подписи шаг ничего не делает (scripts/release/sign_windows.py, docs/RELEASING.md).
-        env:
-          AZURE_ARTIFACT_SIGNING_ENDPOINT: ${{ secrets.AZURE_ARTIFACT_SIGNING_ENDPOINT }}
-          AZURE_ARTIFACT_SIGNING_ACCOUNT: ${{ secrets.AZURE_ARTIFACT_SIGNING_ACCOUNT }}
-          AZURE_ARTIFACT_SIGNING_PROFILE: ${{ secrets.AZURE_ARTIFACT_SIGNING_PROFILE }}
-          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
-          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
-          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
-          WINDOWS_SIGN_COMMAND: ${{ secrets.WINDOWS_SIGN_COMMAND }}
-          WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL }}
-        run: python ../scripts/release/sign_windows.py --dir engine/dist/hra-engine
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with: { global-json-file: desktop/winui/global.json }
       - run: npm ci --ignore-scripts
+      - run: npm run ui:build
       - name: Сборка
+        # Программа на WinUI 3 (desktop/winui) с движком рядом, установщик NSIS, а в стабильном канале ещё MSI —
+        # установка на компьютер (Program Files) для GPO, SCCM и Intune. В MSI номер версии только из цифр,
+        # поэтому для бета-версий MSI не собирается. Подпись программы, движка (Smart App Control проверяет
+        # каждый .exe, .dll и .pyd), деинсталлятора и установщиков — если настроена (sign_windows.py).
         env:
           AZURE_ARTIFACT_SIGNING_ENDPOINT: ${{ secrets.AZURE_ARTIFACT_SIGNING_ENDPOINT }}
           AZURE_ARTIFACT_SIGNING_ACCOUNT: ${{ secrets.AZURE_ARTIFACT_SIGNING_ACCOUNT }}
@@ -139,24 +131,11 @@ jobs:
           WINDOWS_SIGN_COMMAND: ${{ secrets.WINDOWS_SIGN_COMMAND }}
           WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL }}
         run: |
-          EXTRA=()
-          # Стабильный канал: ещё и MSI — установка на компьютер (Program Files) для GPO, SCCM и Intune.
-          # В MSI номер версии только из цифр, поэтому для бета-версий MSI не собирается.
-          BUNDLES=nsis
-          if [ "$CHANNEL" = stable ]; then BUNDLES=nsis,msi; fi
-          # Программу, установщики и деинсталлятор подписывает сама сборка Tauri (signCommand), если подпись настроена.
-          if python ../scripts/release/sign_windows.py --check; then
-            python ../scripts/release/sign_windows.py --tauri-config "$RUNNER_TEMP/sign.json"
-            EXTRA=(--config "$RUNNER_TEMP/sign.json")
-          fi
-          npx tauri build --ci --config "{\"version\":\"$VERSION\"}" --config src-tauri/tauri.engine.json "${EXTRA[@]}" --bundles "$BUNDLES"
-      - name: Собрать файлы
-        run: |
-          B=src-tauri/target/release/bundle
-          P="HR-Assistant_${VERSION}_windows_x86_64"
+          MSI=()
+          if [ "$CHANNEL" = stable ]; then MSI=(--msi); fi
+          python winui/package.py --version "$VERSION" --out ../build-desktop "${MSI[@]}"
           mkdir -p ../out
-          cp "$(ls "$B"/nsis/*-setup.exe)" "../out/$P-setup.exe"
-          if [ "$CHANNEL" = stable ]; then cp "$(ls "$B"/msi/*.msi)" "../out/$P.msi"; fi
+          cp ../build-desktop/HR-Assistant_* ../out/
           ls -la ../out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: desktop-windows_x86_64, path: out/* }

@@ -1,0 +1,48 @@
+<!--
+  Установщик MSI для развёртывания в компании (на компьютер, Program Files, нужны права администратора).
+  Код обновления (UpgradeCode) — тот же, что у MSI прежней версии на Tauri: новая версия заменяет её.
+  Программа, поставленная на компьютер, сама не обновляется (папка недоступна пользователю для записи):
+  она только сообщает о новой версии, а ставит её администратор (docs/ADMIN.md).
+
+  Сборка (WiX 6): wix build -arch x64 -culture ru-RU -ext WixToolset.UI.wixext
+    -d Version=1.2.3 -bindpath Source=<папка программы> -o HR-Assistant.msi hr-assistant.wxs
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="HR Assistant" Manufacturer="HR Assistant" Version="$(Version)"
+           UpgradeCode="b1c00377-98de-5963-8576-0acf168cbeda" Scope="perMachine" Language="1049" Codepage="1251"
+           Compressed="yes">
+    <SummaryInformation Description="AI-ассистент рекрутера" />
+    <MajorUpgrade DowngradeErrorMessage="Уже установлена более новая версия HR Assistant." AllowSameVersionUpgrades="yes" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="AppIcon" SourceFile="!(bindpath.Source)\Assets\icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/xop1tt/HR-Assistant" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="HR Assistant" />
+    </StandardDirectory>
+
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+      <Files Include="!(bindpath.Source)\**" />
+    </ComponentGroup>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut" Guid="9a1d7f0e-3c4b-4f7e-9a56-2b8f2d1c6e01">
+        <Shortcut Id="AppShortcut" Name="HR Assistant" Description="AI-ассистент рекрутера"
+                  Target="[INSTALLFOLDER]hr-assistant.exe" WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKMU" Key="Software\HR Assistant\HR Assistant" Name="msiShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="HR Assistant">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+
+    <ui:WixUI Id="WixUI_Minimal" />
+    <WixVariable Id="WixUILicenseRtf" Value="license.rtf" />
+  </Package>
+</Wix>
