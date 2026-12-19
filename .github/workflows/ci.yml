@@ -148,6 +148,9 @@ jobs:
         with: { name: HR-Assistant-WinUI-portable, path: out/HR-Assistant, retention-days: 7 }
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with: { global-json-file: desktop/winui/global.json }
+      - name: NSIS для установщика
+        # На раннерах windows-2025 NSIS не предустановлен.
+        run: choco install nsis -y --no-progress
       - name: Установщики NSIS и MSI собираются
         # MSI выпускается только в стабильном канале (слияние в main): без этой проверки ошибка
         # в его настройке (WiX) всплыла бы уже при выпуске стабильной версии.

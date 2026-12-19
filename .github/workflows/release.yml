@@ -114,6 +114,9 @@ jobs:
         with: { global-json-file: desktop/winui/global.json }
       - run: npm ci --ignore-scripts
       - run: npm run ui:build
+      - name: NSIS для установщика
+        # На раннерах windows-2025 NSIS не предустановлен.
+        run: choco install nsis -y --no-progress
       - name: Сборка
         # Программа на WinUI 3 (desktop/winui) с движком рядом, установщик NSIS, а в стабильном канале ещё MSI —
         # установка на компьютер (Program Files) для GPO, SCCM и Intune. В MSI номер версии только из цифр,
