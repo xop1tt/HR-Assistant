@@ -34,6 +34,10 @@ updates:
     directory: /
     target-branch: beta
     schedule: { interval: weekly }
+    groups:
+      # Одним PR: части github/codeql-action (init, analyze, upload-sarif) должны быть одной версии,
+      # по отдельности CodeQL падает на несовпадении (так было с PR 64, 66 и 71).
+      actions: { patterns: ["*"] }
   - package-ecosystem: docker
     directories: [/backend, /frontend]
     target-branch: beta
