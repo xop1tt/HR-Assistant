@@ -14,30 +14,41 @@ import { SecuritySettings } from './Security'
 import { SourcesSettings } from './ResumeSources'
 import { SOURCE_LINK } from './TopBar'
 import { AccountSettings } from './Account'
+import { SetGroup, SetRow, Toggle } from './SettingsUI'
 
-// Настройки — окно поверх рабочего места с затемнённым фоном: слева разделы, справа выбранный раздел.
-// Разделы для организации видит только владелец; в режиме «на этом компьютере» нет пользователей.
-// В настольной программе «Состояние системы» есть у всех: там обновления программы.
-type Sec = { id: SettingsSection; label: string; icon: IconName; group: 'me' | 'org' | 'about' }
+// Настройки — окно поверх рабочего места с затемнённым фоном, как в Customers: слева разделы по категориям,
+// справа выбранный раздел с заголовком и кнопкой закрытия. Разделы для организации видит только владелец;
+// в режиме «на этом компьютере» нет пользователей. В настольной программе обновления есть у всех.
+type Group = 'me' | 'app' | 'org' | 'ai' | 'resumes' | 'support'
+type Sec = { id: SettingsSection; label: string; icon: IconName; group: Group }
 
 export function sectionsFor(user: User): Sec[] {
   const admin = user.role === 'admin'
   const all: (Sec | false | undefined)[] = [
     { id: 'account', label: 'Учётная запись', icon: 'user', group: 'me' },
-    { id: 'appearance', label: 'Внешний вид', icon: 'palette', group: 'me' },
-    isDesktop() && { id: 'app', label: 'Программа', icon: 'monitor', group: 'me' },
-    !admin && isDesktop() && { id: 'system', label: 'Обновления', icon: 'pulse', group: 'me' },
-    admin && { id: 'ai', label: 'ИИ и расходы', icon: 'chip', group: 'org' },
-    admin && { id: 'sources', label: 'Площадки с резюме', icon: 'search', group: 'org' },
+    { id: 'appearance', label: 'Внешний вид', icon: 'palette', group: 'app' },
+    isDesktop() && { id: 'app', label: 'Программа', icon: 'monitor', group: 'app' },
+    !admin && isDesktop() && { id: 'system', label: 'Обновления', icon: 'pulse', group: 'app' },
     admin && !user.local_mode && { id: 'users', label: 'Пользователи', icon: 'org', group: 'org' },
     admin && !user.local_mode && { id: 'security', label: 'Безопасность', icon: 'lock', group: 'org' },
-    admin && { id: 'data', label: 'Журнал и хранение резюме', icon: 'shield', group: 'org' },
-    admin && user.local_mode && { id: 'transfer', label: 'Перенос на сервер', icon: 'server', group: 'org' },
-    admin && { id: 'system', label: 'Состояние системы', icon: 'pulse', group: 'org' },
-    { id: 'about', label: 'О программе', icon: 'code', group: 'about' },
+    admin && { id: 'ai', label: 'ИИ и расходы', icon: 'chip', group: 'ai' },
+    admin && { id: 'sources', label: 'Площадки с резюме', icon: 'search', group: 'resumes' },
+    admin && { id: 'data', label: 'Журнал и хранение резюме', icon: 'shield', group: 'resumes' },
+    admin && user.local_mode && { id: 'transfer', label: 'Перенос на сервер', icon: 'server', group: 'resumes' },
+    admin && { id: 'system', label: 'Состояние системы', icon: 'pulse', group: 'support' },
+    { id: 'about', label: 'О программе', icon: 'code', group: 'support' },
   ]
   return all.filter(Boolean) as Sec[]
 }
+
+const GROUPS: { id: Group; title: string }[] = [
+  { id: 'me', title: 'Личное' },
+  { id: 'app', title: 'Приложение' },
+  { id: 'org', title: 'Организация' },
+  { id: 'ai', title: 'ИИ' },
+  { id: 'resumes', title: 'Резюме' },
+  { id: 'support', title: 'Поддержка' },
+]
 
 export function SettingsModal({ user, section, go, onClose, onChangePassword, onSignedOut, onUser }: {
   user: User; section?: SettingsSection; go: (r: Route) => void; onClose: () => void
@@ -46,43 +57,50 @@ export function SettingsModal({ user, section, go, onClose, onChangePassword, on
   const secs = sectionsFor(user)
   const cur = secs.find((x) => x.id === section) ?? secs[0]
   const ref = useRef<HTMLDivElement>(null)
+  const desktop = useDesktop()
   useDialogFocus(ref, onClose)
   const open = (id: SettingsSection) => go({ page: 'settings', section: id })
-  const link = (x: Sec) => (
-    <button key={x.id} className={x.id === cur.id ? 'rail-link on' : 'rail-link'} aria-current={x.id === cur.id ? 'page' : undefined}
-      onClick={() => open(x.id)}><Icon name={x.icon} /><span className="label">{x.label}</span></button>
-  )
   return (
     <div className="settings-layer" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <div ref={ref} className="settings-card" role="dialog" aria-modal="true" aria-label="Настройки">
-        <nav className="subnav" aria-label="Разделы настроек">
+        <nav className="settings-nav" aria-label="Разделы настроек">
           <div className="settings-title">Настройки</div>
-          <div className="rail-sec">Для вас</div>
-          {secs.filter((x) => x.group === 'me').map(link)}
-          {secs.some((x) => x.group === 'org') && <div className="rail-sec">{user.local_mode ? 'Программа и данные' : 'Для организации'}</div>}
-          {secs.filter((x) => x.group === 'org').map(link)}
-          <div className="rail-sec" aria-hidden="true" />
-          {secs.filter((x) => x.group === 'about').map(link)}
+          {GROUPS.map((g) => {
+            const items = secs.filter((x) => x.group === g.id)
+            if (!items.length) return null
+            return (
+              <div key={g.id} className="settings-cat">
+                <div className="nav-title">{g.id === 'resumes' && user.local_mode ? 'Резюме и данные' : g.title}</div>
+                {items.map((x) => (
+                  <button key={x.id} className={x.id === cur.id ? 'nav-item on' : 'nav-item'} aria-current={x.id === cur.id ? 'page' : undefined}
+                    onClick={() => open(x.id)}><Icon name={x.icon} /><span className="label">{x.label}</span></button>
+                ))}
+              </div>
+            )
+          })}
+          {desktop?.app_version && <div className="settings-version" aria-label="Версия программы">v{desktop.app_version.replace(/^v/i, '')}</div>}
         </nav>
-        <div className="settings-content" key={cur.id} tabIndex={-1} data-autofocus>
+        <div className="settings-main">
           <button className="icon-btn settings-close" aria-label="Закрыть настройки" title="Закрыть (Esc)" onClick={onClose}><Icon name="x" /></button>
-          <SheetMode.Provider value="page">
-            {cur.id === 'appearance' && <Sheet title="Внешний вид" onClose={onClose}><AppearanceSettings /></Sheet>}
-            {cur.id === 'account' && <AccountSection user={user} onUser={onUser} onChangePassword={onChangePassword} onSignedOut={onSignedOut} />}
-            {cur.id === 'app' && <Sheet title="Программа" onClose={onClose}><ProgramSection onUpdates={() => open('system')} /></Sheet>}
-            {cur.id === 'ai' && <AISettings onClose={onClose} />}
-            {cur.id === 'sources' && <SourcesSettings onClose={onClose} />}
-            {cur.id === 'users' && <Users me={user} onClose={onClose} />}
-            {cur.id === 'security' && <SecuritySettings onClose={onClose} />}
-            {cur.id === 'data' && <Sheet title="Журнал и хранение резюме" onClose={onClose}><OrgView /></Sheet>}
-            {cur.id === 'transfer' && <TransferDialog onClose={onClose} onProgram={() => open('app')} />}
-            {cur.id === 'about' && <Sheet title="О программе" onClose={onClose}><AboutSection /></Sheet>}
-            {cur.id === 'system' && <Sheet title={cur.label} onClose={onClose}>
-              {isDesktop() && <UpdatesBlock />}
-              <ConnectionWarning user={user} />
-              {user.role === 'admin' && <div className="set-block"><SystemCard /></div>}
-            </Sheet>}
-          </SheetMode.Provider>
+          <div className="settings-content" key={cur.id} tabIndex={-1} data-autofocus>
+            <SheetMode.Provider value="page">
+              {cur.id === 'appearance' && <Sheet title="Внешний вид" onClose={onClose}><AppearanceSettings /></Sheet>}
+              {cur.id === 'account' && <AccountSection user={user} onUser={onUser} onChangePassword={onChangePassword} onSignedOut={onSignedOut} />}
+              {cur.id === 'app' && <Sheet title="Программа" onClose={onClose}><ProgramSection onUpdates={() => open('system')} /></Sheet>}
+              {cur.id === 'ai' && <AISettings onClose={onClose} />}
+              {cur.id === 'sources' && <SourcesSettings onClose={onClose} />}
+              {cur.id === 'users' && <Users me={user} onClose={onClose} />}
+              {cur.id === 'security' && <SecuritySettings onClose={onClose} />}
+              {cur.id === 'data' && <Sheet title="Журнал и хранение резюме" onClose={onClose}><OrgView /></Sheet>}
+              {cur.id === 'transfer' && <TransferDialog onClose={onClose} onProgram={() => open('app')} />}
+              {cur.id === 'about' && <Sheet title="О программе" onClose={onClose}><AboutSection /></Sheet>}
+              {cur.id === 'system' && <Sheet title={cur.label} onClose={onClose}>
+                {isDesktop() && <UpdatesBlock />}
+                <ConnectionWarning user={user} />
+                {user.role === 'admin' && <SystemCard />}
+              </Sheet>}
+            </SheetMode.Provider>
+          </div>
         </div>
       </div>
     </div>
@@ -114,44 +132,44 @@ function ProgramSection({ onUpdates }: { onUpdates: () => void }) {
   const urlLocked = lockedOf(s).server_url
   const locked = busy || s.connecting || urlLocked
   return <>
-    <section className="set-block" aria-labelledby="mode-h">
-      <h2 id="mode-h">Режим работы</h2>
-      {s.managed && <p className="muted small" style={{ margin: 0 }}>Часть настроек программы задаёт администратор компании: их нельзя изменить здесь.</p>}
-      <div className="mode-pick" role="radiogroup" aria-labelledby="mode-h">
-        <label className={!server ? 'mode-opt on' : 'mode-opt'} title={urlLocked ? MANAGED_HINT : undefined}>
-          <input type="radio" name="mode" checked={!server} disabled={locked || !s.local_available} onChange={() => choose('local')} />
-          <span><b>На этом компьютере</b><span className="muted small">Данные хранятся здесь, вход по своему логину и паролю. Подходит для одного рекрутера.</span></span>
-        </label>
-        <label className={server ? 'mode-opt on' : 'mode-opt'} title={urlLocked ? MANAGED_HINT : undefined}>
-          <input type="radio" name="mode" checked={server} disabled={locked} onChange={() => choose('server')} />
-          <span><b>Сервер компании</b><span className="muted small">Общие вакансии и кандидаты, вход по учётной записи, журнал действий.</span></span>
-        </label>
-      </div>
-      {!s.local_available && <p className="notice n-warn small" style={{ margin: 0 }}>В этой сборке нет локального движка: работа возможна только с сервером компании.</p>}
-      {server && <form className="row" onSubmit={(e) => { e.preventDefault(); run({ server_url: url.trim() }) }}>
-        <input type="url" required value={url} placeholder="https://hr.company.ru" aria-label="Адрес сервера" autoComplete="url"
-          style={{ flex: 1, minWidth: 240 }} disabled={locked} onChange={(e) => setUrl(e.target.value)} />
-        <button className="btn primary" disabled={locked || !url.trim() || (s.mode === 'server' && url.trim() === s.settings.server_url)}>
-          {s.connecting ? 'Подключаюсь…' : s.mode === 'server' ? 'Сохранить адрес' : 'Подключиться'}</button>
-      </form>}
-      {s.connecting && <p className="muted small" role="status" style={{ margin: 0 }}>Подключаюсь… Окно откроет рабочее место заново, когда всё будет готово.</p>}
-      {s.server_error && <div className="error-box" role="alert">{s.server_error}
-        {!s.connecting && <div style={{ marginTop: 8 }}><button className="btn sm" onClick={() => desktopCommand('retry')}>Повторить</button></div>}</div>}
+    <SetGroup title="Режим работы" note="При смене режима программа откроет рабочее место заново. Данные на этом компьютере сохраняются.">
+      {s.managed && <SetRow title="Настройки администратора" hint="Часть настроек программы задаёт администратор компании: их нельзя изменить здесь." />}
+      <SetRow title="Где хранятся данные" hint="На этом компьютере — для одного рекрутера; сервер компании — общие вакансии, кандидаты и журнал действий." stack>
+        <div className="mode-pick" role="radiogroup" aria-label="Режим работы">
+          <label className={!server ? 'mode-opt on' : 'mode-opt'} title={urlLocked ? MANAGED_HINT : undefined}>
+            <input type="radio" name="mode" checked={!server} disabled={locked || !s.local_available} onChange={() => choose('local')} />
+            <span><b>На этом компьютере</b><span className="muted small">Данные хранятся здесь, вход по своему логину и паролю. Подходит для одного рекрутера.</span></span>
+          </label>
+          <label className={server ? 'mode-opt on' : 'mode-opt'} title={urlLocked ? MANAGED_HINT : undefined}>
+            <input type="radio" name="mode" checked={server} disabled={locked} onChange={() => choose('server')} />
+            <span><b>Сервер компании</b><span className="muted small">Общие вакансии и кандидаты, вход по учётной записи, журнал действий.</span></span>
+          </label>
+        </div>
+        {!s.local_available && <p className="notice n-warn small" style={{ margin: 0 }}>В этой сборке нет локального движка: работа возможна только с сервером компании.</p>}
+      </SetRow>
+      {server && <SetRow title="Адрес сервера" hint="Адрес, который дал администратор, например https://hr.company.ru." stack>
+        <form className="row" onSubmit={(e) => { e.preventDefault(); run({ server_url: url.trim() }) }}>
+          <input type="url" required value={url} placeholder="https://hr.company.ru" aria-label="Адрес сервера" autoComplete="url"
+            style={{ flex: 1, minWidth: 240 }} disabled={locked} onChange={(e) => setUrl(e.target.value)} />
+          <button className="btn primary" disabled={locked || !url.trim() || (s.mode === 'server' && url.trim() === s.settings.server_url)}>
+            {s.connecting ? 'Подключаюсь…' : s.mode === 'server' ? 'Сохранить адрес' : 'Подключиться'}</button>
+        </form>
+        {s.connecting && <p className="muted small" role="status" style={{ margin: 0 }}>Подключаюсь… Окно откроет рабочее место заново, когда всё будет готово.</p>}
+        {s.server_error && <div className="error-box" role="alert">{s.server_error}
+          {!s.connecting && <div style={{ marginTop: 8 }}><button className="btn sm" onClick={() => desktopCommand('retry')}>Повторить</button></div>}</div>}
+      </SetRow>}
       {error && <p className="error-box" role="alert">{error}</p>}
-      <p className="muted small" style={{ margin: 0 }}>При смене режима программа откроет рабочее место заново. Данные на этом компьютере сохраняются.</p>
-    </section>
-    <section className="set-block">
-      <div className="row between">
-        <div><h2>Обновления</h2><span className="muted small">Версия {s.app_version} · канал {s.settings.channel === 'beta' ? 'Beta' : 'стабильный'}</span></div>
+    </SetGroup>
+    <SetGroup title="Обновления">
+      <SetRow title={`Версия ${s.app_version}`} hint={`Канал ${s.settings.channel === 'beta' ? 'Beta' : 'стабильный'}`}>
         <button className="btn" onClick={onUpdates}>Открыть обновления</button>
-      </div>
-    </section>
-    {s.log_dir && <section className="set-block">
-      <div className="row between">
-        <div><h2>Поддержка</h2><span className="muted small">Журналы программы и движка: {s.log_dir}</span></div>
+      </SetRow>
+    </SetGroup>
+    {s.log_dir && <SetGroup title="Поддержка">
+      <SetRow title="Журналы программы и движка" hint={s.log_dir}>
         <button className="btn" onClick={() => desktopCommand('logs')}>Папка журналов</button>
-      </div>
-    </section>}
+      </SetRow>
+    </SetGroup>}
   </>
 }
 
@@ -210,15 +228,15 @@ function UpdatesBlock() {
           <span><b>Beta (pre-release)</b><span className="muted small">Новые возможности раньше, но возможны ошибки.</span></span>
         </label>
       </div>
-      {!notifyOnly && <label className="check" title={lk.auto_download ? MANAGED_HINT : undefined}>
-        <input type="checkbox" checked={s.settings.auto_download} disabled={!on || lk.auto_download} onChange={(e) => cmd('save', { auto_download: e.target.checked })} />
-        Проверять и скачивать обновления автоматически
-      </label>}
-      {silent && <label className="check" title={lk.auto_install ? MANAGED_HINT : undefined}>
-        <input type="checkbox" checked={s.settings.auto_install} disabled={!on || !s.settings.auto_download || lk.auto_install}
-          onChange={(e) => cmd('save', { auto_install: e.target.checked })} />
-        Устанавливать скачанное обновление, когда программа закрывается
-      </label>}
+      {!notifyOnly && <SetRow title="Проверять и скачивать обновления автоматически">
+        <Toggle label="Проверять и скачивать обновления автоматически" checked={s.settings.auto_download} disabled={!on || lk.auto_download}
+          title={lk.auto_download ? MANAGED_HINT : undefined} onChange={(v) => cmd('save', { auto_download: v })} />
+      </SetRow>}
+      {silent && <SetRow title="Устанавливать скачанное обновление, когда программа закрывается">
+        <Toggle label="Устанавливать скачанное обновление, когда программа закрывается" checked={s.settings.auto_install}
+          disabled={!on || !s.settings.auto_download || lk.auto_install} title={lk.auto_install ? MANAGED_HINT : undefined}
+          onChange={(v) => cmd('save', { auto_install: v })} />
+      </SetRow>}
       <div className={ready ? 'ok-box' : 'notice n-info'} role="status">{status}
         {s.phase === 'downloading' && <progress style={{ display: 'block', width: '100%', marginTop: 8 }}
           max={s.total ?? undefined} value={s.total ? s.downloaded : undefined} />}
@@ -252,15 +270,12 @@ function ConnectionWarning({ user }: { user: User }) {
 function AboutSection() {
   const d = useDesktop()
   return (
-    <section className="set-block">
-      <h2>AI-ассистент рекрутера</h2>
-      {d && <p style={{ margin: 0 }}>Версия {d.app_version}</p>}
-      <p className="muted small" style={{ margin: 0 }}>
-        Программа распространяется по лицензии AGPL-3.0: исходный код открыт, его можно изучать и изменять.
-        Для использования без условий AGPL есть коммерческая лицензия.
-      </p>
-      <div className="row"><a className="btn" href={SOURCE_LINK} target="_blank" rel="noreferrer"><Icon name="code" />Исходный код на GitHub</a></div>
-    </section>
+    <SetGroup title="AI-ассистент рекрутера">
+      {d && <SetRow title="Версия"><span className="srow-value">{d.app_version}</span></SetRow>}
+      <SetRow title="Лицензия AGPL-3.0" hint="Исходный код открыт, его можно изучать и изменять. Для использования без условий AGPL есть коммерческая лицензия.">
+        <a className="btn" href={SOURCE_LINK} target="_blank" rel="noreferrer"><Icon name="code" />Исходный код на GitHub</a>
+      </SetRow>
+    </SetGroup>
   )
 }
 
@@ -292,27 +307,27 @@ function SystemCard() {
   }, {} as Record<string, number>)
   const errors = Object.entries(events).filter(([k]) => k.startsWith('error_')).reduce((a, [, v]) => a + v, 0)
   const warn = s.queue.failed_24h > 0 || s.candidates.error > 0 || s.queue.oldest_queued_seconds > 600 || s.providers.some((p) => p.status === 'down')
+  const n = (v: number) => v.toLocaleString('ru-RU')
   return (
-    <section className="stack-s" aria-label="Состояние системы">
-      <div className="row between">
-        <h2>Сводка</h2>
-        <span className={`small b ${warn ? 'tag-bad-fg' : 'tag-good-fg'}`}>{warn ? 'есть что проверить' : 'всё работает'}</span>
-      </div>
-      <ul className="system-list small">
-        <li>Очередь анализа: {s.queue.queued} ждут{s.queue.queued > 0 && `, самая старая ${dur(s.queue.oldest_queued_seconds)}`}, {s.queue.running} в работе</li>
-        <li>Резюме с ошибкой анализа: {s.candidates.error}{s.queue.failed_24h > 0 && `, сбоев задач за сутки: ${s.queue.failed_24h}`}</li>
-        <li>ИИ за сутки: {s.ai_24h.calls} {plural(s.ai_24h.calls, 'вызов', 'вызова', 'вызовов')}, {(s.ai_24h.tokens_in + s.ai_24h.tokens_out).toLocaleString('ru-RU')} токенов, {s.ai_24h.cost.toLocaleString('ru-RU', { maximumFractionDigits: 2 })} ₽
-          {(events.retry || events.fallback || errors) ? ` · с запуска: повторов ${events.retry ?? 0}, резерв ${events.fallback ?? 0}, ошибок ${errors}` : ''}</li>
-        {s.providers.map((p) => (
-          <li key={p.name}>{p.name}: <span className={p.status === 'ok' ? 'tag-good-fg' : p.status === 'down' ? 'tag-bad-fg' : 'muted'}>
-            {p.status === 'ok' ? 'отвечает' : p.status === 'down' ? `недоступен${p.error ? ` — ${p.error}` : ''}` : 'не проверялся'}</span></li>
-        ))}
-      </ul>
-      <p className="muted small" style={{ margin: 0 }}>
-        Версия {s.version} · {s.mode === 'local' ? 'на этом компьютере' : 'сервер'} · база {s.database === 'postgresql' ? 'PostgreSQL' : 'SQLite'} · работает {dur(s.uptime_seconds)}
-        {s.mode === 'server' && (s.metrics_enabled ? ' · метрики Prometheus включены' : ' · метрики Prometheus: задайте HRA_METRICS_TOKEN')}
-      </p>
-    </section>
+    <SetGroup title="Сводка" note={<>Версия {s.version} · {s.mode === 'local' ? 'на этом компьютере' : 'сервер'} · база {s.database === 'postgresql' ? 'PostgreSQL' : 'SQLite'} · работает {dur(s.uptime_seconds)}
+      {s.mode === 'server' && (s.metrics_enabled ? ' · метрики Prometheus включены' : ' · метрики Prometheus: задайте HRA_METRICS_TOKEN')}</>}>
+      <SetRow title="Общее состояние"><span className={`sys-state ${warn ? 'tag-bad-fg' : 'tag-good-fg'}`}>{warn ? 'есть что проверить' : 'всё работает'}</span></SetRow>
+      <SetRow title="Очередь анализа" hint={s.queue.queued > 0 ? `Самая старая задача ждёт ${dur(s.queue.oldest_queued_seconds)}` : undefined}>
+        <span className="srow-value">{n(s.queue.queued)} ждут, {n(s.queue.running)} в работе</span>
+      </SetRow>
+      <SetRow title="Резюме с ошибкой анализа" hint={s.queue.failed_24h > 0 ? `Сбоев задач за сутки: ${s.queue.failed_24h}` : undefined}>
+        <span className="srow-value">{n(s.candidates.error)}</span>
+      </SetRow>
+      <SetRow title="ИИ за сутки" hint={(events.retry || events.fallback || errors) ? `С запуска: повторов ${events.retry ?? 0}, резерв ${events.fallback ?? 0}, ошибок ${errors}` : undefined}>
+        <span className="srow-value">{n(s.ai_24h.calls)} {plural(s.ai_24h.calls, 'вызов', 'вызова', 'вызовов')}, {n(s.ai_24h.tokens_in + s.ai_24h.tokens_out)} токенов, {s.ai_24h.cost.toLocaleString('ru-RU', { maximumFractionDigits: 2 })} ₽</span>
+      </SetRow>
+      {s.providers.map((p) => (
+        <SetRow key={p.name} title={p.name} hint={p.status === 'down' && p.error ? p.error : undefined}>
+          <span className={p.status === 'ok' ? 'tag-good-fg' : p.status === 'down' ? 'tag-bad-fg' : 'muted'}>
+            {p.status === 'ok' ? 'отвечает' : p.status === 'down' ? 'недоступен' : 'не проверялся'}</span>
+        </SetRow>
+      ))}
+    </SetGroup>
   )
 }
 

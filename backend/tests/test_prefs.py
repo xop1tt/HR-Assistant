@@ -42,7 +42,7 @@ def test_rejects_arbitrary_values(client):
 def test_prefs_are_per_user(client, new_client):
     client.put("/api/me/prefs", json={"appearance": {"accent": "#EF6B6B"}})
     other = new_client()
-    assert other.get("/api/me/prefs").json()["appearance"]["accent"] == "#7C8CFF"
+    assert other.get("/api/me/prefs").json()["appearance"]["accent"] == "#4C8DFF"
 
 
 def test_background_upload_is_resized_and_stripped(client):
