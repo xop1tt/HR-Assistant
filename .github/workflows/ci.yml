@@ -28,7 +28,10 @@ jobs:
       - name: Тест качества на эталонном наборе (мок, проверка конвейера)
         run: python -m app.quality --runs 2 --out quality-report.json >> "$GITHUB_STEP_SUMMARY"
       - name: Аудит зависимостей Python
-        run: pip install pip-audit && pip-audit -r requirements.txt -r requirements-ner.txt --strict
+        # GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940): сбой в ImageMath у Pillow 13.0.0, исправленной версии
+        # пока нет. Программа ImageMath не вызывает (это проверяет tests/test_pillow_usage.py).
+        # Убрать исключение, когда выйдет исправленная Pillow.
+        run: pip install pip-audit && pip-audit -r requirements.txt -r requirements-ner.txt --strict --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
   backend-postgres:
     # Тот же набор тестов на PostgreSQL: проверяет миграции и политики RLS.

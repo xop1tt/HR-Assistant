@@ -98,7 +98,150 @@ public sealed class ControllerTests : IDisposable
             DownloadPrefix = _srv.Base + "/releases/download/",
             HttpsOnly = false,
             FirstCheckDelay = TimeSpan.FromHours(1),
+            IdleInstallAfter = TimeSpan.FromMinutes(20),
         });
+
+    private int Count(string call) { lock (_shell.Calls) return _shell.Calls.Count(x => x == call); }
+
+    [Fact]
+    public async Task Startup_installs_a_new_version_before_opening_the_workspace()
+    {
+        Publish("0.6.0", "stable", "installer"u8.ToArray());
+        using var c = Make();
+        Assert.True(await c.UpdateBeforeStart());
+        Assert.Equal(1, Count("exit"));
+        Assert.Equal(Phase.Installing, c.Snapshot().Phase);
+        Assert.False(c.Snapshot().StartupCheck);
+        lock (_shell.Calls) Assert.DoesNotContain(_shell.Calls, x => x.StartsWith("workspace", StringComparison.Ordinal) || x == "start");
+    }
+
+    [Fact]
+    public async Task Startup_opens_the_workspace_when_there_is_nothing_new_or_no_connection()
+    {
+        Publish("0.5.0", "stable", "installer"u8.ToArray());
+        using (var c = Make()) Assert.False(await c.UpdateBeforeStart());
+        _srv.Routes.Clear(); // манифест недоступен (404): программа всё равно открывается
+        using (var c = Make()) Assert.False(await c.UpdateBeforeStart());
+        Assert.Equal(0, Count("exit"));
+    }
+
+    [Fact]
+    public async Task Startup_check_respects_settings_and_admin_install()
+    {
+        Publish("0.6.0", "stable", "installer"u8.ToArray());
+        SettingsStore.Save(_paths.SettingsFile, new Settings { CheckOnStart = false });
+        using (var c = Make())
+        {
+            Assert.False(await c.UpdateBeforeStart());
+            Assert.Null(c.Snapshot().Available); // не проверялось
+        }
+        // Автоустановка выключена: при запуске только узнаём о версии, окно открывается.
+        SettingsStore.Save(_paths.SettingsFile, new Settings { AutoInstall = false });
+        using (var c = Make())
+        {
+            Assert.False(await c.UpdateBeforeStart());
+            Assert.Equal("0.6.0", c.Snapshot().Available?.Version);
+        }
+        // Программу поставил администратор: при запуске ничего не ставится.
+        SettingsStore.Save(_paths.SettingsFile, new Settings());
+        using (var c = Make(writable: false)) Assert.False(await c.UpdateBeforeStart());
+        Assert.Equal(0, Count("exit"));
+    }
+
+    /// <summary>Сервер, который принимает соединение и молчит: проверка обновлений «висит».</summary>
+    private static (System.Net.Sockets.TcpListener L, string Url) Silent()
+    {
+        var l = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        l.Start();
+        _ = Task.Run(async () => { try { while (true) _ = await l.AcceptTcpClientAsync(); } catch (Exception) { } });
+        return (l, $"http://127.0.0.1:{((IPEndPoint)l.LocalEndpoint).Port}/{{channel}}.json");
+    }
+
+    private DesktopController MakeSilent(string url, TimeSpan timeout) =>
+        new(_shell, _paths, Path.Combine(_root, "engine"), "0.5.0", Policy.Empty, true, new ControllerOptions
+        {
+            ManifestUrlTemplate = url, DownloadPrefix = _srv.Base + "/releases/download/", HttpsOnly = false,
+            FirstCheckDelay = TimeSpan.FromHours(1), StartupCheckTimeout = timeout,
+        });
+
+    [Fact]
+    public async Task Slow_update_server_does_not_hold_the_start()
+    {
+        var (l, url) = Silent();
+        try
+        {
+            using var c = MakeSilent(url, TimeSpan.FromMilliseconds(300));
+            var t = Task.Run(c.UpdateBeforeStart);
+            Assert.Same(t, await Task.WhenAny(t, Task.Delay(TimeSpan.FromSeconds(10))));
+            Assert.False(await t);
+            Assert.Equal(0, Count("exit"));
+        }
+        finally { l.Stop(); }
+    }
+
+    [Fact]
+    public async Task Skip_on_the_start_page_opens_the_program_without_waiting()
+    {
+        var (l, url) = Silent();
+        try
+        {
+            using var c = MakeSilent(url, TimeSpan.FromHours(1));
+            var t = Task.Run(c.UpdateBeforeStart);
+            await _shell.WaitFor(s => s.StartupCheck);
+            var r = JsonDocument.Parse(await c.HandleLocal("""{"id":"1","cmd":"skip_update"}""")).RootElement;
+            Assert.Equal("", r.GetProperty("error").GetString());
+            Assert.Same(t, await Task.WhenAny(t, Task.Delay(TimeSpan.FromSeconds(10))));
+            Assert.False(await t);
+            Assert.False(c.Snapshot().StartupCheck);
+        }
+        finally { l.Stop(); }
+    }
+
+    [Fact]
+    public async Task Downloaded_update_installs_only_after_twenty_idle_minutes()
+    {
+        Publish("0.6.0", "stable", "installer"u8.ToArray());
+        using var c = Make();
+        await c.Check(true);
+        Assert.Equal(Phase.Ready, c.Snapshot().Phase);
+        Assert.False(c.InstallIfIdle(TimeSpan.FromMinutes(5), hiddenAfter: true));
+        Assert.False(File.Exists(_paths.StartHiddenFile));
+        Assert.Equal(0, Count("exit"));
+        Assert.True(c.InstallIfIdle(TimeSpan.FromMinutes(21), hiddenAfter: true));
+        Assert.Equal(1, Count("exit"));
+        Assert.Equal(Phase.Installing, c.Snapshot().Phase);
+        // После установки программа запустится в трее, и только один раз.
+        Assert.True(DesktopController.TakeStartHidden(_paths));
+        Assert.False(DesktopController.TakeStartHidden(_paths));
+    }
+
+    [Fact]
+    public async Task Idle_install_needs_auto_install_and_a_downloaded_version()
+    {
+        using (var c = Make()) Assert.False(c.InstallIfIdle(TimeSpan.FromHours(2), hiddenAfter: false)); // нечего ставить
+        Publish("0.6.0", "stable", "installer"u8.ToArray());
+        SettingsStore.Save(_paths.SettingsFile, new Settings { AutoInstall = false });
+        using (var c = Make())
+        {
+            await c.Check(true);
+            Assert.Equal(Phase.Ready, c.Snapshot().Phase);
+            Assert.False(c.InstallIfIdle(TimeSpan.FromHours(2), hiddenAfter: true));
+            Assert.False(File.Exists(_paths.StartHiddenFile));
+        }
+        Assert.Equal(0, Count("exit"));
+    }
+
+    [Fact]
+    public async Task Old_settings_page_does_not_reset_check_on_start()
+    {
+        SettingsStore.Save(_paths.SettingsFile, new Settings { CheckOnStart = false });
+        using var c = Make();
+        await c.HandleLocal("""{"id":"2","cmd":"save_settings","args":{"settings":{"server_url":"","channel":"stable","auto_download":true,"auto_install":true}}}""");
+        Assert.False(SettingsStore.Load(_paths.SettingsFile).CheckOnStart);
+        _srv.Routes["/"] = (200, "ok"u8.ToArray());
+        await c.Bridge(new Uri("http://x/__desktop/save?id=1&check_on_start=1"));
+        Assert.True(SettingsStore.Load(_paths.SettingsFile).CheckOnStart);
+    }
 
     private void Publish(string version, string channel, byte[] installer, string? sha = null)
     {
@@ -129,9 +272,9 @@ public sealed class ControllerTests : IDisposable
         // Поля DesktopState из frontend/src/desktop.ts.
         string[] keys = ["app_version", "settings", "updates_supported", "install_label", "phase", "available", "error",
             "last_check", "downloaded", "total", "ready_version", "server_error", "connecting", "mode", "local_available",
-            "update_mode", "locked", "managed", "log_dir"];
+            "update_mode", "locked", "managed", "log_dir", "startup_check"];
         Assert.Equal(keys.Order(), s.EnumerateObject().Select(p => p.Name).Order());
-        Assert.Equal(["auto_download", "auto_install", "channel", "server_url"], s.GetProperty("settings").EnumerateObject().Select(p => p.Name).Order());
+        Assert.Equal(["auto_download", "auto_install", "channel", "check_on_start", "server_url"], s.GetProperty("settings").EnumerateObject().Select(p => p.Name).Order());
         Assert.Equal(["auto_download", "auto_install", "channel", "proxy", "server_url", "updates"], s.GetProperty("locked").EnumerateObject().Select(p => p.Name).Order());
         Assert.Equal("idle", s.GetProperty("phase").GetString());
         Assert.Equal("auto", s.GetProperty("update_mode").GetString());
