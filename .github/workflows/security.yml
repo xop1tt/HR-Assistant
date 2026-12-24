@@ -66,8 +66,11 @@ jobs:
       - name: pip-audit — точные версии сборки (requirements-lock.txt)
         # requirements.txt задаёт нижние границы, а в образ и движок ставятся версии из lock-файла:
         # проверяем именно их. --strict: пакет, который не удалось проверить, — тоже ошибка.
+        # GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940): сбой в ImageMath у Pillow 13.0.0, исправленной версии
+        # пока нет. Программа ImageMath не вызывает (это проверяет backend/tests/test_pillow_usage.py).
+        # Убрать исключение, когда выйдет исправленная Pillow.
         run: |
-          pip-audit --strict --progress-spinner off -r backend/requirements-lock.txt
+          pip-audit --strict --progress-spinner off -r backend/requirements-lock.txt --ignore-vuln GHSA-rr9w-vmjp-9cg9
           pip-audit --strict --progress-spinner off -r desktop/engine/requirements.txt
 
   semgrep:
