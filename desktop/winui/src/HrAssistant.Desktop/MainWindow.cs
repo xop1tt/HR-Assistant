@@ -25,7 +25,7 @@ internal sealed class MainWindow : Window, IShell
     public const string AppHost = "hr-assistant.example";
     private const string Title0 = "AI-ассистент рекрутера";
     /// <summary>Цвет фона интерфейса (--bg в frontend/src/styles.css): без белой вспышки при загрузке.</summary>
-    private static readonly Windows.UI.Color Bg = ColorHelper.FromArgb(0xFF, 0x0E, 0x10, 0x12);
+    private static readonly Windows.UI.Color Bg = ColorHelper.FromArgb(0xFF, 0x1C, 0x1C, 0x1D);
 
     private readonly AppPaths _paths;
     private readonly Policy _policy;
@@ -85,7 +85,19 @@ internal sealed class MainWindow : Window, IShell
         _ = InitWebView();
     }
 
-    public void Attach(DesktopController controller) => _ctl = controller;
+    public void Attach(DesktopController controller)
+    {
+        _ctl = controller;
+        // Раз в минуту: если компьютер простаивает, а обновление скачано, поставить его (как Discord).
+        var idle = _ui.CreateTimer();
+        idle.Interval = TimeSpan.FromMinutes(1);
+        idle.Tick += (_, _) =>
+        {
+            if (_quitting) return;
+            _ctl?.InstallIfIdle(Native.IdleTime(), hiddenAfter: !AppWindow.IsVisible);
+        };
+        idle.Start();
+    }
 
     // ---------- Меню ----------
 

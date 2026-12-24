@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, ApiError } from '../api'
 import type { User } from '../types'
+import { SetGroup, SetRow } from './SettingsUI'
 import { Icon } from './Icon'
 import { useConfirm } from './Overlay'
 import { initials } from './TopBar'
@@ -140,7 +141,7 @@ export function LocalAuth({ notice, onSignedIn }: { notice?: string; onSignedIn:
 }
 
 // ---------- Фото учётной записи ----------
-function AvatarPicker({ user, onUser }: { user: User; onUser: (u: User) => void }) {
+function AvatarPicker({ user, onUser, buttonsOnly }: { user: User; onUser: (u: User) => void; buttonsOnly?: boolean }) {
   const file = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -159,6 +160,13 @@ function AvatarPicker({ user, onUser }: { user: User; onUser: (u: User) => void 
     setBusy(true); setError('')
     try { await api.deleteAvatar(); onUser({ ...user, avatar_version: 0 }) } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
   }
+  if (buttonsOnly) return <>
+    <button type="button" className="btn" disabled={busy} onClick={() => file.current?.click()}>
+      <Icon name="upload" />{busy ? 'Загружаю…' : user.avatar_version ? 'Заменить фото' : 'Выбрать фото'}</button>
+    {!!user.avatar_version && <button type="button" className="btn" disabled={busy} onClick={remove}><Icon name="trash" />Убрать</button>}
+    <input ref={file} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => pick(e.target.files?.[0])} />
+    {error && <p className="error-box" role="alert" style={{ flexBasis: '100%' }}>{error}</p>}
+  </>
   return (
     <div className="stack-s">
       <div className="row" style={{ alignItems: 'center', gap: 16 }}>
@@ -329,57 +337,59 @@ export function AccountSettings({ user, onUser, onChangePassword, onSignedOut }:
   }
 
   return <>
-    <section className="set-block" aria-labelledby="acc-photo">
-      <h2 id="acc-photo">Фото</h2>
-      <AvatarPicker user={user} onUser={onUser} />
-    </section>
-    <form className="set-block" aria-labelledby="acc-main" onSubmit={save}>
-      <h2 id="acc-main">Имя и {local ? 'логин' : 'email'}</h2>
-      <label className="field">Имя
-        <input value={name} onChange={(e) => { setName(e.target.value); setSaved('') }} autoComplete="name" maxLength={255} />
-      </label>
-      {local
-        ? <label className="field">Логин
-          <input required value={login} onChange={(e) => { setLogin(e.target.value); setSaved('') }} autoComplete="username" autoCapitalize="none" spellCheck={false} minLength={3} maxLength={64} />
-          <span className="muted small">{LOGIN_HINT}</span>
-        </label>
-        : <dl className="kv">
-          <dt>Email</dt><dd>{user.email}</dd>
-          <dt>Организация</dt><dd>{user.organization_name}</dd>
-          <dt>Роль</dt><dd>{user.role === 'admin' ? 'Владелец' : 'Рекрутер'}</dd>
-        </dl>}
-      {loginChanged && <label className="field">Текущий пароль
-        <input type="password" required value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" />
-        <span className="muted small">Нужен, чтобы сменить логин.</span>
-      </label>}
-      {!local && <p className="muted small" style={{ margin: 0 }}>Email меняет владелец организации в «Настройки → Пользователи».</p>}
-      <div className="row">
+    <div className="profile-head">
+      <Avatar user={user} big />
+      <div className="grow">
+        <div className="profile-name">{user.name || user.email}</div>
+        <div className="muted small">{local ? `Логин ${user.email}` : `${user.email} · ${user.organization_name} · ${user.role === 'admin' ? 'владелец' : 'рекрутер'}`}</div>
+      </div>
+      {local && <button className="btn danger" onClick={onSignedOut}><Icon name="logout" />Выйти</button>}
+    </div>
+
+    <form onSubmit={save}>
+      <SetGroup title="Профиль">
+        <SetRow title="Фото" hint="JPG, PNG или WebP. Фото обрезается до квадрата по центру; данные о месте съёмки удаляются.">
+          <AvatarPicker user={user} onUser={onUser} buttonsOnly />
+        </SetRow>
+        <SetRow title="Имя" labelFor="acc-name">
+          <input id="acc-name" className="srow-input" value={name} onChange={(e) => { setName(e.target.value); setSaved('') }} autoComplete="name" maxLength={255} />
+        </SetRow>
+        {local
+          ? <SetRow title="Логин" hint={LOGIN_HINT} labelFor="acc-login">
+            <input id="acc-login" className="srow-input" required value={login} onChange={(e) => { setLogin(e.target.value); setSaved('') }} autoComplete="username" autoCapitalize="none" spellCheck={false} minLength={3} maxLength={64} />
+          </SetRow>
+          : <>
+            <SetRow title="Email" hint="Email меняет владелец организации в «Настройки → Пользователи»."><span className="srow-value">{user.email}</span></SetRow>
+            <SetRow title="Организация"><span className="srow-value">{user.organization_name}</span></SetRow>
+            <SetRow title="Роль"><span className="srow-value">{user.role === 'admin' ? 'Владелец' : 'Рекрутер'}</span></SetRow>
+          </>}
+        {loginChanged && <SetRow title="Текущий пароль" hint="Нужен, чтобы сменить логин." labelFor="acc-pw-cur">
+          <input id="acc-pw-cur" className="srow-input" type="password" required value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" />
+        </SetRow>}
+      </SetGroup>
+      <div className="row sgroup-actions">
         <button className="btn primary" disabled={busy || !dirty}>Сохранить</button>
         {saved && <span className="muted small" role="status">{saved}</span>}
       </div>
     </form>
-    <section className="set-block" aria-labelledby="acc-pw">
-      <h2 id="acc-pw">Пароль</h2>
-      <div className="row">
+
+    <SetGroup title="Вход и безопасность">
+      <SetRow title="Пароль">
         <button className="btn" onClick={onChangePassword}><Icon name="lock" />Сменить пароль</button>
-        {!local && <button className="btn" onClick={everywhere}><Icon name="logout" />Выйти на всех устройствах</button>}
-        {local && <button className="btn" onClick={onSignedOut}><Icon name="logout" />Выйти</button>}
-      </div>
-      {!local && <p className="muted small" style={{ margin: 0 }}>Если вы входили с чужого компьютера или потеряли ноутбук, выйдите на всех устройствах и смените пароль.</p>}
-    </section>
-    {local && <section className="set-block" aria-labelledby="acc-code">
-      <h2 id="acc-code">Код восстановления</h2>
-      {newCode
-        ? <RecoveryCode code={newCode} login={user.email} doneLabel="Готово" onDone={() => setNewCode('')} />
-        : <>
-          <p className="muted small" style={{ margin: 0 }}>Код нужен, если вы забудете пароль. Если прежний код потерян, выпустите новый — старый перестанет действовать.</p>
-          <form className="row" onSubmit={regenerate}>
+      </SetRow>
+      {!local && <SetRow title="Выйти на всех устройствах" hint="Если вы входили с чужого компьютера или потеряли ноутбук, выйдите на всех устройствах и смените пароль.">
+        <button className="btn danger" onClick={everywhere}><Icon name="logout" />Выйти везде</button>
+      </SetRow>}
+      {local && <SetRow title="Код восстановления" hint="Код нужен, если вы забудете пароль. Если прежний код потерян, выпустите новый — старый перестанет действовать." stack>
+        {newCode
+          ? <RecoveryCode code={newCode} login={user.email} doneLabel="Готово" onDone={() => setNewCode('')} />
+          : <form className="row" onSubmit={regenerate}>
             <input type="password" required value={codePw} onChange={(e) => setCodePw(e.target.value)} placeholder="Текущий пароль"
               aria-label="Текущий пароль" autoComplete="current-password" style={{ flex: 1, minWidth: 200 }} />
             <button className="btn" disabled={busy || !codePw}><Icon name="refresh" />Выпустить новый код</button>
-          </form>
-        </>}
-    </section>}
+          </form>}
+      </SetRow>}
+    </SetGroup>
     {error && <p className="error-box" role="alert">{error}</p>}
   </>
 }

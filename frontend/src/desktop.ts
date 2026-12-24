@@ -15,7 +15,7 @@ declare global {
 export type Channel = 'stable' | 'beta'
 export type UpdatePhase = 'idle' | 'checking' | 'downloading' | 'ready' | 'installing'
 
-export interface DesktopSettings { server_url: string; channel: Channel; auto_download: boolean; auto_install: boolean }
+export interface DesktopSettings { server_url: string; channel: Channel; auto_download: boolean; auto_install: boolean; check_on_start?: boolean }
 
 export interface DesktopState {
   app_version: string

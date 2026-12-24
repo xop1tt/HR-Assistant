@@ -2,11 +2,12 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { api } from '../api'
 import type { Appearance, Prefs, UIState } from '../types'
 import { useConfirm, useToast } from './Overlay'
+import { SetGroup, SetRow, Toggle } from './SettingsUI'
 
 // ---------- Значения по умолчанию и встроенные варианты ----------
 export const DEFAULT_APPEARANCE: Appearance = {
   bg_mode: 'none', bg_image: 'graphite', bg_color: '#101317', gradient: ['#141821', '#1d1530'], gradient_angle: 135,
-  dim: 55, panel_opacity: 92, blur: false, accent: '#7C8CFF', density: 'normal', font_scale: 100, motion: 'system', contrast: 'normal',
+  dim: 55, panel_opacity: 92, blur: false, accent: '#4C8DFF', density: 'normal', font_scale: 100, motion: 'system', contrast: 'normal',
 }
 export const DEFAULT_UI: UIState = { rail_collapsed: false, evidence_open: true, columns: ['score', 'coverage', 'recommendation', 'decision', 'uploaded'] }
 
@@ -28,12 +29,12 @@ export const GRADIENT_PRESETS: { label: string; colors: string[]; angle: number 
   { label: 'Слива', colors: ['#1a1222', '#2a1630', '#141018'], angle: 120 },
   { label: 'Медь', colors: ['#18120f', '#2b1c14'], angle: 150 },
 ]
-export const ACCENTS = ['#7C8CFF', '#6CB4EE', '#3FBF84', '#2EC4B6', '#E3B04B', '#F08A5D', '#EF6B6B', '#C38BFF']
+export const ACCENTS = ['#4C8DFF', '#7C8CFF', '#6CB4EE', '#3FBF84', '#2EC4B6', '#E3B04B', '#F08A5D', '#EF6B6B', '#C38BFF']
 
 // Готовые наборы: меняют сразу несколько параметров, дальше их можно подстроить.
 export const PRESETS: { id: string; label: string; patch: Partial<Appearance> }[] = [
   { id: 'default', label: 'По умолчанию', patch: DEFAULT_APPEARANCE },
-  { id: 'focus', label: 'Сосредоточенный', patch: { bg_mode: 'none', accent: '#7C8CFF', contrast: 'normal' } },
+  { id: 'focus', label: 'Сосредоточенный', patch: { bg_mode: 'none', accent: '#4C8DFF', contrast: 'normal' } },
   { id: 'calm', label: 'Спокойный', patch: { bg_mode: 'image', bg_image: 'aurora', dim: 60, panel_opacity: 90, accent: '#2EC4B6' } },
   { id: 'evening', label: 'Вечерний', patch: { bg_mode: 'gradient', gradient: ['#1a1222', '#2a1630', '#141018'], gradient_angle: 120, dim: 30, panel_opacity: 94, accent: '#C38BFF' } },
   { id: 'readable', label: 'Лучшая читаемость', patch: { bg_mode: 'none', contrast: 'high', font_scale: 110, motion: 'reduce' } },
@@ -48,7 +49,7 @@ function luminance(h: string) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
-const PANELS = { '--rail': '#121417', '--card': '#171A1E', '--soft': '#1C2025', '--bg': '#0E1012' } as const
+const PANELS = { '--rail': '#171718', '--card': '#232324', '--soft': '#282829', '--bg': '#1C1C1D' } as const
 
 export function backgroundCss(a: Appearance, version: number): string | null {
   if (a.bg_mode === 'color') return a.bg_color
@@ -148,27 +149,35 @@ export function AppearanceSettings() {
   }
   const preview: CSSProperties = { background: backgroundCss(a, prefs.background_version) ?? 'var(--bg)' }
 
+  const modes = [['none', 'Без фона'], ['image', 'Изображение'], ['color', 'Цвет'], ['gradient', 'Градиент']] as const
+
   return (
-    <div className="stack appearance">
-      <p className="muted" style={{ margin: 0 }}>Настройки сохраняются в вашей учётной записи и применяются сразу. Другие сотрудники их не видят.</p>
+    <div className="appearance">
+      <p className="muted sgroup-lead">Настройки сохраняются в вашей учётной записи и применяются сразу. Другие сотрудники их не видят.</p>
 
-      <section className="set-block">
-        <div className="set-head"><h2>Готовые наборы</h2></div>
-        <div className="chips-row">
-          {PRESETS.map((p) => <button key={p.id} className="btn sm" onClick={() => setAppearance(p.patch)}>{p.label}</button>)}
-        </div>
-      </section>
+      <SetGroup title="Оформление">
+        <SetRow title="Готовый набор" hint="Меняет сразу несколько параметров, дальше их можно подстроить." stack>
+          <div className="chips-row">
+            {PRESETS.map((p) => <button key={p.id} className="btn sm" onClick={() => setAppearance(p.patch)}>{p.label}</button>)}
+          </div>
+        </SetRow>
+        <SetRow title="Цвет акцента" hint="Кнопки, выбранные пункты, ссылки.">
+          <div className="swatches">{ACCENTS.map((c) => <Swatch key={c} color={c} on={a.accent.toLowerCase() === c.toLowerCase()} onPick={() => setAppearance({ accent: c })} />)}</div>
+          <ColorField label="Свой цвет" value={a.accent} onChange={(v) => setAppearance({ accent: v })} />
+        </SetRow>
+      </SetGroup>
 
-      <section className="set-block">
-        <div className="set-head"><h2>Фон</h2><span className="muted small">Как выглядит пространство за панелями</span></div>
-        <div className="choice-grid" role="radiogroup" aria-label="Тип фона">
-          {([['none', 'Без фона'], ['image', 'Изображение'], ['color', 'Цвет'], ['gradient', 'Градиент']] as const).map(([m, l]) => (
-            <button key={m} role="radio" aria-checked={a.bg_mode === m} className={a.bg_mode === m ? 'btn on' : 'btn'}
-              onClick={() => setAppearance({ bg_mode: m })}>{l}</button>
-          ))}
-        </div>
+      <SetGroup title="Фон">
+        <SetRow title="Фон рабочего места" hint="Как выглядит пространство за панелями.">
+          <div className="segmented" role="radiogroup" aria-label="Тип фона">
+            {modes.map(([m, l]) => (
+              <button key={m} role="radio" aria-checked={a.bg_mode === m} className={a.bg_mode === m ? 'on' : ''}
+                onClick={() => setAppearance({ bg_mode: m })}>{l}</button>
+            ))}
+          </div>
+        </SetRow>
 
-        {a.bg_mode === 'image' && <div className="stack-s">
+        {a.bg_mode === 'image' && <SetRow title="Изображение" hint="JPG, PNG или WebP до 15 МБ. Картинка уменьшается до 2560 px и сохраняется без метаданных." stack>
           <div className="swatches wall">
             {WALLPAPERS.map((w) => (
               <button key={w.id} className={a.bg_image === w.id ? 'wall-tile on' : 'wall-tile'} aria-pressed={a.bg_image === w.id}
@@ -183,76 +192,82 @@ export function AppearanceSettings() {
           <div className="row">
             <button className="btn sm" disabled={busy} onClick={() => file.current?.click()}>{busy ? 'Загружаю…' : prefs.background_version ? 'Заменить свою картинку' : 'Загрузить свою картинку'}</button>
             {prefs.background_version > 0 && <button className="btn ghost sm danger-text" onClick={removeUpload}>Удалить свою картинку</button>}
-            <span className="muted small">JPG, PNG или WebP до 15 МБ. Картинка уменьшается до 2560 px и сохраняется без метаданных.</span>
           </div>
           <input ref={file} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => { upload(e.target.files?.[0]); e.target.value = '' }} />
-        </div>}
+        </SetRow>}
 
-        {a.bg_mode === 'color' && <div className="row">
+        {a.bg_mode === 'color' && <SetRow title="Цвет фона">
           <div className="swatches">{SOLID_PRESETS.map((c) => <Swatch key={c} color={c} on={a.bg_color.toLowerCase() === c.toLowerCase()} onPick={() => setAppearance({ bg_color: c })} />)}</div>
           <ColorField label="Свой цвет" value={a.bg_color} onChange={(v) => setAppearance({ bg_color: v })} />
-        </div>}
+        </SetRow>}
 
-        {a.bg_mode === 'gradient' && <div className="stack-s">
-          <div className="swatches">
-            {GRADIENT_PRESETS.map((g) => (
-              <button key={g.label} className="grad-tile" title={g.label} aria-label={`Градиент «${g.label}»`}
-                style={{ background: `linear-gradient(${g.angle}deg, ${g.colors.join(', ')})` }}
-                onClick={() => setAppearance({ gradient: g.colors, gradient_angle: g.angle })} />
-            ))}
-          </div>
-          <div className="row">
-            {a.gradient.map((c, i) => (
-              <span key={i} className="row" style={{ gap: 4 }}>
-                <ColorField label={`Цвет ${i + 1}`} value={c} onChange={(v) => setAppearance({ gradient: a.gradient.map((x, j) => (j === i ? v : x)) })} />
-                {a.gradient.length > 2 && <button className="btn ghost sm" aria-label={`Убрать цвет ${i + 1}`} onClick={() => setAppearance({ gradient: a.gradient.filter((_, j) => j !== i) })}>×</button>}
-              </span>
-            ))}
-            {a.gradient.length < 4 && <button className="btn sm" onClick={() => setAppearance({ gradient: [...a.gradient, a.gradient[a.gradient.length - 1]] })}>Добавить цвет</button>}
-          </div>
-          <Slider label="Угол" value={a.gradient_angle} min={0} max={360} step={5} unit="°" onChange={(v) => setAppearance({ gradient_angle: v })} />
-        </div>}
-
-        <div className="bg-preview" style={preview} aria-hidden="true">
-          <div className="bg-preview-dim" style={{ opacity: a.bg_mode === 'none' ? 0 : a.dim / 100 }} />
-          <div className="bg-preview-panel" style={{ opacity: a.panel_opacity / 100 }}><b>Панель</b><span>Так читается текст поверх фона</span></div>
-        </div>
-      </section>
-
-      {a.bg_mode !== 'none' && <section className="set-block">
-        <div className="set-head"><h2>Читаемость поверх фона</h2></div>
-        <Slider label="Затемнение фона" value={a.dim} min={0} max={90} step={5} unit="%" onChange={(v) => setAppearance({ dim: v })} />
-        <Slider label="Непрозрачность панелей" value={a.panel_opacity} min={60} max={100} step={2} unit="%" onChange={(v) => setAppearance({ panel_opacity: v })} />
-        <label className="switch"><input type="checkbox" checked={a.blur} onChange={(e) => setAppearance({ blur: e.target.checked })} />
-          Размывать фон под меню и верхней панелью<span className="muted small"> · на слабых компьютерах лучше выключить</span></label>
-      </section>}
-
-      <section className="set-block">
-        <div className="set-head"><h2>Цвет акцента</h2><span className="muted small">Кнопки, выбранные пункты, ссылки</span></div>
-        <div className="row">
-          <div className="swatches">{ACCENTS.map((c) => <Swatch key={c} color={c} on={a.accent.toLowerCase() === c.toLowerCase()} onPick={() => setAppearance({ accent: c })} />)}</div>
-          <ColorField label="Свой цвет" value={a.accent} onChange={(v) => setAppearance({ accent: v })} />
-        </div>
-      </section>
-
-      <section className="set-block">
-        <div className="set-head"><h2>Текст</h2></div>
-        <div className="row" style={{ gap: 24, alignItems: 'flex-start' }}>
-          <div className="stack-s">
-            <span className="muted small">Размер шрифта</span>
-            <div className="segmented" role="radiogroup" aria-label="Размер шрифта">
-              {[90, 100, 110, 120].map((n) => (
-                <button key={n} role="radio" aria-checked={a.font_scale === n} className={a.font_scale === n ? 'on' : ''} onClick={() => setAppearance({ font_scale: n })}>{n}%</button>
+        {a.bg_mode === 'gradient' && <>
+          <SetRow title="Готовые градиенты">
+            <div className="swatches">
+              {GRADIENT_PRESETS.map((g) => (
+                <button key={g.label} className="grad-tile" title={g.label} aria-label={`Градиент «${g.label}»`}
+                  style={{ background: `linear-gradient(${g.angle}deg, ${g.colors.join(', ')})` }}
+                  onClick={() => setAppearance({ gradient: g.colors, gradient_angle: g.angle })} />
               ))}
             </div>
-          </div>
-        </div>
-        <label className="switch"><input type="checkbox" checked={a.contrast === 'high'} onChange={(e) => setAppearance({ contrast: e.target.checked ? 'high' : 'normal' })} />Повышенный контраст текста и границ</label>
-        <label className="switch"><input type="checkbox" checked={a.motion === 'reduce'} onChange={(e) => setAppearance({ motion: e.target.checked ? 'reduce' : 'system' })} />Без анимаций
-          <span className="muted small"> · если выключено, программа следует настройке системы</span></label>
-      </section>
+          </SetRow>
+          <SetRow title="Цвета градиента" hint="От двух до четырёх цветов." stack>
+            <div className="row">
+              {a.gradient.map((c, i) => (
+                <span key={i} className="row" style={{ gap: 4 }}>
+                  <ColorField label={`Цвет ${i + 1}`} value={c} onChange={(v) => setAppearance({ gradient: a.gradient.map((x, j) => (j === i ? v : x)) })} />
+                  {a.gradient.length > 2 && <button className="btn ghost sm" aria-label={`Убрать цвет ${i + 1}`} onClick={() => setAppearance({ gradient: a.gradient.filter((_, j) => j !== i) })}>×</button>}
+                </span>
+              ))}
+              {a.gradient.length < 4 && <button className="btn sm" onClick={() => setAppearance({ gradient: [...a.gradient, a.gradient[a.gradient.length - 1]] })}>Добавить цвет</button>}
+            </div>
+          </SetRow>
+          <SetRow title="Угол градиента">
+            <Slider label="Угол" value={a.gradient_angle} min={0} max={360} step={5} unit="°" onChange={(v) => setAppearance({ gradient_angle: v })} />
+          </SetRow>
+        </>}
 
-      <div><button className="btn" onClick={reset}>Сбросить внешний вид</button></div>
+        <SetRow title="Предпросмотр" stack>
+          <div className="bg-preview" style={preview} aria-hidden="true">
+            <div className="bg-preview-dim" style={{ opacity: a.bg_mode === 'none' ? 0 : a.dim / 100 }} />
+            <div className="bg-preview-panel" style={{ opacity: a.panel_opacity / 100 }}><b>Панель</b><span>Так читается текст поверх фона</span></div>
+          </div>
+        </SetRow>
+      </SetGroup>
+
+      {a.bg_mode !== 'none' && <SetGroup title="Читаемость поверх фона">
+        <SetRow title="Затемнение фона">
+          <Slider label="Затемнение фона" value={a.dim} min={0} max={90} step={5} unit="%" onChange={(v) => setAppearance({ dim: v })} />
+        </SetRow>
+        <SetRow title="Непрозрачность панелей">
+          <Slider label="Непрозрачность панелей" value={a.panel_opacity} min={60} max={100} step={2} unit="%" onChange={(v) => setAppearance({ panel_opacity: v })} />
+        </SetRow>
+        <SetRow title="Размывать фон под меню и верхней панелью" hint="На слабых компьютерах лучше выключить.">
+          <Toggle label="Размывать фон под меню и верхней панелью" checked={a.blur} onChange={(v) => setAppearance({ blur: v })} />
+        </SetRow>
+      </SetGroup>}
+
+      <SetGroup title="Текст и движение">
+        <SetRow title="Размер шрифта" hint="Только текст: отступы и панели остаются прежними.">
+          <div className="segmented" role="radiogroup" aria-label="Размер шрифта">
+            {[90, 100, 110, 120].map((n) => (
+              <button key={n} role="radio" aria-checked={a.font_scale === n} className={a.font_scale === n ? 'on' : ''} onClick={() => setAppearance({ font_scale: n })}>{n}%</button>
+            ))}
+          </div>
+        </SetRow>
+        <SetRow title="Повышенный контраст" hint="Светлее второстепенный текст и заметнее границы.">
+          <Toggle label="Повышенный контраст текста и границ" checked={a.contrast === 'high'} onChange={(v) => setAppearance({ contrast: v ? 'high' : 'normal' })} />
+        </SetRow>
+        <SetRow title="Без анимаций" hint="Если выключено, программа следует настройке системы.">
+          <Toggle label="Без анимаций" checked={a.motion === 'reduce'} onChange={(v) => setAppearance({ motion: v ? 'reduce' : 'system' })} />
+        </SetRow>
+      </SetGroup>
+
+      <SetGroup title="Сброс">
+        <SetRow title="Сбросить внешний вид" hint="Все параметры этой страницы вернутся к значениям по умолчанию. Своя картинка останется в списке фонов.">
+          <button className="btn" onClick={reset}>Сбросить</button>
+        </SetRow>
+      </SetGroup>
     </div>
   )
 }
@@ -279,7 +294,7 @@ function Slider({ label, value, min, max, step, unit, onChange }: {
 }) {
   return (
     <label className="slider">
-      <span>{label}</span>
+      <span className="sr-only">{label}</span>
       <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} />
       <span className="slider-v">{value}{unit}</span>
     </label>
