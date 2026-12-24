@@ -232,8 +232,14 @@ function UpdatesBlock() {
         <Toggle label="Проверять и скачивать обновления автоматически" checked={s.settings.auto_download} disabled={!on || lk.auto_download}
           title={lk.auto_download ? MANAGED_HINT : undefined} onChange={(v) => cmd('save', { auto_download: v })} />
       </SetRow>}
-      {silent && <SetRow title="Устанавливать скачанное обновление, когда программа закрывается">
-        <Toggle label="Устанавливать скачанное обновление, когда программа закрывается" checked={s.settings.auto_install}
+      {silent && <SetRow title="Проверять обновления при запуске"
+        hint="Как в Steam и Discord: перед открытием программа проверяет новую версию. Если её нет или нет связи, программа сразу открывается.">
+        <Toggle label="Проверять обновления при запуске" checked={s.settings.check_on_start ?? true} disabled={!on}
+          onChange={(v) => cmd('save', { check_on_start: v })} />
+      </SetRow>}
+      {silent && <SetRow title="Устанавливать обновления автоматически"
+        hint="Скачанная версия ставится при запуске программы, когда компьютером не пользуются 20 минут, или при закрытии. Программа перезапускается сама.">
+        <Toggle label="Устанавливать обновления автоматически" checked={s.settings.auto_install}
           disabled={!on || !s.settings.auto_download || lk.auto_install} title={lk.auto_install ? MANAGED_HINT : undefined}
           onChange={(v) => cmd('save', { auto_install: v })} />
       </SetRow>}

@@ -31,6 +31,8 @@ public sealed record StateOut
     public ulong Downloaded { get; init; }
     public ulong? Total { get; init; }
     public string? ReadyVersion { get; init; }
+    /// <summary>Идёт проверка обновлений перед открытием рабочего места (стартовая страница).</summary>
+    public bool StartupCheck { get; init; }
     public string ServerError { get; init; } = "";
     public bool Connecting { get; init; }
     /// <summary>local — работа на этом компьютере, server — сервер компании.</summary>

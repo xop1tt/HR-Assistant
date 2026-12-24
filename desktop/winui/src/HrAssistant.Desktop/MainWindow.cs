@@ -85,7 +85,19 @@ internal sealed class MainWindow : Window, IShell
         _ = InitWebView();
     }
 
-    public void Attach(DesktopController controller) => _ctl = controller;
+    public void Attach(DesktopController controller)
+    {
+        _ctl = controller;
+        // Раз в минуту: если компьютер простаивает, а обновление скачано, поставить его (как Discord).
+        var idle = _ui.CreateTimer();
+        idle.Interval = TimeSpan.FromMinutes(1);
+        idle.Tick += (_, _) =>
+        {
+            if (_quitting) return;
+            _ctl?.InstallIfIdle(Native.IdleTime(), hiddenAfter: !AppWindow.IsVisible);
+        };
+        idle.Start();
+    }
 
     // ---------- Меню ----------
 

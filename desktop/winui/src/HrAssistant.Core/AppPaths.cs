@@ -17,6 +17,8 @@ public sealed record AppPaths(string RoamingDir, string LocalDir)
     public string SettingsFile => Path.Combine(RoamingDir, "settings.json");
     public string LogDir => Path.Combine(LocalDir, "logs");
     public string UpdatesDir => Path.Combine(LocalDir, "updates");
+    /// <summary>Метка «после установки обновления запуститься свёрнутой в трей».</summary>
+    public string StartHiddenFile => Path.Combine(LocalDir, "start-hidden");
     /// <summary>Профиль WebView2 (cookie входа, хранилище страницы) — там же, где у прежней версии.</summary>
     public string WebViewDir => Path.Combine(LocalDir, "EBWebView");
     /// <summary>Данные локального режима (SQLite и файлы резюме).</summary>
