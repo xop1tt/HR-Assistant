@@ -53,6 +53,12 @@ public sealed class App : Application
             _window.ShowMainFromAnyThread();
         };
         _window.Activate();
+        // После установки обновления в простое программа возвращается туда же, где была: в трей.
+        if (DesktopController.TakeStartHidden(paths))
+        {
+            AppLog.Info("Запуск после обновления в простое: окно остаётся в трее");
+            _window.AppWindow.Hide();
+        }
         controller.Start();
     }
 

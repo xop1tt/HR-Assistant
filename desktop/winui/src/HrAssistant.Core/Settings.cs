@@ -30,8 +30,10 @@ public sealed record Settings
     public string ServerUrl { get; set; } = "";
     public Channel Channel { get; set; } = Channel.Stable;
     public bool AutoDownload { get; set; } = true;
-    /// <summary>Ставить скачанное обновление при закрытии программы, не спрашивая.</summary>
+    /// <summary>Ставить скачанное обновление, не спрашивая: при запуске, в простое и при закрытии программы.</summary>
     public bool AutoInstall { get; set; } = true;
+    /// <summary>При каждом запуске сначала проверять обновления, потом открывать рабочее место (как Steam и Discord).</summary>
+    public bool CheckOnStart { get; set; } = true;
 }
 
 /// <summary>Чтение и запись settings.json. Неверный или отсутствующий файл — настройки по умолчанию.</summary>
