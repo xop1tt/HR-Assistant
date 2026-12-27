@@ -34,6 +34,8 @@ jobs:
         run: pip install pip-audit && pip-audit -r requirements.txt -r requirements-ner.txt --strict --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
   backend-postgres:
+    # PR в beta проверяется только быстрыми job (backend, frontend); эта — после слияния и перед релизом в main.
+    if: github.event_name != 'pull_request' || github.base_ref == 'main'
     # Тот же набор тестов на PostgreSQL: проверяет миграции и политики RLS.
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -79,6 +81,8 @@ jobs:
         run: npm audit --audit-level=high
 
   desktop:
+    # PR в beta проверяется только быстрыми job (backend, frontend); эта — после слияния и перед релизом в main.
+    if: github.event_name != 'pull_request' || github.base_ref == 'main'
     # Настольная программа (Tauri, только Windows): тесты Rust, clippy, окно настроек, аудит npm.
     runs-on: windows-latest
     timeout-minutes: 30
@@ -99,6 +103,8 @@ jobs:
         run: npm audit --audit-level=high
 
   engine:
+    # PR в beta проверяется только быстрыми job (backend, frontend); эта — после слияния и перед релизом в main.
+    if: github.event_name != 'pull_request' || github.base_ref == 'main'
     # Локальный движок (backend в PyInstaller) собирается так же, как в релизе, и проходит проверку
     # «запуск → вход → анализ резюме»; установщик MSI тоже собирается.
     runs-on: windows-latest
@@ -128,6 +134,8 @@ jobs:
           ls -la src-tauri/target/release/bundle/msi/
 
   stack:
+    # PR в beta проверяется только быстрыми job (backend, frontend); эта — после слияния и перед релизом в main.
+    if: github.event_name != 'pull_request' || github.base_ref == 'main'
     # Прод-стенд целиком, как на VPS: образы из Dockerfile, PostgreSQL с ролью приложения
     # без владения таблицами, S3 (SeaweedFS вместо облачного), воркер очереди, Caddy.
     # Смоук-тест проходит путь «регистрация → вакансия → резюме → анализ воркером → файл из S3».

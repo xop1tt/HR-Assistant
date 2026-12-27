@@ -184,9 +184,10 @@ cargo deny, gitleaks, Trivy, zizmor, actionlint). Юридическую час�
    `Dependency review`; запрет force-push и удаления; слияние только через PR.
 2. **Code security:** включить Dependabot security updates, Secret scanning и Push protection,
    Private vulnerability reporting (на него ссылается [SECURITY.md](../SECURITY.md)).
-3. **Секреты подписи** (`AZURE_*`, `WINDOWS_CERTIFICATE*`, `RELEASE_TOKEN`) перенести в окружение
-   `release` с обязательным подтверждением, а в `release.yml` добавить `environment: release` задачам
-   `desktop` и `publish`. Сейчас они доступны любой задаче любого workflow на push в `main`/`beta`.
+3. **Секреты подписи** (`AZURE_*`, `WINDOWS_CERTIFICATE*`, `RELEASE_TOKEN`), когда появятся, заводить в
+   окружении `release` (Settings → Environments), а не в секретах репозитория: задачи `desktop` и
+   `publish` в `release.yml` уже работают в этом окружении. Секреты репозитория доступны любой задаче
+   любого workflow на push в `main`/`beta`. Там же можно ограничить окружение ветками `main` и `beta`.
 4. **Actions:** «Allow actions — selected» (GitHub, проверенные издатели и закреплённые по коммиту),
    права `GITHUB_TOKEN` по умолчанию — только чтение.
 

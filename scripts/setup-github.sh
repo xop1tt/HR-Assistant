@@ -67,15 +67,21 @@ upsert_ruleset() {
 }
 
 # Обязательные проверки: имена задач из .github/workflows.
-CHECKS='[
+# main (релиз из beta): полный набор. beta: только быстрые проверки, чтобы PR вливались быстро; остальное
+# (PostgreSQL, сборка для Windows, стенд, CodeQL, Security, проверка зависимостей) идёт после слияния
+# в beta и в PR релиза в main.
+CHECKS_MAIN='[
   {"context": "backend"}, {"context": "backend-postgres"}, {"context": "frontend"}, {"context": "gitleaks"}, {"context": "review"},
   {"context": "analyze (python)"}, {"context": "analyze (javascript-typescript)"}, {"context": "analyze (actions)"}
+]'
+CHECKS_BETA='[
+  {"context": "backend"}, {"context": "frontend"}, {"context": "gitleaks"}, {"context": "conventional-title"}
 ]'
 # Администратор может обойти правила только через pull request (не прямым push).
 BYPASS='[{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "pull_request"}]'
 
 branch_ruleset() {
-  local name="$1" branch="$2" methods="$3" strict="$4"
+  local name="$1" branch="$2" methods="$3" strict="$4" checks="$5"
   cat <<JSON
 {
   "name": "$name",
@@ -96,15 +102,15 @@ branch_ruleset() {
     }},
     {"type": "required_status_checks", "parameters": {
       "strict_required_status_checks_policy": $strict,
-      "required_status_checks": $CHECKS
+      "required_status_checks": $checks
     }}
   ]
 }
 JSON
 }
 
-upsert_ruleset "main: только релизы" "$(branch_ruleset 'main: только релизы' main '["merge"]' true)"
-upsert_ruleset "beta: разработка" "$(branch_ruleset 'beta: разработка' beta '["squash"]' false)"
+upsert_ruleset "main: только релизы" "$(branch_ruleset 'main: только релизы' main '["merge"]' true "$CHECKS_MAIN")"
+upsert_ruleset "beta: разработка" "$(branch_ruleset 'beta: разработка' beta '["squash"]' false "$CHECKS_BETA")"
 # Теги v* создаёт workflow Release после слияния в beta или main. GitHub не даёт
 # добавить GitHub Actions в обход правила, поэтому создание тегов не ограничено;
 # изменить или удалить тег v* может только администратор.

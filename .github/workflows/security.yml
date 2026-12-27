@@ -11,8 +11,10 @@ name: Security
 on:
   push:
     branches: [main, beta]
+  # PR в beta этот workflow не ждут: он идёт после слияния в beta (push), в PR перед релизом в main
+  # и по расписанию, поэтому в main ничего не попадает без него.
   pull_request:
-    branches: [main, beta]
+    branches: [main]
   schedule:
     # Раз в неделю: новые уязвимости появляются и без изменений в коде.
     - cron: "37 2 * * 1"
@@ -99,6 +101,12 @@ jobs:
           semgrep scan --config p/python --config p/typescript --config p/react --config p/secrets \
             --config p/dockerfile --config p/github-actions \
             --metrics=off --disable-version-check --sarif --output semgrep.sarif . || true
+          # Code scanning не учитывает пометки nosemgrep (в SARIF это suppressions) и заводит по ним уведомления:
+          # находки, разобранные в коде с причиной, в отчёт не идут.
+          if [ -f semgrep.sarif ]; then
+            jq '.runs[].results |= map(select((.suppressions // []) | length == 0))' semgrep.sarif > filtered.sarif
+            mv filtered.sarif semgrep.sarif
+          fi
       - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         if: always() && env.UPLOAD_SARIF == 'true' && hashFiles('semgrep.sarif') != ''
         with: { sarif_file: semgrep.sarif, category: semgrep }

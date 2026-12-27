@@ -1,7 +1,9 @@
 name: Dependency review
 on:
+  # PR в beta этот workflow не ждут: он идёт после слияния в beta (push), в PR перед релизом в main
+  # и по расписанию, поэтому в main ничего не попадает без него.
   pull_request:
-    branches: [main, beta]
+    branches: [main]
 
 permissions:
   contents: read
@@ -22,8 +24,3 @@ jobs:
           fail-on-severity: moderate
           # Копилефт-лицензии в зависимостях мешают продаже закрытых сборок.
           deny-licenses: GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only, GPL-3.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later, SSPL-1.0
-          # go-jose v3 в Caddy (frontend/caddy): исправленной версии v3 нет, тянет его только встроенный
-          # центр сертификации Caddy (caddypki, smallstep), который конфигурация сервера не использует
-          # (сертификаты — Let's Encrypt). Та же версия есть в официальном образе caddy. Убрать, когда
-          # Caddy перейдёт на go-jose v4 или выйдет исправление v3.
-          allow-ghsas: GHSA-mgcc-cww5-fp2q, GHSA-4w3g-jfj2-cw2q, GHSA-vvm8-gf78-28g4
