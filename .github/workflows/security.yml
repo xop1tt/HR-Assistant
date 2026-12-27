@@ -147,7 +147,7 @@ jobs:
         run: cargo-deny --locked check
       - name: cargo audit — уязвимости RustSec
         # Ошибка на уязвимостях, отозванных (yanked) и «unsound» версиях; заброшенные пакеты — в отчёте,
-        # решение по ним — в deny.toml.
+        # решение по ним — в deny.toml. Исключения уязвимостей — в .cargo/audit.toml (те же, что в deny.toml).
         run: cargo-audit audit --deny unsound --deny yanked
 
   containers:

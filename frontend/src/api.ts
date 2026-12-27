@@ -1,4 +1,4 @@
-import type { AuthConfig, SecurityPolicy, AIBudget, AICatalog, AIModels, Analytics, AIProvider, AIProviderIn, AISettings, AIUsage, AnalysisVersion, AuditEvent, Candidate, CandidateDetail, ChatMessage, CandidateListItem, Decision, HistoryEvent, Invite, InviteInfo, Matrix, Metrics, Prefs, QueueItem, RecoveryResult, RejectReason, RequirementIn, SystemStatus, Today, TransferProgress, VacancyPoolSummary, UploadResult, User, Vacancy, VacancySummary, ResumeSource, ResumeSourceIn, SourceBrief, SourceCatalog, SourceContact, SourceSearchIn, SourceSearchPage } from './types'
+import type { AuthConfig, SecurityPolicy, AIBudget, AICatalog, AIModels, AIQuickConnectIn, AIQuickConnectOut, Analytics, AIProvider, AIProviderIn, AISettings, AIUsage, AnalysisVersion, AuditEvent, Candidate, CandidateDetail, ChatMessage, CandidateListItem, Decision, HistoryEvent, Invite, InviteInfo, Matrix, Metrics, Prefs, QueueItem, RecoveryResult, RejectReason, RequirementIn, SystemStatus, Today, TransferProgress, VacancyPoolSummary, UploadResult, User, Vacancy, VacancySummary, ResumeSource, ResumeSourceIn, SourceBrief, SourceCatalog, SourceContact, SourceSearchIn, SourceSearchPage } from './types'
 
 export class ApiError extends Error {
   constructor(message: string, public status: number) { super(message) }
@@ -137,6 +137,7 @@ export const api = {
   deleteAiProvider: (id: string) => req<void>(`/ai/providers/${id}`, { method: 'DELETE' }),
   aiCatalog: () => req<AICatalog>('/ai/catalog'),
   aiModels: (id: string) => req<AIModels>(`/ai/providers/${id}/models`),
+  aiQuickConnect: (body: AIQuickConnectIn) => req<AIQuickConnectOut>('/ai/quick-connect', json('POST', body)),
   testAiProvider: (id: string, model: string) => req<{ ok: boolean; message: string }>(`/ai/providers/${id}/test`, json('POST', { model })),
   aiStatus: () => req<{ source: 'organization' | 'server'; roles: Record<string, { provider: string; model: string }> }>('/ai/status'),
   aiBudget: () => req<AIBudget>('/ai/budget'),

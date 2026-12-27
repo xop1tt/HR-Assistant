@@ -315,9 +315,9 @@ TEST_FAILURES = svc.FAILURE_TEXT
 
 @router.get("/catalog")
 def get_catalog(c: Ctx = Depends(admin_ctx)):
-    """Шаблоны провайдеров для формы «Добавить учётную запись» и что разрешено на этом сервере."""
+    """Шаблоны провайдеров для формы «Добавить провайдера» и что разрешено на этом сервере."""
     s = get_settings()
-    return {"templates": catalog.TEMPLATES, "private_hosts": bool(s.ai_allow_private_hosts),
+    return {"templates": catalog.templates(s.local_mode), "private_hosts": bool(s.ai_allow_private_hosts),
             "ca_bundle": bool(s.ai_ca_bundle), "secret_ready": keystore.available()}
 
 
@@ -330,6 +330,10 @@ def list_provider_models(provider_id: str, c: Ctx = Depends(admin_ctx)):
     except ProviderError as exc:
         log.info("AI provider models failed: %s", exc)
         return {"ok": False, "models": [], "message": svc.provider_error_text(exc)}
+    folder = (p.options or {}).get("folder_id")
+    if folder:
+        # YandexGPT: в списке короткие имена, а в запрос идёт gpt://<каталог>/<модель>/latest.
+        models = [catalog.yandex_model_uri(m, folder) for m in models]
     return {"ok": True, "models": models,
             "message": "" if models else "Провайдер не отдаёт список моделей: введите название вручную"}
 
@@ -355,6 +359,157 @@ def test_provider(provider_id: str, body: TestIn, c: Ctx = Depends(admin_ctx)):
     svc.record_usage(c.db, c.org, [resp], "test", c.user.id)
     c.db.commit()
     return {"ok": True, "message": f"Модель ответила, токенов: {resp.tokens_in + resp.tokens_out}"}
+
+
+FOLDER_IN_TEXT = re.compile(r"\b(b1g[a-z0-9]{10,61})\b")
+
+
+def folder_from(text: str) -> str:
+    """Код каталога Яндекс Облака: сам код или адрес страницы AI Studio, в котором он есть."""
+    text = (text or "").strip()
+    if FOLDER_RE.match(text):
+        return text
+    m = FOLDER_IN_TEXT.search(text.lower())
+    return m.group(1) if m else text
+
+
+BAD_URL = ("Этот адрес не подходит. Нужен адрес вида https://…/v1. Адрес внутри сети компании или на http "
+           "работает, только если администратор сервера включил HRA_AI_ALLOW_PRIVATE_HOSTS.")
+
+
+class QuickConnectIn(BaseModel):
+    template: str = Field(min_length=1, max_length=32)
+    api_key: str = Field(default="", max_length=4096)
+    options: dict[str, str] = {}
+    # Для своего сервера и «Другого сервиса»; для облачных провайдеров адрес берётся из шаблона.
+    base_url: str = Field(default="", max_length=512)
+    name: str = Field(default="", max_length=64)
+    # Сразу назначить модели этого провайдера на анализ резюме.
+    use_now: bool = True
+
+
+def _unique_name(c: Ctx, base: str) -> str:
+    taken = set(c.db.scalars(select(AIProvider.name).where(AIProvider.organization_id == c.org)))
+    name, i = base, 2
+    while name in taken:
+        name, i = f"{base} {i}", i + 1
+    return name[:64]
+
+
+def _try_model(p: AIProvider, model: str) -> tuple[bool, str]:
+    req = LLMRequest(task="test", system="Ответь JSON-объектом {\"ok\": true}.", user="Проверка связи.", max_tokens=20)
+    try:
+        svc._provider(p, model).complete_json(req)
+    except ProviderError as exc:
+        log.info("AI quick connect test failed: %s", exc)
+        return False, svc.provider_error_text(exc)
+    return True, ""
+
+
+@router.post("/quick-connect")
+def quick_connect(body: QuickConnectIn, c: Ctx = Depends(admin_ctx)):
+    """Подключить провайдера в один шаг: проверить ключ, выбрать модели, сохранить и сразу начать
+    анализировать резюме. Если что-то не так, ничего не сохраняется, а в ответе — понятная причина."""
+    s = get_settings()
+    tpl = catalog.template(body.template, s.local_mode)
+    if tpl is None:
+        raise HTTPException(422, "Неизвестный провайдер")
+    key = body.api_key.strip()
+    if tpl.get("needs_key", True) and not key:
+        return {"ok": False, "field": "key", "message": "Вставьте ключ: без него провайдер не ответит."}
+    if key and not keystore.available():
+        return {"ok": False, "field": "key", "message": "Ключ негде хранить: на сервере не задан HRA_SECRET_KEY. "
+                                                          "Его задаёт тот, кто устанавливал сервер."}
+    if not (body.base_url.strip() or tpl["base_url"]) or "адрес-сервера" in (body.base_url.strip() or tpl["base_url"]):
+        return {"ok": False, "field": "url", "message": "Укажите адрес сервиса: его даёт сам сервис или администратор."}
+    try:
+        # Адрес из «Для опытных», иначе — из шаблона.
+        url = svc.check_base_url(body.base_url.strip() or tpl["base_url"])
+    except ValueError:
+        # Текст исключения в ответ не отдаём: только готовая формулировка.
+        return {"ok": False, "field": "url", "message": BAD_URL}
+    options: dict = {}
+    if tpl["kind"] == "gigachat":
+        scope = body.options.get("scope") or tpl["options"]["scope"]["default"]
+        if scope not in gigachat.SCOPES:
+            return {"ok": False, "field": "scope", "message": "Выберите, кто платит за GigaChat."}
+        options["scope"] = scope
+    if "folder_id" in tpl.get("options", {}):
+        folder = folder_from(body.options.get("folder_id", ""))
+        if not FOLDER_RE.match(folder):
+            return {"ok": False, "field": "folder_id", "message": "Укажите код каталога: он начинается с b1g."}
+        options["folder_id"] = folder
+
+    p = AIProvider(organization_id=c.org, name=_unique_name(c, body.name.strip() or tpl["title"]), base_url=url,
+                   api_key_enc="", key_hint="", kind=tpl["kind"], template=tpl["id"], options=options,
+                   region=tpl.get("region") or svc.guess_region(url), max_concurrency=4,
+                   json_mode=bool(tpl.get("json_mode")), status="unknown")
+    _set_key(p, key)
+
+    # 1. Ключ и адрес: список моделей. 401/403 — неверный ключ; 404 — провайдер список не отдаёт, это не ошибка.
+    try:
+        available = svc._provider(p, "").list_models()
+    except ProviderError as exc:
+        log.info("AI quick connect models failed: %s", exc)
+        own = bool(tpl.get("private")) or tpl["id"] == "custom"
+        if exc.kind == "auth":
+            return {"ok": False, "field": "key", "message": f"{tpl['title']} не принял ключ. Проверьте, что скопировали его целиком."}
+        if exc.kind in ("network", "timeout") and not own:
+            return {"ok": False, "field": "", "message": f"Не удалось связаться с {tpl['title']}. Проверьте интернет "
+                                                         "и попробуйте ещё раз."}
+        field = "url" if exc.kind in ("network", "not_found", "timeout") else ""
+        return {"ok": False, "field": field, "message": svc.provider_error_text(exc)}
+    picked = catalog.pick_models(tpl, available)
+    if options.get("folder_id"):
+        picked = {r: catalog.yandex_model_uri(m, options["folder_id"]) for r, m in picked.items()}
+        available = [catalog.yandex_model_uri(m, options["folder_id"]) for m in available]
+    if not picked["strong"]:
+        return {"ok": False, "field": "url", "message": "Провайдер не сообщил, какие у него есть модели. "
+                                                         "Откройте «Для опытных» и впишите название модели вручную."}
+
+    # 2. Пробный запрос. Если сильная модель недоступна по тарифу, пробуем быструю и берём её для всего.
+    ok, message = _try_model(p, picked["strong"])
+    if not ok and picked["fast"] != picked["strong"]:
+        ok, _ = _try_model(p, picked["fast"])
+        if ok:
+            picked["strong"] = picked["fast"]
+    if not ok:
+        return {"ok": False, "field": "key" if "ключ" in message else "", "message": message}
+
+    now = datetime.now(timezone.utc)
+    p.status, p.checked_at = "ok", now
+    c.db.add(p)
+    c.db.flush()
+    audit(c.db, c.org, c.user.id, "ai.provider_add", "ai_provider", p.id, name=p.name, base_url=p.base_url,
+          kind=p.kind, template=p.template, quick=True)
+
+    # 3. Сразу в работу: быстрая и сильная задачи — на новом провайдере. Резервная остаётся как была.
+    st = svc.get_settings_row(c.db, c.org, create=True)
+    policy = st.pd_policy or "ru_only"
+    used = False
+    note = ""
+    if body.use_now:
+        if policy == "ru_only" and p.region == "foreign":
+            note = ("Провайдер добавлен, но резюме ему не отправляются: сейчас разрешены только провайдеры в России. "
+                    "Это меняется в разделе «Куда можно отправлять резюме».")
+        else:
+            roles = dict(st.roles or {})
+            roles["fast"] = {"provider_id": p.id, "model": picked["fast"]}
+            roles["strong"] = {"provider_id": p.id, "model": picked["strong"]}
+            if (roles.get("fallback") or {}).get("model") in (picked["fast"], picked["strong"]) \
+                    and (roles.get("fallback") or {}).get("provider_id") == p.id:
+                roles.pop("fallback", None)
+            st.roles = roles
+            st.preset = st.preset or "balanced"
+            used = True
+            audit(c.db, c.org, c.user.id, "ai.settings", "organization", c.org, preset=st.preset,
+                  roles={k: v["model"] for k, v in roles.items()}, pd_policy=policy, quick=True)
+    c.db.commit()
+    # Все модели провайдера: после подключения можно выбрать любую вместо выбранных программой.
+    return {"ok": True, "provider": _provider_out(p).model_dump(mode="json"), "models": picked, "used": used,
+            "available": available,
+            "message": note or ("Готово: провайдер подключён и уже анализирует резюме." if used
+                                else "Готово: провайдер подключён.")}
 
 
 @router.get("/budget", response_model=BudgetOut)

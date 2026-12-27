@@ -11,6 +11,7 @@ fn main() {
             "retry_open",
             "use_local",
             "open_log_folder",
+            "skip_update",
         ]),
     ))
     .expect("tauri build");
