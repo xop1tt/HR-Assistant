@@ -369,6 +369,10 @@ def folder_from(text: str) -> str:
     return m.group(1) if m else text
 
 
+BAD_URL = ("Этот адрес не подходит. Нужен адрес вида https://…/v1. Адрес внутри сети компании или на http "
+           "работает, только если администратор сервера включил HRA_AI_ALLOW_PRIVATE_HOSTS.")
+
+
 class QuickConnectIn(BaseModel):
     template: str = Field(min_length=1, max_length=32)
     api_key: str = Field(default="", max_length=4096)
@@ -417,8 +421,9 @@ def quick_connect(body: QuickConnectIn, c: Ctx = Depends(admin_ctx)):
     try:
         # Адрес из «Для опытных», иначе — из шаблона.
         url = svc.check_base_url(body.base_url.strip() or tpl["base_url"])
-    except ValueError as exc:
-        return {"ok": False, "field": "url", "message": str(exc)}
+    except ValueError:
+        # Текст исключения в ответ не отдаём: только готовая формулировка.
+        return {"ok": False, "field": "url", "message": BAD_URL}
     options: dict = {}
     if tpl["kind"] == "gigachat":
         scope = body.options.get("scope") or tpl["options"]["scope"]["default"]

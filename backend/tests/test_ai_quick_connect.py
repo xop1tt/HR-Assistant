@@ -163,3 +163,9 @@ def test_catalog_has_plain_help(client):
     t = {x["id"]: x for x in client.get("/api/ai/catalog").json()["templates"]}
     for tid in ("gigachat", "yandex", "cloudru"):
         assert t[tid]["key_url"].startswith("https://") and t[tid]["key_steps"] and t[tid]["blurb"]
+
+
+def test_quick_connect_bad_address_plain_message(client, monkeypatch, secret):
+    _fake(monkeypatch, ["x"])
+    r = client.post("/api/ai/quick-connect", json={"template": "custom", "base_url": "ftp://x/v1"}).json()
+    assert r["ok"] is False and r["field"] == "url" and "https://" in r["message"]
