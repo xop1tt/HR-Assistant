@@ -19,6 +19,9 @@ ignore = [
     { id = "RUSTSEC-2026-0370", reason = "только Linux-трей через tauri; замены пока нет" },
     { id = "RUSTSEC-2026-0371", reason = "только Linux-трей через tauri; замены пока нет" },
     { id = "RUSTSEC-2026-0372", reason = "только Linux-трей через tauri; замены пока нет" },
+    # zbus 5: обрыв связи с D-Bus по сообщению с неизвестным полем заголовка. Исправлено только в zbus 6,
+    # а zbus 5 приходит из tauri-plugin-opener и tauri-plugin-single-instance и собирается только под Linux.
+    { id = "RUSTSEC-2026-0724", reason = "только Linux через плагины tauri; исправление лишь в zbus 6" },
 ]
 
 [licenses]
