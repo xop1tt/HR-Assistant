@@ -91,6 +91,8 @@ jobs:
     # Программа выпускается только для Windows.
     runs-on: windows-latest
     timeout-minutes: 60
+    # Секреты подписи: их можно перенести из секретов репозитория в окружение release (docs/SECURITY_AUDIT.md).
+    environment: { name: release, deployment: false }
     defaults: { run: { shell: bash, working-directory: desktop } }
     env:
       VERSION: ${{ needs.plan.outputs.version }}
@@ -153,10 +155,11 @@ jobs:
     needs: [plan, tests, desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    environment: { name: release, deployment: false }
     permissions:
       contents: write        # создать тег и GitHub Release
       id-token: write        # подписать происхождение сборки
-      attestations: write
+      attestations: write    # сохранить аттестацию сборки в репозитории
     env:
       VERSION: ${{ needs.plan.outputs.version }}
       TAG: ${{ needs.plan.outputs.tag }}

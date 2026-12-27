@@ -129,7 +129,7 @@ def sign(files: list[Path], skip_signed: bool) -> int:
         # Пароль и ключи не печатаются: только имена файлов.
         print("  " + ", ".join(f.name for f in chunk), flush=True)
         # Команда подписи из секрета владельца, список аргументов без shell (Bandit B603 и Semgrep — ложное срабатывание).
-        r = subprocess.run(cmd)
+        r = subprocess.run(cmd)  # nosec B603  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
         if r.returncode != 0:
             print(f"Ошибка подписи (код {r.returncode})", file=sys.stderr)
             return r.returncode
