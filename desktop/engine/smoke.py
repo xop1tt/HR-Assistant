@@ -30,7 +30,7 @@ def main() -> None:
            "HRA_SECRET_KEY": os.urandom(32).hex(), "HRA_STATIC_DIR": str(engine / "web"),
            "HRA_AI_DEMO": "true"}  # проверка без нейросети: демонстрационная модель
     # Свой собранный движок, список аргументов без shell (Bandit B603 и Semgrep — ложное срабатывание).
-    proc = subprocess.Popen([str(exe), "--port", str(port)], env=env, cwd=data, stdin=subprocess.PIPE)
+    proc = subprocess.Popen([str(exe), "--port", str(port)], env=env, cwd=data, stdin=subprocess.PIPE)  # nosec B603  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
     base = f"http://127.0.0.1:{port}"
     jar = http.cookiejar.CookieJar()
     web = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), urllib.request.ProxyHandler({}))

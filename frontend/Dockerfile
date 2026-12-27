@@ -8,6 +8,9 @@ RUN npm ci --ignore-scripts
 
 FROM deps AS dev
 COPY . .
+# Vite хранит кэш в node_modules, поэтому каталог принадлежит пользователю node; от root сервер не работает.
+RUN chown node:node node_modules
+USER node
 EXPOSE 5173
 CMD ["npx", "vite", "--host", "0.0.0.0", "--port", "5173"]
 
