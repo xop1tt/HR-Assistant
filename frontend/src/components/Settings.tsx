@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import type { TransferProgress, User } from '../types'
 import type { Route, SettingsSection } from '../router'
@@ -19,8 +19,9 @@ import { UnsavedArea, useUnsaved } from './Unsaved'
 // Настройки — окно поверх рабочего места с затемнённым фоном, как в Customers: слева разделы по категориям,
 // справа выбранный раздел с заголовком и кнопкой закрытия. Разделы для организации видит только владелец;
 // в режиме «на этом компьютере» нет пользователей. В настольной программе обновления есть у всех.
-type Group = 'me' | 'app' | 'org' | 'ai' | 'resumes' | 'support'
-type Sec = { id: SettingsSection; label: string; icon: IconName; group: Group }
+type Group = 'me' | 'app' | 'org' | 'resumes' | 'support'
+// subs — подразделы: раскрываются под разделом, пока он открыт, как в Customers. Первый открывается по умолчанию.
+type Sec = { id: SettingsSection; label: string; icon: IconName; group: Group; subs?: { id: SettingsSection; label: string }[] }
 
 export function sectionsFor(user: User): Sec[] {
   const admin = user.role === 'admin'
@@ -30,8 +31,8 @@ export function sectionsFor(user: User): Sec[] {
     isDesktop() && { id: 'app', label: 'Программа', icon: 'monitor', group: 'app' },
     admin && !user.local_mode && { id: 'users', label: 'Пользователи', icon: 'org', group: 'org' },
     admin && !user.local_mode && { id: 'security', label: 'Безопасность', icon: 'lock', group: 'org' },
-    admin && { id: 'ai', label: 'Провайдеры и модели', icon: 'chip', group: 'ai' },
-    admin && { id: 'ai-limits', label: 'Бюджеты и лимиты', icon: 'wallet', group: 'ai' },
+    admin && { id: 'ai', label: 'ИИ', icon: 'chip', group: 'app',
+      subs: [{ id: 'ai', label: 'Провайдеры и модели' }, { id: 'ai-limits', label: 'Бюджеты и лимиты' }] },
     admin && { id: 'sources', label: 'Площадки с резюме', icon: 'search', group: 'resumes' },
     admin && { id: 'data', label: 'Журнал и хранение резюме', icon: 'shield', group: 'resumes' },
     admin && user.local_mode && { id: 'transfer', label: 'Перенос на сервер', icon: 'server', group: 'resumes' },
@@ -44,7 +45,6 @@ const GROUPS: { id: Group; title: string }[] = [
   { id: 'me', title: 'Личное' },
   { id: 'app', title: 'Приложение' },
   { id: 'org', title: 'Организация' },
-  { id: 'ai', title: 'ИИ' },
   { id: 'resumes', title: 'Резюме' },
   { id: 'support', title: 'Поддержка' },
 ]
@@ -54,7 +54,9 @@ export function SettingsModal({ user, section, go, onClose, onChangePassword, on
   onChangePassword: () => void; onSignedOut: () => void; onUser: (u: User) => void
 }) {
   const secs = sectionsFor(user)
-  const cur = secs.find((x) => x.id === section) ?? secs[0]
+  const item = secs.find((x) => x.id === section || x.subs?.some((s) => s.id === section)) ?? secs[0]
+  // Открытая страница: подраздел, если они есть, иначе сам раздел.
+  const cur = item.subs?.find((x) => x.id === section) ?? item
   const ref = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
   const desktop = useDesktop()
@@ -72,8 +74,17 @@ export function SettingsModal({ user, section, go, onClose, onChangePassword, on
               <div key={g.id} className="settings-cat">
                 <div className="nav-title">{g.id === 'resumes' && user.local_mode ? 'Резюме и данные' : g.title}</div>
                 {items.map((x) => (
-                  <button key={x.id} className={x.id === cur.id ? 'nav-item on' : 'nav-item'} aria-current={x.id === cur.id ? 'page' : undefined}
-                    onClick={() => open(x.id)}><Icon name={x.icon} /><span className="label">{x.label}</span></button>
+                  <Fragment key={x.id}>
+                    <button className={x.id === item.id ? 'nav-item on' : 'nav-item'} aria-current={x.id === item.id ? 'page' : undefined}
+                      aria-expanded={x.subs ? x.id === item.id : undefined}
+                      onClick={() => open(x.id)}><Icon name={x.icon} /><span className="label">{x.label}</span></button>
+                    {x.subs && x.id === item.id && <div className="settings-subs" role="group" aria-label={`Подразделы: ${x.label}`}>
+                      {x.subs.map((s) => (
+                        <button key={s.id} className={s.id === cur.id ? 'nav-sub on' : 'nav-sub'} aria-current={s.id === cur.id ? 'true' : undefined}
+                          onClick={() => open(s.id)}><span className="label">{s.label}</span></button>
+                      ))}
+                    </div>}
+                  </Fragment>
                 ))}
               </div>
             )

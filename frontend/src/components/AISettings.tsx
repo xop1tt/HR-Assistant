@@ -122,7 +122,7 @@ export function AISettings({ view, onClose }: { view: 'models' | 'limits'; onClo
     return [...out].filter(Boolean)
   }, [roles, usage, prices])
 
-  const title = view === 'models' ? 'Провайдеры и модели' : 'Бюджеты и лимиты'
+  const title = <>ИИ<span className="settings-crumb"> / {view === 'models' ? 'Провайдеры и модели' : 'Бюджеты и лимиты'}</span></>
   const save = async () => {
     if (!s) return
     const clean = Object.fromEntries(Object.entries(roles).filter(([, r]) => r && r.provider_id && r.model.trim()))
