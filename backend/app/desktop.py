@@ -53,7 +53,8 @@ def _watch_parent() -> None:
     try:
         while sys.stdin.buffer.read(1024):
             pass
-    except Exception:
+    # Bandit B110: любая ошибка чтения значит, что программы больше нет.
+    except Exception:  # nosec B110
         pass
     os._exit(0)
 

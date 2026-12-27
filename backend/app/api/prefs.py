@@ -43,7 +43,7 @@ class Appearance(BaseModel):
     # Непрозрачность панелей, %.
     panel_opacity: int = Field(default=92, ge=60, le=100)
     blur: bool = False
-    accent: str = Field(default="#7C8CFF", pattern=HEX)
+    accent: str = Field(default="#4C8DFF", pattern=HEX)
     density: Literal["compact", "normal", "comfortable"] = "normal"
     font_scale: int = Field(default=100, ge=85, le=130)
     motion: Literal["system", "reduce"] = "system"

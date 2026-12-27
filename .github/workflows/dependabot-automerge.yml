@@ -1,0 +1,28 @@
+name: Dependabot automerge
+# PR от Dependabot в beta вливаются сами (squash), как только пройдут обязательные проверки
+# из правила ветки beta. Если проверка упала, PR остаётся открытым и ждёт исправления.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  automerge:
+    # Проверяем автора PR, а не github.actor: actor меняется, если ветку обновил человек.
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.event.pull_request.base.ref == 'beta'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write        # слияние в beta
+      pull-requests: write   # включить автослияние у PR
+    steps:
+      - name: Включить автослияние
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: gh pr merge --auto --squash "$PR_URL"

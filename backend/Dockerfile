@@ -1,4 +1,5 @@
-FROM python:3.13-slim
+# Базовый образ закреплён по digest (тег оставлен для читаемости); обновляет его Dependabot.
+FROM python:3.13-slim@sha256:8babce8949bb000dab731bfbba037feafc24364b72a509d4d7ef925dd4ac8fac
 # tesseract — распознавание сканов (русский и английский); LibreOffice без графики — резюме в DOC
 # (Word 97–2003). Без LibreOffice: docker build --build-arg WITH_LIBREOFFICE=false (образ меньше ~300 МБ).
 ARG WITH_LIBREOFFICE=true
@@ -11,7 +12,11 @@ RUN apt-get update \
 RUN useradd --create-home --uid 10001 app
 WORKDIR /app
 COPY requirements.txt requirements-ner.txt requirements-lock.txt ./
-RUN pip install --no-cache-dir -r requirements.txt -r requirements-ner.txt -c requirements-lock.txt
+# После установки pip удаляется: серверу он не нужен, а его встроенные копии библиотек (urllib3,
+# msgpack, setuptools) отстают от исправлений и попадают в отчёт сканера образа.
+RUN pip install --no-cache-dir -r requirements.txt -r requirements-ner.txt -c requirements-lock.txt \
+ && pip uninstall -y pip \
+ && rm -rf /usr/local/lib/python3.13/ensurepip/_bundled
 COPY app ./app
 COPY alembic ./alembic
 COPY config ./config

@@ -1,5 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
-import { listen } from '@tauri-apps/api/event'
+import { invoke, listen } from './host'
 
 type Channel = 'stable' | 'beta'
 interface Settings { server_url: string; channel: Channel; auto_download: boolean; auto_install: boolean }

@@ -4,8 +4,8 @@ import { Icon, type IconName } from './Icon'
 import { MenuButton } from './Overlay'
 import { Avatar } from './Account'
 
-// Полоса разделов слева: сверху учётная запись (в её меню — учётная запись, настройки и выход), затем разделы.
-// Кнопка сворачивания внизу.
+// Полоса разделов слева, как боковая панель Customers: сверху название, затем разделы; внизу кнопка сворачивания
+// и учётная запись (в её меню — учётная запись, настройки и выход).
 export function Rail({ user, route, vacancyId, counts, collapsed, onToggle, go, onLogout }: {
   user: User; route: Route; vacancyId: string | null; counts: { vacancies: number; candidates: number }
   collapsed: boolean; onToggle: () => void; go: (r: Route) => void
@@ -24,19 +24,7 @@ export function Rail({ user, route, vacancyId, counts, collapsed, onToggle, go, 
   const sub = user.local_mode ? 'Мой компьютер' : `${user.organization_name} · ${admin ? 'владелец' : 'рекрутер'}`
   return (
     <nav className={collapsed ? 'rail collapsed' : 'rail'} aria-label="Разделы">
-      <div className="rail-me">
-        <MenuButton label={`Учётная запись: ${who}`} title={`${who} · ${sub}`} className="me-btn" floating align="left" icon={<>
-          <Avatar user={user} />
-          <span className="who"><b>{who}</b><span>{sub}</span></span>
-          <Icon name="updown" /></>}>
-          {(close) => <>
-            <div className="menu-head">{user.local_mode ? 'Работа на этом компьютере, данные хранятся здесь' : `${user.email} · ${user.organization_name}`}</div>
-            <button className="menu-item" role="menuitem" onClick={() => { close(); go({ page: 'settings', section: 'account' }) }}><Icon name="user" />Учётная запись</button>
-            <button className="menu-item" role="menuitem" onClick={() => { close(); go({ page: 'settings' }) }}><Icon name="gear" />Настройки</button>
-            <div className="menu-sep" /><button className="menu-item" role="menuitem" onClick={() => { close(); onLogout() }}><Icon name="logout" />Выйти</button>
-          </>}
-        </MenuButton>
-      </div>
+      <div className="rail-title" title="AI-ассистент рекрутера"><span className="label">AI-ассистент рекрутера</span></div>
       {link('home', 'Сегодня', route.page === 'today', () => go({ page: 'today' }))}
       {link('brief', 'Вакансии', route.page === 'vacancies' || route.page === 'triage', () => go({ page: 'vacancies' }), { count: counts.vacancies })}
       {link('users', 'Кандидаты', route.page === 'candidates', () => go({ page: 'candidates' }), { count: counts.candidates })}
@@ -45,6 +33,19 @@ export function Rail({ user, route, vacancyId, counts, collapsed, onToggle, go, 
       {link('chart', 'Отчёты', route.page === 'reports', () => go({ page: 'reports' }))}
       <div className="rail-bottom">
         {link(collapsed ? 'expand' : 'collapse', collapsed ? 'Развернуть меню' : 'Свернуть меню', false, onToggle)}
+        <div className="rail-me">
+          <MenuButton label={`Учётная запись: ${who}`} title={`${who} · ${sub}`} className="me-btn" floating align="left" icon={<>
+            <Avatar user={user} />
+            <span className="who"><b>{who}</b><span>{sub}</span></span>
+            <Icon name="updown" /></>}>
+            {(close) => <>
+              <div className="menu-head">{user.local_mode ? 'Работа на этом компьютере, данные хранятся здесь' : `${user.email} · ${user.organization_name}`}</div>
+              <button className="menu-item" role="menuitem" onClick={() => { close(); go({ page: 'settings', section: 'account' }) }}><Icon name="user" />Учётная запись</button>
+              <button className="menu-item" role="menuitem" onClick={() => { close(); go({ page: 'settings' }) }}><Icon name="gear" />Настройки</button>
+              <div className="menu-sep" /><button className="menu-item" role="menuitem" onClick={() => { close(); onLogout() }}><Icon name="logout" />Выйти</button>
+            </>}
+          </MenuButton>
+        </div>
       </div>
     </nav>
   )

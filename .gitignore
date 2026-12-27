@@ -16,3 +16,4 @@ desktop/src-tauri/target/
 desktop/src-tauri/gen/
 desktop/engine/dist/
 desktop/engine/build/
+out/

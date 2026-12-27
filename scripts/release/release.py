@@ -115,7 +115,8 @@ class Commit:
 
 
 def git(*args: str) -> str:
-    return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout
+    # Bandit B603, B607: git из PATH раннера, список аргументов без shell.
+    return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout  # nosec B603, B607
 
 
 def all_tags() -> list[tuple[Version, str]]:

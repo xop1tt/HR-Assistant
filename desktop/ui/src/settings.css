@@ -1,8 +1,8 @@
 :root {
-  /* Тёмная тема, как у интерфейса «Досье». */
-  --ink: #EFE9E2; --muted: #A89F94; --line: #36312B; --line2: #4A443C; --soft: #29251F; --bg: #171513; --card: #1F1C19;
-  --accent: #FF9A76; --accent-soft: #3A2A22; --on-accent: #1A0F0A; --warn: #E0B04A; --warn-bg: #2C2617;
-  --bad: #EF6B6B; --bad-bg: #2E1D1B; --good: #4CC38A;
+  /* Плоская тёмная тема, как у рабочего места (в стиле Customers). */
+  --ink: #EDEDED; --muted: #98989B; --line: #2E2E30; --line2: #3D3D3F; --soft: #282829; --bg: #1C1C1D; --card: #232324;
+  --accent: #4C8DFF; --accent-soft: #1F2D49; --on-accent: #FFFFFF; --warn: #DC9A45; --warn-bg: #3A2F1F;
+  --bad: #EF7A72; --bad-bg: #3A2224; --good: #52B476;
   color-scheme: dark;
   font: 14px/1.5 Inter, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; color: var(--ink);
 }
@@ -30,7 +30,7 @@ input[type=url] { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid va
 .warn { padding: 10px 12px; border-radius: 8px; background: var(--warn-bg); color: var(--warn); }
 .error { padding: 8px 10px; border-radius: 8px; background: var(--bad-bg); color: var(--bad); }
 .ok { color: var(--good); }
-progress { width: 100%; }
+progress { width: 100%; height: 6px; margin: 10px 0 8px; accent-color: var(--accent); }
 #notes { white-space: pre-line; max-height: 120px; overflow: auto; }
 .mode { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line2); border-radius: 8px; cursor: pointer; }
 .mode.on { border-color: var(--accent); background: var(--accent-soft); }

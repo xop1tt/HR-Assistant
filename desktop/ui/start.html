@@ -2,6 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>AI-ассистент рекрутера</title>
   <link rel="stylesheet" href="./src/settings.css" />
@@ -15,6 +16,8 @@
         <div>
           <h1 id="title">Запускаем программу…</h1>
           <p id="hint" class="muted small">Первый запуск может занять до минуты.</p>
+          <progress id="progress" max="1" hidden></progress>
+          <button id="skip" class="btn" type="button" hidden>Открыть без обновления</button>
         </div>
       </div>
       <div id="failed" class="stack-s" hidden>

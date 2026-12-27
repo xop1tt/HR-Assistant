@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import type { SecurityPolicy, SignupMode } from '../types'
 import { Sheet } from './Overlay'
+import { SetGroup, SetRow } from './SettingsUI'
 
 // Политика безопасности организации. Значения выбираются из списков, чтобы не выйти за допустимые границы сервера.
 const IDLE = [{ v: 0, l: 'Не выходить' }, { v: 15, l: '15 минут' }, { v: 30, l: '30 минут' }, { v: 60, l: '1 час' },
@@ -59,56 +60,44 @@ export function SecuritySettings({ onClose }: { onClose: () => void }) {
         {saved && <span className="tag-good-fg small" role="status">Сохранено</span>}
         <button className="btn primary" form="security-policy" disabled={busy || !dirty || !lenOk}>{busy ? 'Сохраняю…' : 'Сохранить'}</button>
       </>}>
-      {!d ? <p className="muted">{error || 'Загрузка…'}</p> : <form id="security-policy" className="stack" onSubmit={save}>
-        <section className="set-block">
-          <h2>Сеансы входа</h2>
-          <label className="field">Выход при бездействии
-            <select value={d.idle_minutes} onChange={(e) => set({ idle_minutes: Number(e.target.value) })}>
+      {!d ? <p className="muted">{error || 'Загрузка…'}</p> : <form id="security-policy" onSubmit={save}>
+        <SetGroup title="Сеансы входа" note="Завершить сеансы сотрудника можно в разделе «Пользователи», свои — в «Учётной записи».">
+          <SetRow title="Выход при бездействии" labelFor="sec-idle" hint={<>Если человек столько времени ничего не делает в программе, вход закрывается и нужно войти снова.
+            Фоновое обновление экрана действием не считается. Сеанс в любом случае длится не больше {policy?.session_hours} ч (настройка сервера).</>}>
+            <select id="sec-idle" value={d.idle_minutes} onChange={(e) => set({ idle_minutes: Number(e.target.value) })}>
               {withCurrent(IDLE, d.idle_minutes, 'мин').map((x) => <option key={x.v} value={x.v}>{x.l}</option>)}
             </select>
-            <span className="muted small">Если человек столько времени ничего не делает в программе, вход закрывается и нужно войти снова.
-              Фоновое обновление экрана действием не считается. Сеанс в любом случае длится не больше {policy?.session_hours} ч (настройка сервера).</span>
-          </label>
-          <p className="muted small" style={{ margin: 0 }}>Завершить сеансы сотрудника можно в разделе «Пользователи», свои — в «Учётной записи».</p>
-        </section>
+          </SetRow>
+        </SetGroup>
 
-        <section className="set-block">
-          <h2>Пароли</h2>
-          <label className="field">Минимальная длина
-            <input type="number" min={10} max={64} required value={d.password_min_length} style={{ width: 120 }}
-              onChange={(e) => set({ password_min_length: Number(e.target.value) })} aria-describedby="len-hint" />
-            <span id="len-hint" className="muted small">От 10 до 64 символов.</span>
-          </label>
-          <label className="field">Состав пароля
-            <select value={d.password_classes} onChange={(e) => set({ password_classes: Number(e.target.value) })}>
+        <SetGroup title="Пароли" note="Требования к составу и длине проверяются, когда пароль задают или меняют. Уже действующие пароли продолжают работать до смены.">
+          <SetRow title="Минимальная длина" hint="От 10 до 64 символов." labelFor="sec-len">
+            <input id="sec-len" type="number" min={10} max={64} required value={d.password_min_length} style={{ width: 120 }}
+              onChange={(e) => set({ password_min_length: Number(e.target.value) })} />
+          </SetRow>
+          <SetRow title="Состав пароля" hint="Группы: строчные буквы, прописные буквы, цифры, прочие символы." labelFor="sec-classes">
+            <select id="sec-classes" value={d.password_classes} onChange={(e) => set({ password_classes: Number(e.target.value) })}>
               {CLASSES.map((x) => <option key={x.v} value={x.v}>{x.l}</option>)}
             </select>
-            <span className="muted small">Группы: строчные буквы, прописные буквы, цифры, прочие символы.</span>
-          </label>
-          <label className="field">Срок действия пароля
-            <select value={d.password_max_age_days} onChange={(e) => set({ password_max_age_days: Number(e.target.value) })}>
+          </SetRow>
+          <SetRow title="Срок действия пароля" hint="Когда срок выйдет, при следующем входе программа попросит придумать новый пароль." labelFor="sec-age">
+            <select id="sec-age" value={d.password_max_age_days} onChange={(e) => set({ password_max_age_days: Number(e.target.value) })}>
               {withCurrent(MAX_AGE, d.password_max_age_days, 'дн.').map((x) => <option key={x.v} value={x.v}>{x.l}</option>)}
             </select>
-            <span className="muted small">Когда срок выйдет, при следующем входе программа попросит придумать новый пароль.</span>
-          </label>
-          <p className="muted small" style={{ margin: 0 }}>Требования к составу и длине проверяются, когда пароль задают или меняют. Уже действующие пароли продолжают работать до смены.</p>
-        </section>
-        <section className="set-block">
-          <h2>Регистрация сотрудников</h2>
-          <label className="field">Кто может создать учётную запись
-            <select value={d.signup_mode} onChange={(e) => set({ signup_mode: e.target.value as SignupMode })}>
+          </SetRow>
+        </SetGroup>
+
+        <SetGroup title="Регистрация сотрудников" note="Каждая регистрация, одобрение и отказ записываются в журнал действий. Пароль сотрудника проверяется по правилам выше.">
+          <SetRow title="Кто может создать учётную запись" hint={SIGNUP.find((x) => x.v === d.signup_mode)?.hint} labelFor="sec-signup">
+            <select id="sec-signup" value={d.signup_mode} onChange={(e) => set({ signup_mode: e.target.value as SignupMode })}>
               {SIGNUP.map((x) => <option key={x.v} value={x.v}>{x.l}</option>)}
             </select>
-            <span className="muted small">{SIGNUP.find((x) => x.v === d.signup_mode)?.hint}</span>
-          </label>
-          {d.signup_mode !== 'off' && <label className="field">Домены рабочей почты
-            <input value={d.domains} placeholder="company.ru, company.com" onChange={(e) => set({ domains: e.target.value })} />
-            <span className="muted small">Регистрироваться смогут только адреса на этих доменах, через запятую. Если оставить пустым,
-              любой адрес подойдёт, но только пока на сервере одна организация.</span>
-          </label>}
-          <p className="muted small" style={{ margin: 0 }}>Каждая регистрация, одобрение и отказ записываются в журнал действий.
-            Пароль сотрудника проверяется по правилам выше.</p>
-        </section>
+          </SetRow>
+          {d.signup_mode !== 'off' && <SetRow title="Домены рабочей почты" labelFor="sec-domains" hint={<>Регистрироваться смогут только адреса на этих доменах, через запятую. Если оставить пустым,
+            любой адрес подойдёт, но только пока на сервере одна организация.</>}>
+            <input id="sec-domains" className="srow-input" value={d.domains} placeholder="company.ru, company.com" onChange={(e) => set({ domains: e.target.value })} />
+          </SetRow>}
+        </SetGroup>
         {error && <p className="error-box" role="alert">{error}</p>}
       </form>}
     </Sheet>
