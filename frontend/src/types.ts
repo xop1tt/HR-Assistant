@@ -224,7 +224,7 @@ export interface Appearance {
   dim: number; panel_opacity: number; blur: boolean; accent: string; density: Density; font_scale: number
   motion: 'system' | 'reduce'; contrast: 'normal' | 'high'
 }
-export interface UIState { rail_collapsed: boolean; evidence_open: boolean; columns: Column[] }
+export interface UIState { rail_collapsed: boolean; evidence_open: boolean; crash_reports: boolean; columns: Column[] }
 export interface Prefs { appearance: Appearance; ui: UIState; background_version: number }
 export interface CandidateListItem extends Candidate { vacancy_title: string }
 

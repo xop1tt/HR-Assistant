@@ -23,6 +23,7 @@ import { EvidencePane } from './components/EvidencePane'
 import { VacancyOverview } from './components/VacancyOverview'
 import { Icon } from './components/Icon'
 import { SourceSearch, useSourceLoginReturn } from './components/ResumeSources'
+import { CrashPrompt } from './components/Crash'
 import { Backdrop, PrefsProvider, usePrefs } from './components/Appearance'
 import { MenuButton, OverlayProvider, useConfirm, useToast } from './components/Overlay'
 import type { Candidate, CandidateDetail, Matrix, User, Vacancy, VacancySummary } from './types'
@@ -61,6 +62,7 @@ export default function App() {
     <PrefsProvider key={user.id}>
       <OverlayProvider>
         <Backdrop />
+        <CrashPrompt />
         <Workspace user={user} onUser={setUser} onChangePassword={() => { if (canLeave()) setChanging(true) }}
           onLogout={async () => { await api.logout().catch(() => {}); setUser(null) }} />
       </OverlayProvider>

@@ -79,6 +79,8 @@ class Settings(BaseSettings):
     metrics_token: str = ""
     # Папка со сборкой фронтенда: движок сам раздаёт интерфейс (в проде это делает Caddy).
     static_dir: Path | None = None
+    # Папка отчётов о сбоях фоновых задач и запуска (app/crashes.py). Задаёт настольная программа.
+    crash_dir: Path | None = None
     cors_origins: list[str] = []
 
     # Вход. Регистрация новой организации: всегда разрешена для самой первой,
@@ -95,7 +97,7 @@ class Settings(BaseSettings):
     login_max_attempts: int = 5
     login_window_seconds: int = 900
 
-    @field_validator("ai_config_path", "ai_ca_bundle", "sources_ca_bundle", "s3_endpoint_url", "static_dir", mode="before")
+    @field_validator("ai_config_path", "ai_ca_bundle", "sources_ca_bundle", "s3_endpoint_url", "static_dir", "crash_dir", mode="before")
     @classmethod
     def _empty_is_none(cls, v):
         # Пустая переменная окружения (например, из docker compose) — то же, что не задана.

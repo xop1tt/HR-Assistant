@@ -63,6 +63,7 @@ use tauri::{
 use tauri_plugin_opener::OpenerExt;
 
 mod applog;
+mod crashes;
 mod engine;
 pub mod policy;
 
@@ -216,6 +217,8 @@ pub struct AppState {
     install_writable: bool,
     /// Папка журналов программы и движка.
     log_dir: PathBuf,
+    /// Непоказанные отчёты о сбоях: читаются по команде интерфейса «crashes».
+    crashes: Mutex<Vec<serde_json::Value>>,
     /// Идёт проверка обновлений перед открытием рабочего места (стартовая страница показывает ход).
     startup_check: AtomicBool,
     /// «Открыть без обновления» на стартовой странице.
@@ -331,6 +334,8 @@ struct StateOut {
     log_dir: String,
     /// Идёт проверка обновлений перед запуском.
     startup_check: bool,
+    /// Отчёты о сбоях, которые ещё не предлагали отправить.
+    crashes: Vec<serde_json::Value>,
 }
 
 fn download_prefix() -> String {
@@ -651,6 +656,7 @@ fn snapshot(app: &AppHandle, st: &AppState) -> StateOut {
         managed: !st.policy.is_empty(),
         log_dir: st.log_dir.display().to_string(),
         startup_check: st.startup_check.load(Ordering::SeqCst),
+        crashes: st.crashes.lock().unwrap().clone(),
     }
 }
 
@@ -738,6 +744,16 @@ fn bridge(app: &AppHandle, u: &Url) {
             Ok(())
         }
         "logs" => open_logs(app),
+        // Отчёты о прошлых сбоях: прочитать и, когда человек на них ответил, удалить.
+        "crashes" => {
+            *st.crashes.lock().unwrap() = crashes::list(&crashes::dir(&st.log_dir));
+            Ok(())
+        }
+        "crashes-clear" => {
+            crashes::clear(&crashes::dir(&st.log_dir));
+            st.crashes.lock().unwrap().clear();
+            Ok(())
+        }
         // Страница ключа провайдера ИИ — окном внутри программы.
         "browse" => match q.get("url").and_then(|u| Url::parse(u).ok()) {
             Some(u) if key_site(&u) => open_key_window(app, u).map_err(|e| e.to_string()),
@@ -1542,6 +1558,7 @@ pub fn run() {
             let config_path = app.path().app_config_dir()?.join("settings.json");
             let log_dir = app.path().app_log_dir().unwrap_or_else(|_| std::env::temp_dir());
             applog::init(&log_dir);
+            crashes::install_hook(crashes::dir(&log_dir), handle.package_info().version.to_string());
             let (policy, sources, problems) = policy::load();
             let install_writable = install_location_writable();
             applog::info!(
@@ -1594,6 +1611,7 @@ pub fn run() {
                 policy,
                 install_writable,
                 log_dir,
+                crashes: Mutex::new(vec![]),
                 startup_check: AtomicBool::new(false),
                 skip_startup: AtomicBool::new(false),
                 start_hidden: AtomicBool::new(start_hidden),

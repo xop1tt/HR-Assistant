@@ -14,6 +14,7 @@ import { SourcesSettings } from './ResumeSources'
 import { SOURCE_LINK } from './TopBar'
 import { AccountSettings } from './Account'
 import { SetGroup, SetRow, Toggle } from './SettingsUI'
+import { CrashSettings } from './Crash'
 import { UnsavedArea, useUnsaved } from './Unsaved'
 
 // Настройки — окно поверх рабочего места с затемнённым фоном, как в Customers: слева разделы по категориям,
@@ -97,6 +98,7 @@ export function SettingsModal({ user, section, go, onClose, onChangePassword, on
               {cur.id === 'about' && <Sheet title="О программе" onClose={onClose}>
                 <AboutSection />
                 {isDesktop() && <UpdatesBlock />}
+                <CrashSettings />
                 <ConnectionWarning user={user} />
               </Sheet>}
             </SheetMode.Provider>
