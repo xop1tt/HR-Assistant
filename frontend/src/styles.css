@@ -1023,6 +1023,13 @@ html:not(.has-bg) .topbar { background: var(--bg); }
 .nav-item:hover { background: var(--soft); color: var(--ink); }
 .nav-item.on { background: var(--hover); color: var(--ink); }
 .nav-item.on .ic { color: var(--accent-ink); }
+.settings-subs { display: flex; flex-direction: column; gap: 1px; margin: 1px 0 4px 18px; padding-left: 8px; border-left: 1px solid var(--line2); }
+.nav-sub { display: flex; align-items: center; width: 100%; min-height: calc(28px * var(--dens)); padding: 0 10px; border: 0; border-radius: var(--r-sm); background: transparent;
+  color: var(--ink2); font: inherit; font-size: calc(12px * var(--fs)); text-align: left; cursor: pointer; transition: background-color var(--t), color var(--t); }
+.nav-sub .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-sub:hover { background: var(--soft); color: var(--ink); }
+.nav-sub.on { background: var(--hover); color: var(--ink); }
+.settings-crumb { color: var(--muted); font-weight: 450; }
 .settings-version { margin-top: auto; padding: 14px 10px 0; text-align: center; font-size: calc(12px * var(--fs)); color: var(--muted); font-variant-numeric: tabular-nums; user-select: text; }
 .settings-main { position: relative; flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .settings-card .settings-content { flex: 1 1 auto; min-height: 0; max-width: none; overflow-y: auto; padding: 0 28px 40px; }
@@ -1050,7 +1057,8 @@ html:not(.has-bg) .topbar { background: var(--bg); }
   .settings-nav { width: auto; flex-direction: row; flex-wrap: nowrap; overflow-x: auto; padding: 8px; border-right: 0; border-bottom: 1px solid var(--line); }
   .settings-cat { flex-direction: row; margin: 0; }
   .settings-nav .nav-title, .settings-title, .settings-version { display: none; }
-  .settings-nav .nav-item { width: auto; flex: none; }
+  .settings-nav .nav-item, .settings-nav .nav-sub { width: auto; flex: none; }
+  .settings-subs { flex-direction: row; margin: 0; padding: 0; border: 0; }
   .settings-card .settings-content { padding: 0 16px 32px; }
   .unsaved { left: 8px; right: 8px; bottom: 8px; flex-wrap: wrap; justify-content: flex-end; }
   .unsaved-text { flex-basis: 100%; }
