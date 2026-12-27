@@ -189,6 +189,7 @@ pub fn spawn<R: Runtime>(app: &AppHandle<R>) -> Result<Running, String> {
         .env("HRA_LOCAL_TOKEN", &token)
         .env("HRA_SECRET_KEY", key)
         .env("HRA_STATIC_DIR", dir.join("web"))
+        .env("HRA_CRASH_DIR", crate::crashes::dir(log.parent().unwrap_or(&data)))
         .env("HRA_VERSION", app.package_info().version.to_string())
         .env_remove("HRA_AI_CONFIG_PATH")
         .stdin(Stdio::piped())

@@ -10,7 +10,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   bg_mode: 'none', bg_image: 'graphite', bg_color: '#101317', gradient: ['#141821', '#1d1530'], gradient_angle: 135,
   dim: 55, panel_opacity: 92, blur: false, accent: '#4C8DFF', density: 'normal', font_scale: 100, motion: 'system', contrast: 'normal',
 }
-export const DEFAULT_UI: UIState = { rail_collapsed: false, evidence_open: true, columns: ['score', 'coverage', 'recommendation', 'decision', 'uploaded'] }
+export const DEFAULT_UI: UIState = { rail_collapsed: false, evidence_open: true, crash_reports: true, columns: ['score', 'coverage', 'recommendation', 'decision', 'uploaded'] }
 
 // Встроенные фоны рисуются CSS-градиентами: ни одного файла, почти ноль памяти и мгновенная загрузка.
 export const WALLPAPERS: { id: string; label: string; css: string }[] = [
@@ -88,11 +88,13 @@ export function applyAppearance(a: Appearance, version: number) {
 // appearance — то, что видно сейчас (вместе с черновиком из настроек), saved — то, что сохранено на сервере.
 type PrefsApi = {
   prefs: Prefs
+  ready: boolean // настройки пришли с сервера (или их не удалось получить)
   saved: Appearance
   setAppearance: (patch: Partial<Appearance>) => void
   saveAppearance: () => Promise<void>
   resetAppearance: () => void
   setUI: (patch: Partial<UIState>) => void
+  saveUI: (patch: Partial<UIState>) => Promise<void>
   replace: (p: Prefs) => void
 }
 const Ctx = createContext<PrefsApi | null>(null)
@@ -104,9 +106,11 @@ export function PrefsProvider({ children }: { children: React.ReactNode }) {
   const savedRef = useRef(saved)
   savedRef.current = saved
   const loaded = useRef(false)
+  const [ready, setReady] = useState(false)
   const timer = useRef<number | undefined>(undefined)
   useEffect(() => {
-    api.prefs().then((p) => { loaded.current = true; setPrefs(p); setSaved(p.appearance) }).catch(() => { loaded.current = true })
+    api.prefs().then((p) => { loaded.current = true; setPrefs(p); setSaved(p.appearance) })
+      .catch(() => { loaded.current = true }).finally(() => setReady(true))
   }, [])
   useEffect(() => { applyAppearance(prefs.appearance, prefs.background_version) }, [prefs.appearance, prefs.background_version])
 
@@ -128,6 +132,13 @@ export function PrefsProvider({ children }: { children: React.ReactNode }) {
     }
     return next
   }), [])
+  // То же для настроек с плашкой «Сохранить»: сразу и с ошибкой, если не сохранилось.
+  const saveUI = async (patch: Partial<UIState>) => {
+    window.clearTimeout(timer.current)
+    const ui = { ...prefs.ui, ...patch }
+    await api.savePrefs({ appearance: savedRef.current, ui })
+    setPrefs((p) => ({ ...p, ui: { ...p.ui, ...patch } }))
+  }
   // Картинку фона сервер применяет сразу; остальной черновик при этом остаётся.
   const replace = useCallback((p: Prefs) => {
     setSaved(p.appearance)
@@ -137,7 +148,7 @@ export function PrefsProvider({ children }: { children: React.ReactNode }) {
         ? { ...cur.appearance, bg_mode: p.appearance.bg_mode, bg_image: p.appearance.bg_image } : cur.appearance,
     }))
   }, [])
-  return <Ctx.Provider value={{ prefs, saved, setAppearance, saveAppearance, resetAppearance, setUI, replace }}>{children}</Ctx.Provider>
+  return <Ctx.Provider value={{ prefs, ready, saved, setAppearance, saveAppearance, resetAppearance, setUI, saveUI, replace }}>{children}</Ctx.Provider>
 }
 
 // Слой фона позади окна. Отдельный элемент: картинка не перерисовывается при прокрутке.

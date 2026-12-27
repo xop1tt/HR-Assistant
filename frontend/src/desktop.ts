@@ -41,6 +41,8 @@ export interface DesktopState {
   locked?: DesktopLocked
   managed?: boolean
   log_dir?: string
+  // Отчёты о прошлых сбоях (заполняются по команде crashes).
+  crashes?: unknown[]
 }
 
 export interface DesktopLocked {
@@ -76,7 +78,7 @@ if (isDesktop()) {
 }
 
 /** Команда программе. Возвращает текст ошибки (пусто — выполнено). */
-export function desktopCommand(cmd: 'state' | 'save' | 'check' | 'install' | 'retry' | 'logs' | 'browse' | 'browse-close',
+export function desktopCommand(cmd: 'state' | 'save' | 'check' | 'install' | 'retry' | 'logs' | 'browse' | 'browse-close' | 'crashes' | 'crashes-clear',
   params: Record<string, string | boolean> = {}): Promise<string> {
   if (!isDesktop()) return Promise.resolve('Доступно только в настольной программе')
   const run = () => new Promise<string>((resolve) => {
@@ -106,6 +108,9 @@ export function useDesktop(): DesktopState | null {
   }, [])
   return s
 }
+
+/** Последнее известное состояние программы вне компонентов. */
+export const desktopState = () => state
 
 /** Программа просит открыть настройки (меню «Настройки…» или «Проверить обновления»). */
 export function onDesktopOpen(f: (section: string) => void): () => void {
