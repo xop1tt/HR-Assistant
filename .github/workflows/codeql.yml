@@ -2,8 +2,10 @@ name: CodeQL
 on:
   push:
     branches: [main, beta]
+  # PR в beta этот workflow не ждут: он идёт после слияния в beta (push), в PR перед релизом в main
+  # и по расписанию, поэтому в main ничего не попадает без него.
   pull_request:
-    branches: [main, beta]
+    branches: [main]
   schedule:
     - cron: "23 3 * * 1"
 

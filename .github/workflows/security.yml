@@ -11,8 +11,10 @@ name: Security
 on:
   push:
     branches: [main, beta]
+  # PR в beta этот workflow не ждут: он идёт после слияния в beta (push), в PR перед релизом в main
+  # и по расписанию, поэтому в main ничего не попадает без него.
   pull_request:
-    branches: [main, beta]
+    branches: [main]
   schedule:
     # Раз в неделю: новые уязвимости появляются и без изменений в коде.
     - cron: "37 2 * * 1"
