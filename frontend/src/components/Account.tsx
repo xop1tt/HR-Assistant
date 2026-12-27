@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, ApiError } from '../api'
-import type { User } from '../types'
+import type { AICatalog, User } from '../types'
+import { ConnectFlow } from './AIConnect'
 import { SetGroup, SetRow } from './SettingsUI'
 import { Icon } from './Icon'
 import { useConfirm } from './Overlay'
@@ -185,7 +186,7 @@ function AvatarPicker({ user, onUser, buttonsOnly }: { user: User; onUser: (u: U
 }
 
 // ---------- Мастер первого запуска ----------
-const STEPS = ['Начало', 'Учётная запись', 'Код восстановления', 'Фото', 'Модель ИИ']
+const STEPS = ['Начало', 'Учётная запись', 'Код восстановления', 'Фото', 'ИИ']
 
 export function FirstRun({ user, onDone }: { user: User; onDone: (u: User, openAi: boolean) => void }) {
   const [step, setStep] = useState(0)
@@ -199,7 +200,14 @@ export function FirstRun({ user, onDone }: { user: User; onDone: (u: User, openA
   const [busy, setBusy] = useState(false)
   const [ai, setAi] = useState<boolean | null>(null)
   const [codeSaved, setCodeSaved] = useState(false)
-  useEffect(() => { if (step === 4) api.aiStatus().then((s) => setAi(Object.keys(s.roles).length > 0)).catch(() => setAi(false)) }, [step])
+  const [catalog, setCatalog] = useState<AICatalog | null>(null)
+  // Только что подключили провайдера в мастере: показываем «Готово» и даём начать работу.
+  const [connected, setConnected] = useState('')
+  useEffect(() => {
+    if (step !== 4 || ai !== null) return
+    api.aiStatus().then((s) => setAi(Object.keys(s.roles).length > 0)).catch(() => setAi(false))
+    api.aiCatalog().then(setCatalog).catch(() => setCatalog(null))
+  }, [step, ai])
 
   const createAccount = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -271,12 +279,17 @@ export function FirstRun({ user, onDone }: { user: User; onDone: (u: User, openA
           </div>}
 
           {step === 4 && <div className="stack">
-            <h2 style={{ margin: 0 }}>Модель ИИ</h2>
+            <h2 style={{ margin: 0 }}>Подключите ИИ</h2>
             {ai === null ? <p className="muted" style={{ margin: 0 }}>Проверяю…</p>
-              : ai ? <p className="notice n-info" style={{ margin: 0 }}>Модель уже подключена: резюме будут оцениваться сразу после загрузки.</p>
+              : ai ? <p className={connected ? 'ok-box' : 'notice n-info'} style={{ margin: 0 }}>{connected
+                ? connected
+                : 'ИИ уже подключён: резюме будут оцениваться сразу после загрузки.'}</p>
                 : <>
-                  <p style={{ margin: 0 }}>Чтобы программа оценивала резюме, подключите модель: укажите провайдера (например, YandexGPT, GigaChat или свой сервер моделей) и ключ API. Ключ хранится на этом компьютере в зашифрованном виде.</p>
-                  <p className="notice n-warn" style={{ margin: 0 }}>Без модели резюме загружаются, но не анализируются: у кандидатов будет статус «Нет анализа».</p>
+                  <p style={{ margin: 0 }}>ИИ читает резюме и сравнивает их с вакансией. Выберите провайдера и вставьте ключ с его сайта — программа проверит ключ и всё настроит сама. Ключ хранится на этом компьютере в зашифрованном виде.</p>
+                  {catalog
+                    ? <ConnectFlow catalog={catalog} showResult={false} onConnected={(r) => { setConnected(r.message); setAi(true) }} />
+                    : <p className="muted" style={{ margin: 0 }}>Загружаю список провайдеров…</p>}
+                  <p className="muted small" style={{ margin: 0 }}>Можно и позже, в «Настройки → ИИ и расходы». Пока ИИ не подключён, резюме загружаются, но не оцениваются.</p>
                 </>}
           </div>}
         </div>
@@ -290,10 +303,7 @@ export function FirstRun({ user, onDone }: { user: User; onDone: (u: User, openA
           {step === 3 && <button className="btn primary" onClick={() => setStep(4)}>{me.avatar_version ? 'Дальше' : 'Пропустить'}</button>}
           {step === 4 && (ai
             ? <button className="btn primary" onClick={() => onDone(me, false)}>Начать работу</button>
-            : <>
-              <button className="btn" disabled={ai === null} onClick={() => onDone(me, false)}>Позже</button>
-              <button className="btn primary" disabled={ai === null} onClick={() => onDone(me, true)}>Подключить модель</button>
-            </>)}
+            : <button className="btn" disabled={ai === null} onClick={() => onDone(me, false)}>Пропустить, подключу позже</button>)}
         </footer>
       </div>
     </div>

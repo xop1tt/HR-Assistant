@@ -1112,3 +1112,18 @@ html:not(.has-bg) .topbar { background: var(--bg); }
 .rail-bottom .rail-me { margin: 4px 0 0; padding-top: 8px; border-top: 1px solid var(--line); }
 .rail-me .me-btn { padding: 6px 6px; }
 .rail-me .me-btn .avatar { width: 28px; height: 28px; }
+
+/* Подключение провайдера ИИ (AIConnect): шаги «получите ключ» → «вставьте ключ». */
+.connect .tpl .small:not(.muted) { color: var(--ink); line-height: 1.35; }
+.connect-head { align-items: center; gap: 12px; padding-bottom: 4px; border-bottom: 1px solid var(--line2); }
+.connect-step { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; padding: 12px 14px;
+  border: 1px solid var(--line2); border-radius: 10px; }
+.connect-step > .field, .connect-step > fieldset, .connect-step > .notice { align-self: stretch; }
+.connect-step h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: calc(15px * var(--fs)); }
+.connect-step h3 .num { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; flex: none;
+  background: var(--accent); color: var(--on-accent); font-size: calc(12px * var(--fs)); }
+.connect-howto { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 2px; }
+.connect-more { padding: 12px 14px; border-radius: 10px; background: var(--unk-bg); }
+.connect-actions { align-items: center; gap: 8px; padding-top: 4px; }
+.connect .review { grid-template-columns: minmax(140px, auto) 1fr; }
+.connect-empty { display: flex; flex-direction: column; gap: 12px; align-items: center; text-align: center; }

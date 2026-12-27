@@ -149,7 +149,16 @@ export interface AITemplateChoice { value: string; label: string }
 export interface AITemplate {
   id: string; title: string; vendor: string; kind: AIKind; base_url: string; region: AIRegion | ''; json_mode: boolean
   key_label: string; key_help: string; note?: string; model_hint?: string; private?: boolean
-  options: { scope?: { label: string; choices: AITemplateChoice[]; default: string }; folder_id?: { label: string; placeholder: string } }
+  // Простые подсказки для окна «Добавить провайдера».
+  blurb?: string; key_url?: string; key_steps?: string[]; key_pattern?: string; needs_key?: boolean
+  options: { scope?: { label: string; choices: AITemplateChoice[]; default: string }; folder_id?: { label: string; placeholder: string; help?: string } }
+}
+export interface AIQuickConnectIn {
+  template: string; api_key: string; options: Record<string, string>; base_url?: string; name?: string; use_now?: boolean
+}
+export interface AIQuickConnectOut {
+  ok: boolean; message: string; field?: 'key' | 'url' | 'scope' | 'folder_id' | ''
+  provider?: AIProvider; models?: { fast: string; strong: string }; used?: boolean
 }
 export interface AICatalog { templates: AITemplate[]; private_hosts: boolean; ca_bundle: boolean; secret_ready: boolean }
 export interface AIModels { ok: boolean; models: string[]; message: string }

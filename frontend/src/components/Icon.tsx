@@ -43,6 +43,8 @@ const PATHS = {
   edit: 'M4 20h4l11-11-4-4L4 16zM13 7l4 4',
   refresh: 'M20 11a8 8 0 10-2.3 5.7M20 4v7h-7',
   download: 'M12 4v12M6 10l6 6 6-6M4 20h16',
+  // Стрелка из квадрата: откроется в браузере.
+  external: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
 } as const
 
 export type IconName = keyof typeof PATHS

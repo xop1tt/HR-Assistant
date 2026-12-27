@@ -6,15 +6,15 @@ import { AccountsSection, templateOf } from './AIAccounts'
 import { Sheet } from './Overlay'
 
 const ROLES: { id: AIRole; label: string; hint: string }[] = [
-  { id: 'fast', label: 'Быстрая', hint: 'разбор текста вакансии на требования' },
-  { id: 'strong', label: 'Сильная', hint: 'отчёт по кандидату' },
-  { id: 'fallback', label: 'Резервная', hint: 'если основная недоступна или ответила с ошибкой' },
+  { id: 'fast', label: 'Быстрая', hint: 'выделяет требования из текста вакансии' },
+  { id: 'strong', label: 'Умная', hint: 'пишет отчёт по кандидату' },
+  { id: 'fallback', label: 'Запасная', hint: 'включается, если основная не ответила' },
 ]
 const PRESETS: { id: AIPreset; label: string; hint: string }[] = [
-  { id: 'economy', label: 'Экономия', hint: 'обе задачи на быстрой модели' },
-  { id: 'balanced', label: 'Баланс', hint: 'требования на быстрой, отчёт на сильной' },
-  { id: 'quality', label: 'Качество', hint: 'обе задачи на сильной модели' },
-  { id: 'screening', label: 'Отсев + отчёт', hint: 'быстрая оценивает всех, сильная пишет отчёт только подходящим' },
+  { id: 'economy', label: 'Дешевле', hint: 'всё делает быстрая модель' },
+  { id: 'balanced', label: 'Сбалансированно', hint: 'требования — быстрая, отчёты — умная' },
+  { id: 'quality', label: 'Точнее', hint: 'всё делает умная модель' },
+  { id: 'screening', label: 'Сначала отсев', hint: 'быстрая проверяет всех, умная пишет отчёт только подходящим' },
 ]
 const TASKS: Record<string, string> = {
   analyze_candidate: 'Отчёт по кандидату', extract_requirements: 'Требования из текста', test: 'Проверка связи',
@@ -48,9 +48,9 @@ export function BudgetNotice({ admin, onOpen }: { admin: boolean; onOpen: () => 
   if (noModel) {
     return (
       <div className="notice n-warn" role="status">
-        <span className="grow"><b>Модель ИИ не подключена.</b> Резюме загружаются, но не анализируются: баллов, выводов и вопросов
-          к интервью не будет. {admin ? 'Подключите модель, и анализ можно будет повторить.' : 'Попросите владельца подключить модель.'}</span>
-        {admin && <button className="btn" onClick={onOpen}>Подключить модель</button>}
+        <span className="grow"><b>ИИ не подключён.</b> Резюме загружаются, но не оцениваются: баллов, выводов и вопросов
+          к интервью не будет. {admin ? 'Подключите провайдера ИИ — это пара минут, и анализ можно будет повторить.' : 'Попросите владельца подключить ИИ.'}</span>
+        {admin && <button className="btn" onClick={onOpen}>Подключить ИИ</button>}
       </div>
     )
   }
@@ -135,9 +135,9 @@ export function AISettings({ onClose }: { onClose: () => void }) {
     setError('')
     const clean = Object.fromEntries(Object.entries(roles).filter(([, r]) => r && r.provider_id && r.model.trim()))
     const missing = ROLES.find((r) => roles[r.id]?.provider_id && !roles[r.id]?.model.trim())
-    if (missing) { setError(`Укажите модель для роли «${missing.label}»`); return }
+    if (missing) { setError(`Впишите название модели в строке «${missing.label}»`); return }
     const foreign = policy === 'ru_only' && ROLES.find((r) => roles[r.id]?.provider_id && s.providers.find((p) => p.id === roles[r.id]?.provider_id)?.region === 'foreign')
-    if (foreign) { setError(`Роль «${foreign.label}» назначена зарубежному провайдеру, а резюме разрешено отправлять только в Россию. Выберите другого провайдера или смените правило.`); return }
+    if (foreign) { setError(`«${foreign.label}» модель работает за границей, а резюме сейчас можно отправлять только в Россию. Выберите другого провайдера или измените правило «Куда можно отправлять резюме».`); return }
     try {
       apply(await api.saveAiSettings({ preset, roles: clean, prices: Object.fromEntries(models.map((m) => [m, prices[m] ?? { in: 0, out: 0 }])), ...limits, pd_policy: policy }))
       setSaved(true)
@@ -169,12 +169,12 @@ export function AISettings({ onClose }: { onClose: () => void }) {
       <section className="stack-s">
         <div className={own ? 'ok-box' : 'notice n-info'}>
           {own
-            ? <>Анализы идут через ваших провайдеров: {ROLES.filter((r) => s.roles[r.id]).map((r) => `${r.label.toLowerCase()} — ${providerName(s.roles[r.id]!.provider_id)} · ${s.roles[r.id]!.model}`).join('; ')}.</>
+            ? <>ИИ подключён: {ROLES.filter((r) => s.roles[r.id]).map((r) => `${r.label.toLowerCase()} модель — ${providerName(s.roles[r.id]!.provider_id)} · ${s.roles[r.id]!.model}`).join('; ')}.</>
             : Object.keys(s.server_roles).length === 0
-              ? <span><b>Модель ИИ не подключена.</b> Резюме не анализируются, пока вы не добавите учётную запись провайдера ниже и не назначите модели.</span>
+              ? <span><b>ИИ не подключён.</b> Резюме не оцениваются. Нажмите «Добавить провайдера» ниже — это пара минут.</span>
               : demo
-              ? <span><b>Сейчас работает демонстрационная модель.</b> Она сверяет резюме с требованиями по ключевым словам, без нейросети, поэтому оценки приблизительные. Для настоящего анализа добавьте учётную запись провайдера ниже и назначьте модели.</span>
-              : <>Сейчас работают {builtIn}: {Object.entries(s.server_roles).map(([k, v]) => `${ROLES.find((r) => r.id === k)?.label.toLowerCase() ?? k} — ${v.provider} · ${v.model}`).join('; ')}. Чтобы платить своему провайдеру и видеть расход в рублях, добавьте его ниже и назначьте модели.</>}
+              ? <span><b>Сейчас работает демонстрационный режим.</b> Он сверяет резюме с требованиями по ключевым словам, без нейросети, поэтому оценки приблизительные. Для настоящего анализа нажмите «Добавить провайдера» ниже.</span>
+              : <>Сейчас работают {builtIn}: {Object.entries(s.server_roles).map(([k, v]) => `${ROLES.find((r) => r.id === k)?.label.toLowerCase() ?? k} — ${v.provider} · ${v.model}`).join('; ')}. Чтобы платить своему провайдеру и видеть расход в рублях, нажмите «Добавить провайдера» ниже.</>}
         </div>
         {budget && <div className="stats">
           <div><div className="score">{rub(budget.spent)}</div><div className="muted small">потрачено в этом месяце{budget.budget ? ` из ${rub(budget.budget)}` : ''}</div>
@@ -185,13 +185,14 @@ export function AISettings({ onClose }: { onClose: () => void }) {
       </section>
 
       <AccountsSection providers={s.providers} catalog={catalog} secretReady={s.secret_ready}
-        onChanged={() => { setLists({}); reloadProviders() }} onError={setError} />
+        onChanged={() => { setLists({}); reloadProviders() }}
+        onConnected={() => { setLists({}); setSaved(false); api.aiSettings().then(apply).catch(fail) }} onError={setError} />
 
       <section className="stack-s">
           <h2>Куда можно отправлять резюме</h2>
           <div className="seg-pick" role="radiogroup" aria-label="Куда можно отправлять резюме">
-            {([['ru_only', 'Только в Россию', 'зарубежные провайдеры не получают резюме даже обезличенными (152-ФЗ)'],
-               ['any', 'Любые провайдеры', 'включайте, если трансграничная передача у вас оформлена']] as const).map(([id, label, hint]) => (
+            {([['ru_only', 'Только в Россию', 'зарубежные сервисы не получают резюме, даже без имён и контактов (152-ФЗ)'],
+               ['any', 'В любую страну', 'только если передача данных за границу у вас оформлена по закону']] as const).map(([id, label, hint]) => (
               <button key={id} role="radio" aria-checked={policy === id} className={policy === id ? 'on' : ''}
                 onClick={() => { setPolicy(id); touch() }}>
                 <span className="b">{label}</span><span className="small muted">{hint}</span>
@@ -201,8 +202,9 @@ export function AISettings({ onClose }: { onClose: () => void }) {
       </section>
 
       <section className="stack-s">
-        <h2>Модели по ролям</h2>
-        <div className="seg-pick" role="radiogroup" aria-label="Пресет">
+        <h2>Какие модели что делают</h2>
+        <p className="muted small" style={{ margin: 0 }}>При подключении программа выбирает модели сама. Меняйте здесь, только если хотите другие.</p>
+        <div className="seg-pick" role="radiogroup" aria-label="Как распределять задачи">
           {PRESETS.map((p) => (
             <button key={p.id} role="radio" aria-checked={preset === p.id} className={preset === p.id ? 'on' : ''}
               onClick={() => { setPreset(p.id); touch() }}>
@@ -211,7 +213,7 @@ export function AISettings({ onClose }: { onClose: () => void }) {
           ))}
         </div>
         <table className="users ai-roles">
-          <thead><tr><th>Роль</th><th>Учётная запись</th><th>Модель</th><th /></tr></thead>
+          <thead><tr><th>Модель</th><th>Провайдер</th><th>Название модели</th><th /></tr></thead>
           <tbody>{ROLES.map((r) => {
             const cur = roles[r.id]
             const t = tests[r.id]
@@ -219,8 +221,8 @@ export function AISettings({ onClose }: { onClose: () => void }) {
               <tr key={r.id}>
                 <td><div className="b">{r.label}</div><div className="muted small">{r.hint}</div></td>
                 <td>
-                  <select aria-label={`Учётная запись: ${r.label}`} value={cur?.provider_id ?? ''} onChange={(e) => setRole(r.id, { provider_id: e.target.value })}>
-                    <option value="">{r.id === 'fallback' ? 'без резерва' : 'модель сервера'}</option>
+                  <select aria-label={`Провайдер: ${r.label}`} value={cur?.provider_id ?? ''} onChange={(e) => setRole(r.id, { provider_id: e.target.value })}>
+                    <option value="">{r.id === 'fallback' ? 'не нужна' : local ? 'встроенная' : 'модель сервера'}</option>
                     {s.providers.map((p) => {
                       const blocked = policy === 'ru_only' && p.region === 'foreign'
                       return <option key={p.id} value={p.id} disabled={blocked}>{p.name}{blocked ? ' (за рубежом)' : p.status === 'down' ? ' (недоступен)' : ''}</option>
@@ -245,9 +247,9 @@ export function AISettings({ onClose }: { onClose: () => void }) {
 
       {models.length > 0 && <section className="stack-s">
         <h2>Цены моделей</h2>
-        <p className="muted small">Рубли за 1 млн токенов, как в тарифе провайдера. По ним считается расход и бюджет; без цены вызовы учитываются только в токенах.</p>
+        <p className="muted small">Сколько рублей провайдер берёт за 1 млн токенов — смотрите в его тарифах. Нужно, чтобы программа считала расход в рублях. Можно не заполнять.</p>
         <table className="users ai-prices">
-          <thead><tr><th>Модель</th><th>Входные токены, ₽</th><th>Выходные токены, ₽</th></tr></thead>
+          <thead><tr><th>Модель</th><th>Текст, который отправляем, ₽</th><th>Ответ модели, ₽</th></tr></thead>
           <tbody>{models.map((m) => {
             const p = prices[m] ?? { in: 0, out: 0 }
             const set = (k: keyof AIPrice, v: string) => { setPrices({ ...prices, [m]: { ...p, [k]: Math.max(0, Number(v) || 0) } }); touch() }
@@ -265,17 +267,17 @@ export function AISettings({ onClose }: { onClose: () => void }) {
       <section className="stack-s">
         <h2>Бюджет и лимиты</h2>
         <div className="ai-limits">
-          <label className="field">Бюджет в месяц, ₽
+          <label className="field">Сколько можно потратить в месяц, ₽
             <input type="number" min={0} value={limits.monthly_budget} onChange={(e) => { setLimits({ ...limits, monthly_budget: Math.max(0, Number(e.target.value) || 0) }); touch() }} />
-            <span className="muted small">0 — без ограничения. Когда бюджет исчерпан, новые резюме не анализируются до следующего месяца.</span>
+            <span className="muted small">0 — без ограничения. Когда сумма потрачена, новые резюме не оцениваются до следующего месяца.</span>
           </label>
-          <label className="field">Предупреждать при, %
+          <label className="field">Предупредить, когда потрачено, %
             <input type="number" min={1} max={100} value={limits.warn_percent} onChange={(e) => { setLimits({ ...limits, warn_percent: Math.min(100, Math.max(1, Number(e.target.value) || 80)) }); touch() }} />
-            <span className="muted small">Все пользователи увидят предупреждение на главной.</span>
+            <span className="muted small">Предупреждение увидят все пользователи.</span>
           </label>
-          <label className="field">Анализов на пользователя за 24 часа
+          <label className="field">Сколько резюме один человек может оценить за сутки
             <input type="number" min={0} value={limits.user_daily_limit} onChange={(e) => { setLimits({ ...limits, user_daily_limit: Math.max(0, Number(e.target.value) || 0) }); touch() }} />
-            <span className="muted small">0 — без ограничения. Считаются загрузки и повторные анализы.</span>
+            <span className="muted small">0 — без ограничения. Считаются и новые резюме, и повторные оценки.</span>
           </label>
         </div>
       </section>
@@ -306,7 +308,7 @@ function ModelPicker({ role, value, disabled, list, hint, onChange, onReload }: 
   return (
     <div className="stack-s" style={{ gap: 4 }}>
       <input aria-label={`Модель: ${role}`} list={models.length ? id : undefined} disabled={disabled} value={value}
-        placeholder={hint || (models.length ? 'выберите или введите' : 'название модели')} className="mono"
+        placeholder={hint || (models.length ? 'выберите из списка или впишите' : 'название модели')} className="mono"
         onChange={(e) => onChange(e.target.value)} />
       {models.length > 0 && <datalist id={id}>{models.map((m) => <option key={m} value={m} />)}</datalist>}
       {!disabled && <span className="muted small">

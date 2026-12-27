@@ -9,6 +9,8 @@ declare global {
     __HRA_DESKTOP__?: boolean
     __hraDesktopState?: (msg: DesktopMessage) => void
     __hraDesktopOpen?: (section: string) => void
+    // Окно ключа провайдера ИИ: программа передаёт то, что человек там скопировал.
+    __hraDesktopKey?: (text: string) => void
   }
 }
 
@@ -74,7 +76,7 @@ if (isDesktop()) {
 }
 
 /** Команда программе. Возвращает текст ошибки (пусто — выполнено). */
-export function desktopCommand(cmd: 'state' | 'save' | 'check' | 'install' | 'retry' | 'logs',
+export function desktopCommand(cmd: 'state' | 'save' | 'check' | 'install' | 'retry' | 'logs' | 'browse' | 'browse-close',
   params: Record<string, string | boolean> = {}): Promise<string> {
   if (!isDesktop()) return Promise.resolve('Доступно только в настольной программе')
   const run = () => new Promise<string>((resolve) => {
