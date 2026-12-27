@@ -4,9 +4,10 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import tasks  # noqa: F401  регистрирует обработчики фоновых задач
+from . import crashes, tasks  # noqa: F401  регистрирует обработчики фоновых задач
 from .api import admin, ai_admin, analytics, auth, health, insights, monitoring, prefs, routes, sources, transfer
 from .api.deps import csrf_guard
 from .config import get_settings
@@ -66,6 +67,15 @@ async def security_headers(request: Request, call_next):
     elif not request.url.path.startswith("/api/docs"):
         response.headers.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
     return response
+
+
+@app.exception_handler(Exception)
+def server_error(request: Request, exc: Exception) -> JSONResponse:
+    """Ошибка в коде: интерфейс получает отчёт о сбое и предлагает его отправить. Сама ошибка остаётся в журнале."""
+    body: dict = {"detail": "Внутренняя ошибка программы"}
+    if getattr(request.state, "signed_in", False):
+        body["crash"] = crashes.report("api", exc)
+    return JSONResponse(body, 500, headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 
 app.include_router(health.router)

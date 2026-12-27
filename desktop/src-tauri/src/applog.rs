@@ -53,6 +53,15 @@ pub fn write(level: &str, msg: &str) {
     }
 }
 
+/// То же из обработчика паники: не ждёт журнал, если его в этот момент держит упавший поток.
+pub fn try_write(level: &str, msg: &str) {
+    if let Ok(mut f) = FILE.try_lock() {
+        if let Some(f) = f.as_mut() {
+            let _ = f.write_all(format!("{} {level} {msg}\n", timestamp()).as_bytes());
+        }
+    }
+}
+
 macro_rules! log_info {
     ($($arg:tt)*) => { $crate::applog::write("INFO", &format!($($arg)*)) };
 }

@@ -44,6 +44,7 @@ def current_session(request: Request, db: Session = Depends(get_db)) -> AuthSess
     if sess is None or _aware(sess.expires_at) < now or not sess.user.is_active:
         raise HTTPException(401, "Сессия истекла, войдите снова")
     _track_activity(request, db, sess, now)
+    request.state.signed_in = True  # подробности сбоя (app/main.py) видит только вошедший
     return sess
 
 

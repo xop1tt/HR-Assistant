@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
+from . import crashes
 from .config import get_settings
 from .db import SessionLocal, close_session, is_postgres
 from .models import Job
@@ -58,6 +59,7 @@ def _execute(job: Job) -> str | None:
         return None
     except Exception as exc:  # задача не должна ронять воркер
         log.exception("job %s failed", job.id)
+        crashes.save("job", exc)
         return f"{exc.__class__.__name__}: {exc}"
 
 
@@ -75,8 +77,9 @@ def _finish(db: Session, job: Job, error: str | None, retry_delay: bool) -> None
         if handler and handler.on_failure:
             try:
                 handler.on_failure(job.organization_id, job.payload, error)
-            except Exception:
+            except Exception as exc:
                 log.exception("on_failure for job %s failed", job.id)
+                crashes.save("job", exc)
     db.commit()
 
 

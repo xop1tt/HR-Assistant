@@ -27,6 +27,7 @@ def _defaults() -> None:
 
 
 def _worker(stop: threading.Event) -> None:
+    from . import crashes
     from .config import get_settings
     from .jobs import run_once
     from .services import ai_health
@@ -42,8 +43,9 @@ def _worker(stop: threading.Event) -> None:
             ai_health.maybe_check()
             if not run_once():
                 stop.wait(poll)
-        except Exception:
+        except Exception as exc:
             log.exception("worker iteration failed")
+            crashes.save("job", exc)
             stop.wait(poll)
 
 
@@ -66,6 +68,10 @@ def main(argv: list[str] | None = None) -> None:
     args = p.parse_args(argv)
     _defaults()
     logging.basicConfig(level=logging.INFO, stream=sys.stderr)
+
+    from .crashes import install_hooks
+
+    install_hooks()
 
     import uvicorn
 

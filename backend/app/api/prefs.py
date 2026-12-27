@@ -69,6 +69,8 @@ class Appearance(BaseModel):
 class UIState(BaseModel):
     rail_collapsed: bool = False
     evidence_open: bool = True
+    # Предлагать отправить отчёт после сбоя. Без согласия человека отчёт не уходит в любом случае.
+    crash_reports: bool = True
     columns: list[str] = Field(default_factory=lambda: list(COLUMNS), max_length=len(COLUMNS))
 
     @field_validator("columns")

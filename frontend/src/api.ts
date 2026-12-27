@@ -1,4 +1,5 @@
 import type { AuthConfig, SecurityPolicy, AIBudget, AICatalog, AIModels, AIQuickConnectIn, AIQuickConnectOut, Analytics, AIProvider, AIProviderIn, AISettings, AIUsage, AnalysisVersion, AuditEvent, Candidate, CandidateDetail, ChatMessage, CandidateListItem, Decision, HistoryEvent, Invite, InviteInfo, Matrix, Metrics, Prefs, QueueItem, RecoveryResult, RejectReason, RequirementIn, Today, TransferProgress, VacancyPoolSummary, UploadResult, User, Vacancy, VacancySummary, ResumeSource, ResumeSourceIn, SourceBrief, SourceCatalog, SourceContact, SourceSearchIn, SourceSearchPage } from './types'
+import { addCrash } from './crash'
 
 export class ApiError extends Error {
   constructor(message: string, public status: number) { super(message) }
@@ -25,6 +26,7 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
     try {
       const body = await r.json()
       if (typeof body.detail === 'string') msg = body.detail
+      if (body.crash) addCrash(body.crash)
     } catch { /* ответ без JSON */ }
   }
   if (r.status === 401 && !path.startsWith('/auth/')) onUnauthorized(msg)
