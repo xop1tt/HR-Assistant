@@ -63,8 +63,8 @@ function Notifications({ go, admin }: { go: (r: Route) => void; admin: boolean }
     return () => clearInterval(t)
   }, [])
   const notes: Note[] = []
-  if (budget?.exceeded) notes.push({ id: 'budget', icon: 'alert', tone: 'ni-bad', title: 'Бюджет на ИИ исчерпан', text: 'Новые резюме не анализируются до следующего месяца или увеличения бюджета.', to: { page: 'settings', section: 'ai' } })
-  else if (budget?.warn) notes.push({ id: 'budget', icon: 'alert', tone: 'ni-warn', title: `Потрачено ${budget.percent}% бюджета на ИИ`, text: admin ? 'Бюджет и лимиты — в настройках ИИ.' : 'Если бюджет закончится, анализ остановится.', to: { page: 'settings', section: 'ai' } })
+  if (budget?.exceeded) notes.push({ id: 'budget', icon: 'alert', tone: 'ni-bad', title: 'Бюджет на ИИ исчерпан', text: 'Новые резюме не анализируются до следующего месяца или увеличения бюджета.', to: { page: 'settings', section: 'ai-limits' } })
+  else if (budget?.warn) notes.push({ id: 'budget', icon: 'alert', tone: 'ni-warn', title: `Потрачено ${budget.percent}% бюджета на ИИ`, text: admin ? 'Бюджет и лимиты — в настройках ИИ.' : 'Если бюджет закончится, анализ остановится.', to: { page: 'settings', section: 'ai-limits' } })
   if (budget && budget.user_daily_limit > 0 && budget.used_24h >= budget.user_daily_limit) notes.push({ id: 'limit', icon: 'alert', tone: 'ni-warn', title: 'Ваш лимит анализов на сутки исчерпан', text: `${budget.used_24h} из ${budget.user_daily_limit}. Новые станут доступны в течение 24 часов.`, to: { page: 'today' } })
   for (const v of today?.vacancies ?? []) {
     if (v.errors) notes.push({ id: `e${v.id}`, icon: 'alert', tone: 'ni-bad', title: `Ошибки анализа: ${v.errors}`, text: v.title, to: { page: 'vacancies', vacancyId: v.id, tab: 'overview' } })
@@ -113,7 +113,8 @@ function CommandPalette({ user, vacancies, go, onNewVacancy, onChangePassword, o
       { id: 'rep', group: 'Действия', label: 'Отчёты', icon: 'chart', run: () => go({ page: 'reports' }) },
       { id: 'look', group: 'Действия', label: 'Внешний вид', hint: 'Настройки', icon: 'palette', run: () => go({ page: 'settings', section: 'appearance' }) },
     ]
-    if (admin) a.push({ id: 'ai', group: 'Действия', label: 'ИИ и расходы', hint: 'Настройки', icon: 'chip', run: () => go({ page: 'settings', section: 'ai' }) })
+    if (admin) a.push({ id: 'ai', group: 'Действия', label: 'ИИ: провайдеры и модели', hint: 'Настройки', icon: 'chip', run: () => go({ page: 'settings', section: 'ai' }) },
+      { id: 'ai-limits', group: 'Действия', label: 'ИИ: бюджеты и лимиты', hint: 'Настройки', icon: 'wallet', run: () => go({ page: 'settings', section: 'ai-limits' }) })
     if (admin && !user.local_mode) a.push({ id: 'users', group: 'Действия', label: 'Пользователи', hint: 'Настройки', icon: 'org', run: () => go({ page: 'settings', section: 'users' }) })
     if (!user.local_mode) a.push({ id: 'pwd', group: 'Действия', label: 'Сменить пароль', icon: 'lock', run: onChangePassword })
     for (const v of vacancies) a.push({ id: 'v' + v.id, group: 'Вакансии', label: v.title, hint: `${v.candidates_total} ${plural(v.candidates_total, 'резюме', 'резюме', 'резюме')}`, icon: 'brief', run: () => go({ page: 'vacancies', vacancyId: v.id }) })

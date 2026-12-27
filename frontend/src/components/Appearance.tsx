@@ -3,6 +3,7 @@ import { api } from '../api'
 import type { Appearance, Prefs, UIState } from '../types'
 import { useConfirm, useToast } from './Overlay'
 import { SetGroup, SetRow, Toggle } from './SettingsUI'
+import { useUnsaved } from './Unsaved'
 
 // ---------- Значения по умолчанию и встроенные варианты ----------
 export const DEFAULT_APPEARANCE: Appearance = {
@@ -84,9 +85,13 @@ export function applyAppearance(a: Appearance, version: number) {
 }
 
 // ---------- Контекст настроек ----------
+// appearance — то, что видно сейчас (вместе с черновиком из настроек), saved — то, что сохранено на сервере.
 type PrefsApi = {
   prefs: Prefs
+  saved: Appearance
   setAppearance: (patch: Partial<Appearance>) => void
+  saveAppearance: () => Promise<void>
+  resetAppearance: () => void
   setUI: (patch: Partial<UIState>) => void
   replace: (p: Prefs) => void
 }
@@ -95,28 +100,44 @@ export const usePrefs = () => useContext(Ctx)!
 
 export function PrefsProvider({ children }: { children: React.ReactNode }) {
   const [prefs, setPrefs] = useState<Prefs>({ appearance: DEFAULT_APPEARANCE, ui: DEFAULT_UI, background_version: 0 })
+  const [saved, setSaved] = useState<Appearance>(DEFAULT_APPEARANCE)
+  const savedRef = useRef(saved)
+  savedRef.current = saved
   const loaded = useRef(false)
   const timer = useRef<number | undefined>(undefined)
   useEffect(() => {
-    api.prefs().then((p) => { loaded.current = true; setPrefs(p) }).catch(() => { loaded.current = true })
+    api.prefs().then((p) => { loaded.current = true; setPrefs(p); setSaved(p.appearance) }).catch(() => { loaded.current = true })
   }, [])
   useEffect(() => { applyAppearance(prefs.appearance, prefs.background_version) }, [prefs.appearance, prefs.background_version])
 
-  // Сохраняем с задержкой: ползунок двигают плавно, на сервер уходит одно итоговое значение.
-  const save = useCallback((p: Prefs) => {
-    if (!loaded.current) return
-    window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => { api.savePrefs({ appearance: p.appearance, ui: p.ui }).catch(() => {}) }, 500)
-  }, [])
-  const setAppearance = useCallback((patch: Partial<Appearance>) => setPrefs((p) => {
-    const next = { ...p, appearance: { ...p.appearance, ...patch } }
-    save(next); return next
-  }), [save])
+  const setAppearance = useCallback((patch: Partial<Appearance>) =>
+    setPrefs((p) => ({ ...p, appearance: { ...p.appearance, ...patch } })), [])
+  const resetAppearance = useCallback(() => setPrefs((p) => ({ ...p, appearance: savedRef.current })), [])
+  const saveAppearance = async () => {
+    window.clearTimeout(timer.current) // ui уходит этим же запросом
+    const next = prefs.appearance
+    await api.savePrefs({ appearance: next, ui: prefs.ui })
+    setSaved(next)
+  }
+  // Состояние интерфейса (свёрнутое меню, столбцы) сохраняется само, с задержкой; черновик внешнего вида с ним не уходит.
   const setUI = useCallback((patch: Partial<UIState>) => setPrefs((p) => {
     const next = { ...p, ui: { ...p.ui, ...patch } }
-    save(next); return next
-  }), [save])
-  return <Ctx.Provider value={{ prefs, setAppearance, setUI, replace: setPrefs }}>{children}</Ctx.Provider>
+    if (loaded.current) {
+      window.clearTimeout(timer.current)
+      timer.current = window.setTimeout(() => { api.savePrefs({ appearance: savedRef.current, ui: next.ui }).catch(() => {}) }, 500)
+    }
+    return next
+  }), [])
+  // Картинку фона сервер применяет сразу; остальной черновик при этом остаётся.
+  const replace = useCallback((p: Prefs) => {
+    setSaved(p.appearance)
+    setPrefs((cur) => ({
+      ...cur, background_version: p.background_version,
+      appearance: p.background_version > 0 || cur.appearance.bg_image === 'upload'
+        ? { ...cur.appearance, bg_mode: p.appearance.bg_mode, bg_image: p.appearance.bg_image } : cur.appearance,
+    }))
+  }, [])
+  return <Ctx.Provider value={{ prefs, saved, setAppearance, saveAppearance, resetAppearance, setUI, replace }}>{children}</Ctx.Provider>
 }
 
 // Слой фона позади окна. Отдельный элемент: картинка не перерисовывается при прокрутке.
@@ -126,8 +147,12 @@ export function Backdrop() {
 
 // ---------- Раздел настроек «Внешний вид» ----------
 export function AppearanceSettings() {
-  const { prefs, setAppearance, replace } = usePrefs()
+  const { prefs, saved, setAppearance, saveAppearance, resetAppearance, replace } = usePrefs()
   const a = prefs.appearance
+  const dirty = (Object.keys(a) as (keyof Appearance)[]).some((k) => JSON.stringify(a[k]) !== JSON.stringify(saved[k]))
+  useUnsaved(dirty, saveAppearance, resetAppearance)
+  // Раздел закрыли в обход плашки (например, сеанс истёк) — несохранённый вид не оставляем.
+  useEffect(() => resetAppearance, [resetAppearance])
   const toast = useToast()
   const confirm = useConfirm()
   const file = useRef<HTMLInputElement>(null)
@@ -143,17 +168,13 @@ export function AppearanceSettings() {
     if (!await confirm({ title: 'Удалить свою картинку?', text: 'Фон вернётся к встроенному. Картинку можно загрузить снова.', ok: 'Удалить', danger: true })) return
     try { replace(await api.deleteBackground()) } catch (e) { toast((e as Error).message, 'error') }
   }
-  const reset = async () => {
-    if (!await confirm({ title: 'Сбросить внешний вид?', text: 'Вернутся тема, цвет акцента, плотность и размер шрифта по умолчанию. Своя картинка останется в списке фонов.', ok: 'Сбросить' })) return
-    setAppearance(DEFAULT_APPEARANCE)
-  }
   const preview: CSSProperties = { background: backgroundCss(a, prefs.background_version) ?? 'var(--bg)' }
 
   const modes = [['none', 'Без фона'], ['image', 'Изображение'], ['color', 'Цвет'], ['gradient', 'Градиент']] as const
 
   return (
     <div className="appearance">
-      <p className="muted sgroup-lead">Настройки сохраняются в вашей учётной записи и применяются сразу. Другие сотрудники их не видят.</p>
+      <p className="muted sgroup-lead">Изменения видны сразу, но останутся, только если их сохранить. Настройки хранятся в вашей учётной записи, другие сотрудники их не видят.</p>
 
       <SetGroup title="Оформление">
         <SetRow title="Готовый набор" hint="Меняет сразу несколько параметров, дальше их можно подстроить." stack>
@@ -265,7 +286,7 @@ export function AppearanceSettings() {
 
       <SetGroup title="Сброс">
         <SetRow title="Сбросить внешний вид" hint="Все параметры этой страницы вернутся к значениям по умолчанию. Своя картинка останется в списке фонов.">
-          <button className="btn" onClick={reset}>Сбросить</button>
+          <button className="btn" onClick={() => setAppearance(DEFAULT_APPEARANCE)}>Вернуть по умолчанию</button>
         </SetRow>
       </SetGroup>
     </div>

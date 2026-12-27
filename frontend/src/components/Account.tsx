@@ -6,6 +6,8 @@ import { SetGroup, SetRow } from './SettingsUI'
 import { Icon } from './Icon'
 import { useConfirm } from './Overlay'
 import { initials } from './TopBar'
+import { useUnsaved } from './Unsaved'
+import { canLeave } from '../router'
 
 // Учётная запись: вход на этом компьютере, код восстановления, мастер первого запуска,
 // раздел настроек «Учётная запись» (имя, логин, пароль, фото) и аватар в меню слева.
@@ -289,7 +291,7 @@ export function FirstRun({ user, onDone }: { user: User; onDone: (u: User, openA
                   {catalog
                     ? <ConnectFlow catalog={catalog} onConnected={(r) => { setConnected(r.message); setAi(true) }} />
                     : <p className="muted" style={{ margin: 0 }}>Загружаю список провайдеров…</p>}
-                  <p className="muted small" style={{ margin: 0 }}>Можно и позже, в «Настройки → ИИ и расходы». Пока ИИ не подключён, резюме загружаются, но не оцениваются.</p>
+                  <p className="muted small" style={{ margin: 0 }}>Можно и позже, в «Настройки → ИИ». Пока ИИ не подключён, резюме загружаются, но не оцениваются.</p>
                 </>}
           </div>}
         </div>
@@ -319,7 +321,6 @@ export function AccountSettings({ user, onUser, onChangePassword, onSignedOut }:
   const [name, setName] = useState(user.name)
   const [login, setLogin] = useState(user.email)
   const [pw, setPw] = useState('')
-  const [saved, setSaved] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [codePw, setCodePw] = useState('')
@@ -327,20 +328,18 @@ export function AccountSettings({ user, onUser, onChangePassword, onSignedOut }:
   const loginChanged = local && login.trim().toLowerCase() !== user.email
   const dirty = name.trim() !== user.name || loginChanged
 
-  const save = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setBusy(true); setError(''); setSaved('')
-    try {
-      const u = await api.updateMe({ name: name.trim(), ...(loginChanged ? { login: login.trim(), current_password: pw } : {}) })
-      onUser(u); setLogin(u.email); setPw(''); setSaved('Сохранено')
-    } catch (err) { setError((err as Error).message) } finally { setBusy(false) }
-  }
+  const saveAll = useUnsaved(dirty, async () => {
+    if (loginChanged && !pw) throw new Error('Чтобы сменить логин, введите текущий пароль.')
+    const u = await api.updateMe({ name: name.trim(), ...(loginChanged ? { login: login.trim(), current_password: pw } : {}) })
+    onUser(u); setName(u.name); setLogin(u.email); setPw('')
+  }, () => { setName(user.name); setLogin(user.email); setPw('') })
   const regenerate = async (e: React.FormEvent) => {
     e.preventDefault()
     setBusy(true); setError('')
     try { const r = await api.newRecoveryCode(codePw); setNewCode(r.recovery_code); setCodePw('') } catch (err) { setError((err as Error).message) } finally { setBusy(false) }
   }
   const everywhere = async () => {
+    if (!canLeave()) return
     if (!await ask({ title: 'Выйти на всех устройствах?', ok: 'Выйти везде', danger: true,
       text: 'Закроются все входы под вашей учётной записью, включая этот. На каждом устройстве нужно будет войти заново.' })) return
     try { await api.logoutAll(); onSignedOut() } catch (e) { setError((e as Error).message) }
@@ -353,20 +352,20 @@ export function AccountSettings({ user, onUser, onChangePassword, onSignedOut }:
         <div className="profile-name">{user.name || user.email}</div>
         <div className="muted small">{local ? `Логин ${user.email}` : `${user.email} · ${user.organization_name} · ${user.role === 'admin' ? 'владелец' : 'рекрутер'}`}</div>
       </div>
-      {local && <button className="btn danger" onClick={onSignedOut}><Icon name="logout" />Выйти</button>}
+      {local && <button className="btn danger" onClick={() => { if (canLeave()) onSignedOut() }}><Icon name="logout" />Выйти</button>}
     </div>
 
-    <form onSubmit={save}>
+    <form onSubmit={(e) => { e.preventDefault(); saveAll() }}>
       <SetGroup title="Профиль">
         <SetRow title="Фото" hint="JPG, PNG или WebP. Фото обрезается до квадрата по центру; данные о месте съёмки удаляются.">
           <AvatarPicker user={user} onUser={onUser} buttonsOnly />
         </SetRow>
         <SetRow title="Имя" labelFor="acc-name">
-          <input id="acc-name" className="srow-input" value={name} onChange={(e) => { setName(e.target.value); setSaved('') }} autoComplete="name" maxLength={255} />
+          <input id="acc-name" className="srow-input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={255} />
         </SetRow>
         {local
           ? <SetRow title="Логин" hint={LOGIN_HINT} labelFor="acc-login">
-            <input id="acc-login" className="srow-input" required value={login} onChange={(e) => { setLogin(e.target.value); setSaved('') }} autoComplete="username" autoCapitalize="none" spellCheck={false} minLength={3} maxLength={64} />
+            <input id="acc-login" className="srow-input" required value={login} onChange={(e) => setLogin(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} minLength={3} maxLength={64} />
           </SetRow>
           : <>
             <SetRow title="Email" hint="Email меняет владелец организации в «Настройки → Пользователи»."><span className="srow-value">{user.email}</span></SetRow>
@@ -377,10 +376,7 @@ export function AccountSettings({ user, onUser, onChangePassword, onSignedOut }:
           <input id="acc-pw-cur" className="srow-input" type="password" required value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" />
         </SetRow>}
       </SetGroup>
-      <div className="row sgroup-actions">
-        <button className="btn primary" disabled={busy || !dirty}>Сохранить</button>
-        {saved && <span className="muted small" role="status">{saved}</span>}
-      </div>
+      <button type="submit" hidden />
     </form>
 
     <SetGroup title="Вход и безопасность">

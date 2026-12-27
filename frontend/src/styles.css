@@ -422,7 +422,6 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .ai-roles input, .ai-roles select { width: 100%; }
 .ai-limits { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .ai-limits .field span { font-weight: 400; }
-.ai-save { position: sticky; bottom: -20px; padding: 12px 0; background: var(--card); border-top: 1px solid var(--line); }
 @media (max-width: 760px) {
   .ai-prov, .ai-limits, .seg-pick { grid-template-columns: 1fr; }
 }
@@ -470,11 +469,6 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 /* Сводка ИИ по пулу */
 .pool-leaders { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
 .pool-leaders button { font-weight: 700; }
-
-/* Состояние системы */
-.system-card { border-top: 1px solid var(--line); padding-top: 12px; }
-.system-card h2 { margin: 0; }
-.system-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
 
 /* =====================================================================
    Редизайн 2026-12: графитовая оболочка, верхняя панель, таблицы, слои.
@@ -744,7 +738,6 @@ button.kpi { cursor: pointer; } button.kpi:hover { border-color: var(--line2); b
 .kv { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 8px 16px; margin: 0; }
 .kv dt { color: var(--muted); } .kv dd { margin: 0; }
 @media (max-width: 700px) { .kv { grid-template-columns: 1fr; } }
-.page-sheet .ai-save { bottom: calc(-24px * var(--dens)); padding: 12px 16px; border: 1px solid var(--line); border-bottom: 0; border-radius: var(--r) var(--r) 0 0; z-index: 2; }
 .toolbar .filters { flex-direction: row; flex-wrap: wrap; align-items: center; padding: 0; border: 0; }
 .toolbar .filters input[type=search] { width: 280px; max-width: 100%; }
 .toolbar .filters select { flex: none; width: auto; min-width: 160px; }
@@ -1041,6 +1034,16 @@ html:not(.has-bg) .topbar { background: var(--bg); }
 .settings-card .page-head h1 { font-size: calc(20px * var(--fs)); font-weight: 620; letter-spacing: -.015em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .settings-close { position: absolute; top: 13px; right: 14px; z-index: 4; }
 .settings-card .page-foot { border-top: 1px solid var(--line); }
+/* Плашка о несохранённых изменениях — поверх низа раздела; попытка уйти окрашивает её и трясёт (Unsaved.tsx). */
+.unsaved { position: absolute; left: 20px; right: 20px; bottom: 16px; z-index: 5; display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 16px;
+  background: var(--raised); border: 1px solid var(--line2); border-radius: var(--r-md); box-shadow: var(--shadow); animation: unsaved-in .2s var(--ease); transition: background-color .2s, border-color .2s; }
+.unsaved .btn { flex: none; }
+.unsaved.nudged { background: var(--danger); border-color: var(--danger); color: #fff; }
+.unsaved.nudged .btn.ghost, .unsaved.nudged .unsaved-error { color: #fff; }
+.unsaved-text { flex: 1 1 auto; min-width: 0; font-weight: 500; }
+.unsaved-error { margin-top: 2px; font-weight: 400; font-size: calc(12px * var(--fs)); color: var(--bad); }
+.settings-main:has(> .unsaved) .settings-content { padding-bottom: 110px; }
+@keyframes unsaved-in { from { opacity: 0; transform: translateY(16px); } }
 @media (max-width: 860px) {
   .settings-layer { padding: 0; }
   .settings-card { flex-direction: column; height: 100%; border: 0; border-radius: 0; }
@@ -1049,6 +1052,8 @@ html:not(.has-bg) .topbar { background: var(--bg); }
   .settings-nav .nav-title, .settings-title, .settings-version { display: none; }
   .settings-nav .nav-item { width: auto; flex: none; }
   .settings-card .settings-content { padding: 0 16px 32px; }
+  .unsaved { left: 8px; right: 8px; bottom: 8px; flex-wrap: wrap; justify-content: flex-end; }
+  .unsaved-text { flex-basis: 100%; }
   .settings-card .page-head { margin: 0 -16px 16px; padding: 0 56px 0 16px; }
 }
 
@@ -1098,10 +1103,8 @@ html:not(.has-bg) .topbar { background: var(--bg); }
 .srow-input { width: 280px; max-width: 100%; }
 .srow-value { color: var(--ink2); }
 .sgroup-actions { margin: -14px 0 26px; }
-.sys-state { font-weight: 600; }
 /* Подзаголовки внутри разделов настроек — как заголовки групп Customers. */
 .settings-card .page-sheet h2 { font-size: calc(12px * var(--fs)); font-weight: 600; color: var(--ink2); text-transform: uppercase; letter-spacing: .05em; }
-.settings-card .page-sheet .ai-save { bottom: 0; background: var(--bg); border-color: var(--line); border-radius: var(--r-sm) var(--r-sm) 0 0; }
 .stats > div { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); }
 .srow-ctl select { min-width: 220px; max-width: 320px; }
 /* Боковая панель как в Customers: название сверху, учётная запись внизу. */

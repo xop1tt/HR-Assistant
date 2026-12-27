@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 // Маршруты живут в location.hash, чтобы работали «назад», «вперёд» и ссылки внутри программы
 // без отдельной библиотеки и без настройки сервера.
-export type SettingsSection = 'appearance' | 'ai' | 'sources' | 'users' | 'security' | 'data' | 'transfer' | 'system' | 'app' | 'account' | 'about'
+export type SettingsSection = 'appearance' | 'ai' | 'ai-limits' | 'sources' | 'users' | 'security' | 'data' | 'transfer' | 'app' | 'account' | 'about'
 export type VacancyTab = 'candidates' | 'overview'
 export type Route =
   | { page: 'today' }
@@ -18,7 +18,7 @@ export type Route =
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/
 export const MAX_COMPARE = 5
-export const SECTIONS: SettingsSection[] = ['appearance', 'ai', 'sources', 'users', 'security', 'data', 'transfer', 'system', 'app', 'account', 'about']
+export const SECTIONS: SettingsSection[] = ['appearance', 'ai', 'ai-limits', 'sources', 'users', 'security', 'data', 'transfer', 'app', 'account', 'about']
 
 export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean)
@@ -30,6 +30,8 @@ export function parseRoute(hash: string): Route {
   if (parts[0] === 'users') return { page: 'settings', section: 'users' }
   if (parts[0] === 'ai') return { page: 'settings', section: 'ai' }
   if (parts[0] === 'settings') {
+    // «Состояние системы» переехало в «О программе»; старый адрес открывает и пункт меню «Проверить обновления».
+    if (parts[1] === 'system') return { page: 'settings', section: 'about' }
     const s = parts[1] as SettingsSection | undefined
     return s && SECTIONS.includes(s) ? { page: 'settings', section: s } : { page: 'settings' }
   }
@@ -63,18 +65,36 @@ export function formatRoute(r: Route): string {
   }
 }
 
+// Кто может не пустить со страницы: окно настроек, пока в нём есть несохранённые изменения.
+let leaveGuard: (() => boolean) | null = null
+export function setLeaveGuard(f: () => boolean): () => void {
+  leaveGuard = f
+  return () => { if (leaveGuard === f) leaveGuard = null }
+}
+/** Можно ли уйти с текущего экрана. Если нет, окно настроек само показывает почему. */
+export const canLeave = () => leaveGuard?.() ?? true
+
 export function useRoute(): [Route, (r: Route, replace?: boolean) => void] {
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash))
+  const shown = useRef(window.location.hash)
   useEffect(() => {
-    const on = () => setRoute(parseRoute(window.location.hash))
+    // «Назад» и ссылки меняют адрес сами: если уйти нельзя, возвращаем прежний.
+    const on = () => {
+      if (window.location.hash === shown.current) return
+      if (!canLeave()) { window.history.pushState(null, '', shown.current || '#/'); return }
+      shown.current = window.location.hash
+      setRoute(parseRoute(window.location.hash))
+    }
     window.addEventListener('hashchange', on)
     return () => window.removeEventListener('hashchange', on)
   }, [])
   const go = useCallback((r: Route, replace = false) => {
     const h = formatRoute(r)
     if (h === window.location.hash || (h === '#/' && !window.location.hash)) return
+    if (!canLeave()) return
     if (replace) {
       window.history.replaceState(null, '', h)
+      shown.current = h
       setRoute(parseRoute(h))
     } else {
       window.location.hash = h
