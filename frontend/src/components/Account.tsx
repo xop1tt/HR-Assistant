@@ -287,7 +287,7 @@ export function FirstRun({ user, onDone }: { user: User; onDone: (u: User, openA
                 : <>
                   <p style={{ margin: 0 }}>ИИ читает резюме и сравнивает их с вакансией. Выберите провайдера и вставьте ключ с его сайта — программа проверит ключ и всё настроит сама. Ключ хранится на этом компьютере в зашифрованном виде.</p>
                   {catalog
-                    ? <ConnectFlow catalog={catalog} showResult={false} onConnected={(r) => { setConnected(r.message); setAi(true) }} />
+                    ? <ConnectFlow catalog={catalog} onConnected={(r) => { setConnected(r.message); setAi(true) }} />
                     : <p className="muted" style={{ margin: 0 }}>Загружаю список провайдеров…</p>}
                   <p className="muted small" style={{ margin: 0 }}>Можно и позже, в «Настройки → ИИ и расходы». Пока ИИ не подключён, резюме загружаются, но не оцениваются.</p>
                 </>}

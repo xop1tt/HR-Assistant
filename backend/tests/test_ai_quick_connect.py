@@ -83,6 +83,7 @@ def test_quick_connect_gigachat_ready_to_use(client, monkeypatch, secret):
     body = r.json()
     assert body["ok"] and body["used"], body
     assert body["models"] == {"fast": "GigaChat-2", "strong": "GigaChat-2-Max"}
+    assert body["available"] == ["GigaChat", "GigaChat-2", "GigaChat-2-Max"]
     assert body["provider"]["name"] == "GigaChat" and body["provider"]["status"] == "ok"
     st = client.get("/api/ai/settings").json()
     assert st["source"] == "organization"
@@ -169,3 +170,13 @@ def test_quick_connect_bad_address_plain_message(client, monkeypatch, secret):
     _fake(monkeypatch, ["x"])
     r = client.post("/api/ai/quick-connect", json={"template": "custom", "base_url": "ftp://x/v1"}).json()
     assert r["ok"] is False and r["field"] == "url" and "https://" in r["message"]
+
+
+def test_yandex_models_list_as_uris(client, monkeypatch, secret):
+    _fake(monkeypatch, ["yandexgpt-lite/latest", "yandexgpt/latest"])
+    body = client.post("/api/ai/quick-connect", json={"template": "yandex", "api_key": "AQVN" + "a" * 30,
+                                                      "options": {"folder_id": "b1gabcdefghij12"}}).json()
+    assert body["ok"], body
+    assert body["available"] == ["gpt://b1gabcdefghij12/yandexgpt-lite/latest", "gpt://b1gabcdefghij12/yandexgpt/latest"]
+    r = client.get(f"/api/ai/providers/{body['provider']['id']}/models").json()
+    assert r["models"] == body["available"]

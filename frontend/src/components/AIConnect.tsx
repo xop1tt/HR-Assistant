@@ -249,17 +249,81 @@ function KeyStep({ catalog, tpl, onBack, onConnected }: {
   )
 }
 
+/** Список моделей провайдера с возможностью вписать название вручную. */
+export function ModelSelect({ value, models, onChange, label, disabled }: {
+  value: string; models: string[]; onChange: (v: string) => void; label: string; disabled?: boolean
+}) {
+  const known = models.includes(value)
+  const [manual, setManual] = useState(!known && !!value && models.length > 0)
+  if (!models.length || manual) {
+    return (
+      <div className="row" style={{ gap: 8 }}>
+        <input className="grow mono" aria-label={label} value={value} disabled={disabled} placeholder="название модели"
+          onChange={(e) => onChange(e.target.value)} />
+        {models.length > 0 && <button type="button" className="btn-link small" onClick={() => { setManual(false); if (!known) onChange(models[0]) }}>Выбрать из списка</button>}
+      </div>
+    )
+  }
+  return (
+    <select aria-label={label} value={known ? value : ''} disabled={disabled} className="mono"
+      onChange={(e) => { if (e.target.value === '__manual') setManual(true); else onChange(e.target.value) }}>
+      {!known && <option value="" disabled>выберите модель</option>}
+      {models.map((m) => <option key={m} value={m}>{m}</option>)}
+      <option value="__manual">Другая — вписать название…</option>
+    </select>
+  )
+}
+
 function Connected({ result, onDone }: { result: AIQuickConnectOut; onDone: () => void }) {
-  const m = result.models
+  const picked = result.models
+  const models = result.available ?? []
+  const [fast, setFast] = useState(picked?.fast ?? '')
+  const [strong, setStrong] = useState(picked?.strong ?? '')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const changed = !!picked && (fast.trim() !== picked.fast || strong.trim() !== picked.strong)
+  const canPick = !!result.used && !!result.provider && models.length > 0
+
+  // Другие модели: сначала пробный запрос к умной модели, потом сохранить выбор.
+  const finish = async () => {
+    if (!changed || !result.provider) { onDone(); return }
+    setBusy(true); setError('')
+    try {
+      const id = result.provider.id
+      for (const m of new Set([fast.trim(), strong.trim()])) {
+        const t = await api.testAiProvider(id, m)
+        if (!t.ok) { setError(`Модель ${m} не ответила: ${t.message}`); return }
+      }
+      const s = await api.aiSettings()
+      await api.saveAiSettings({
+        preset: s.preset, prices: s.prices, monthly_budget: s.monthly_budget, user_daily_limit: s.user_daily_limit,
+        warn_percent: s.warn_percent, pd_policy: s.pd_policy,
+        roles: { ...s.roles, fast: { provider_id: id, model: fast.trim() }, strong: { provider_id: id, model: strong.trim() } },
+      })
+      onDone()
+    } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
+  }
+
   return (
     <div className="stack-s connect">
       <div className="ok-box" role="status"><Icon name="check" /> {result.message}</div>
-      {m && result.used && <dl className="review">
-        <dt>Требования из текста вакансии</dt><dd className="mono small">{m.fast}</dd>
-        <dt>Отчёт по кандидату</dt><dd className="mono small">{m.strong}</dd>
+      {canPick ? <>
+        <p className="muted small" style={{ margin: 0 }}>Модели программа выбрала сама. Можно взять любую другую из {models.length} моделей провайдера.</p>
+        <label className="field">Быстрая модель — выделяет требования из текста вакансии
+          <ModelSelect label="Быстрая модель" value={fast} models={models} onChange={setFast} disabled={busy} />
+        </label>
+        <label className="field">Умная модель — пишет отчёт по кандидату
+          <ModelSelect label="Умная модель" value={strong} models={models} onChange={setStrong} disabled={busy} />
+        </label>
+      </> : picked && result.used && <dl className="review">
+        <dt>Требования из текста вакансии</dt><dd className="mono small">{picked.fast}</dd>
+        <dt>Отчёт по кандидату</dt><dd className="mono small">{picked.strong}</dd>
       </dl>}
-      <p className="muted small" style={{ margin: 0 }}>Модели программа выбрала сама. Поменять их можно в «Настройки → ИИ и расходы».</p>
-      <div className="row connect-actions"><span className="grow" /><button type="button" className="btn primary" onClick={onDone} data-autofocus="">Готово</button></div>
+      {!canPick && <p className="muted small" style={{ margin: 0 }}>Поменять модели можно в «Настройки → ИИ и расходы».</p>}
+      {error && <p className="error-box" role="alert">{error}</p>}
+      <div className="row connect-actions"><span className="grow" />
+        <button type="button" className="btn primary" onClick={finish} disabled={busy} data-autofocus="">
+          {busy ? 'Проверяю модель…' : changed ? 'Сохранить выбор' : 'Готово'}</button></div>
     </div>
   )
 }

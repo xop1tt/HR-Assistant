@@ -159,6 +159,8 @@ export interface AIQuickConnectIn {
 export interface AIQuickConnectOut {
   ok: boolean; message: string; field?: 'key' | 'url' | 'scope' | 'folder_id' | ''
   provider?: AIProvider; models?: { fast: string; strong: string }; used?: boolean
+  // Все модели провайдера: можно выбрать любую вместо выбранных программой.
+  available?: string[]
 }
 export interface AICatalog { templates: AITemplate[]; private_hosts: boolean; ca_bundle: boolean; secret_ready: boolean }
 export interface AIModels { ok: boolean; models: string[]; message: string }

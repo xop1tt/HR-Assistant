@@ -3,6 +3,7 @@ import { api } from '../api'
 import type { AIBudget, AICatalog, AIModels, AIPolicy, AIPreset, AIPrice, AIRole, AIRoleSetting, AISettings as Settings, AIUsage } from '../types'
 import { plural, useLocal } from '../ui'
 import { AccountsSection, templateOf } from './AIAccounts'
+import { ModelSelect } from './AIConnect'
 import { Sheet } from './Overlay'
 
 const ROLES: { id: AIRole; label: string; hint: string }[] = [
@@ -303,20 +304,19 @@ function ModelPicker({ role, value, disabled, list, hint, onChange, onReload }: 
   role: string; value: string; disabled: boolean; list?: AIModels | 'run'; hint?: string
   onChange: (v: string) => void; onReload: () => void
 }) {
-  const id = `models-${role}`
   const models = list && list !== 'run' ? list.models : []
   return (
     <div className="stack-s" style={{ gap: 4 }}>
-      <input aria-label={`Модель: ${role}`} list={models.length ? id : undefined} disabled={disabled} value={value}
-        placeholder={hint || (models.length ? 'выберите из списка или впишите' : 'название модели')} className="mono"
-        onChange={(e) => onChange(e.target.value)} />
-      {models.length > 0 && <datalist id={id}>{models.map((m) => <option key={m} value={m} />)}</datalist>}
+      {models.length > 0
+        ? <ModelSelect key={models.join('|')} label={`Модель: ${role}`} value={value} models={models} onChange={onChange} disabled={disabled} />
+        : <input aria-label={`Модель: ${role}`} disabled={disabled} value={value} placeholder={hint || 'название модели'} className="mono"
+          onChange={(e) => onChange(e.target.value)} />}
       {!disabled && <span className="muted small">
         {list === 'run' ? 'Загружаю список моделей…'
           : list && !list.ok ? <span className="tag-bad-fg">{list.message}</span>
           : list && models.length ? `${models.length} ${plural(models.length, 'модель', 'модели', 'моделей')} у провайдера`
           : list ? list.message : null}
-        {list && list !== 'run' && <> <button type="button" className="btn-link small" onClick={onReload}>Обновить</button></>}
+        {list && list !== 'run' && <> <button type="button" className="btn-link small" onClick={onReload}>Обновить список</button></>}
       </span>}
     </div>
   )

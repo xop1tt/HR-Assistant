@@ -330,6 +330,10 @@ def list_provider_models(provider_id: str, c: Ctx = Depends(admin_ctx)):
     except ProviderError as exc:
         log.info("AI provider models failed: %s", exc)
         return {"ok": False, "models": [], "message": svc.provider_error_text(exc)}
+    folder = (p.options or {}).get("folder_id")
+    if folder:
+        # YandexGPT: в списке короткие имена, а в запрос идёт gpt://<каталог>/<модель>/latest.
+        models = [catalog.yandex_model_uri(m, folder) for m in models]
     return {"ok": True, "models": models,
             "message": "" if models else "Провайдер не отдаёт список моделей: введите название вручную"}
 
@@ -458,6 +462,7 @@ def quick_connect(body: QuickConnectIn, c: Ctx = Depends(admin_ctx)):
     picked = catalog.pick_models(tpl, available)
     if options.get("folder_id"):
         picked = {r: catalog.yandex_model_uri(m, options["folder_id"]) for r, m in picked.items()}
+        available = [catalog.yandex_model_uri(m, options["folder_id"]) for m in available]
     if not picked["strong"]:
         return {"ok": False, "field": "url", "message": "Провайдер не сообщил, какие у него есть модели. "
                                                          "Откройте «Для опытных» и впишите название модели вручную."}
@@ -500,7 +505,9 @@ def quick_connect(body: QuickConnectIn, c: Ctx = Depends(admin_ctx)):
             audit(c.db, c.org, c.user.id, "ai.settings", "organization", c.org, preset=st.preset,
                   roles={k: v["model"] for k, v in roles.items()}, pd_policy=policy, quick=True)
     c.db.commit()
+    # Все модели провайдера: после подключения можно выбрать любую вместо выбранных программой.
     return {"ok": True, "provider": _provider_out(p).model_dump(mode="json"), "models": picked, "used": used,
+            "available": available,
             "message": note or ("Готово: провайдер подключён и уже анализирует резюме." if used
                                 else "Готово: провайдер подключён.")}
 
