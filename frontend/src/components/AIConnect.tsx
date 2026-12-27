@@ -319,7 +319,7 @@ function Connected({ result, onDone }: { result: AIQuickConnectOut; onDone: () =
         <dt>Требования из текста вакансии</dt><dd className="mono small">{picked.fast}</dd>
         <dt>Отчёт по кандидату</dt><dd className="mono small">{picked.strong}</dd>
       </dl>}
-      {!canPick && <p className="muted small" style={{ margin: 0 }}>Поменять модели можно в «Настройки → ИИ и расходы».</p>}
+      {!canPick && <p className="muted small" style={{ margin: 0 }}>Поменять модели можно в «Настройки → ИИ → Провайдеры и модели».</p>}
       {error && <p className="error-box" role="alert">{error}</p>}
       <div className="row connect-actions"><span className="grow" />
         <button type="button" className="btn primary" onClick={finish} disabled={busy} data-autofocus="">

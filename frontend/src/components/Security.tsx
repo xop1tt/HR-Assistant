@@ -3,6 +3,7 @@ import { api } from '../api'
 import type { SecurityPolicy, SignupMode } from '../types'
 import { Sheet } from './Overlay'
 import { SetGroup, SetRow } from './SettingsUI'
+import { useUnsaved } from './Unsaved'
 
 // Политика безопасности организации. Значения выбираются из списков, чтобы не выйти за допустимые границы сервера.
 const IDLE = [{ v: 0, l: 'Не выходить' }, { v: 15, l: '15 минут' }, { v: 30, l: '30 минут' }, { v: 60, l: '1 час' },
@@ -32,35 +33,26 @@ const withCurrent = (list: { v: number; l: string }[], v: number, unit: string) 
 export function SecuritySettings({ onClose }: { onClose: () => void }) {
   const [policy, setPolicy] = useState<SecurityPolicy | null>(null)
   const [d, setD] = useState<Draft | null>(null)
-  const [saved, setSaved] = useState(false)
-  const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => { api.security().then((p) => { setPolicy(p); setD(toDraft(p)) }).catch((e) => setError((e as Error).message)) }, [])
-  const set = (patch: Partial<Draft>) => { setD((x) => (x ? { ...x, ...patch } : x)); setSaved(false) }
+  const set = (patch: Partial<Draft>) => { setD((x) => (x ? { ...x, ...patch } : x)) }
   const base = policy && toDraft(policy)
   const dirty = !!base && !!d && (Object.keys(d) as (keyof Draft)[]).some((k) =>
     k === 'domains' ? parseDomains(d.domains).join(',') !== parseDomains(base.domains).join(',') : d[k] !== base[k])
   const lenOk = !!d && d.password_min_length >= 10 && d.password_min_length <= 64
 
-  const save = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!d || !lenOk) return
-    setBusy(true); setError('')
-    try {
-      const p = await api.updateSecurity({ idle_minutes: d.idle_minutes, password_min_length: d.password_min_length,
-        password_classes: d.password_classes, password_max_age_days: d.password_max_age_days,
-        signup_mode: d.signup_mode, signup_domains: parseDomains(d.domains) })
-      setPolicy(p); setD(toDraft(p)); setSaved(true)
-    } catch (err) { setError((err as Error).message) } finally { setBusy(false) }
-  }
+  const saveAll = useUnsaved(dirty, async () => {
+    if (!d) return
+    if (!lenOk) throw new Error('Минимальная длина пароля — от 10 до 64 символов.')
+    const p = await api.updateSecurity({ idle_minutes: d.idle_minutes, password_min_length: d.password_min_length,
+      password_classes: d.password_classes, password_max_age_days: d.password_max_age_days,
+      signup_mode: d.signup_mode, signup_domains: parseDomains(d.domains) })
+    setPolicy(p); setD(toDraft(p))
+  }, () => setD(base))
 
   return (
-    <Sheet title="Безопасность" onClose={onClose}
-      foot={<>
-        {saved && <span className="tag-good-fg small" role="status">Сохранено</span>}
-        <button className="btn primary" form="security-policy" disabled={busy || !dirty || !lenOk}>{busy ? 'Сохраняю…' : 'Сохранить'}</button>
-      </>}>
-      {!d ? <p className="muted">{error || 'Загрузка…'}</p> : <form id="security-policy" onSubmit={save}>
+    <Sheet title="Безопасность" onClose={onClose}>
+      {!d ? <p className="muted">{error || 'Загрузка…'}</p> : <form noValidate onSubmit={(e) => { e.preventDefault(); saveAll() }}>
         <SetGroup title="Сеансы входа" note="Завершить сеансы сотрудника можно в разделе «Пользователи», свои — в «Учётной записи».">
           <SetRow title="Выход при бездействии" labelFor="sec-idle" hint={<>Если человек столько времени ничего не делает в программе, вход закрывается и нужно войти снова.
             Фоновое обновление экрана действием не считается. Сеанс в любом случае длится не больше {policy?.session_hours} ч (настройка сервера).</>}>
@@ -98,7 +90,7 @@ export function SecuritySettings({ onClose }: { onClose: () => void }) {
             <input id="sec-domains" className="srow-input" value={d.domains} placeholder="company.ru, company.com" onChange={(e) => set({ domains: e.target.value })} />
           </SetRow>}
         </SetGroup>
-        {error && <p className="error-box" role="alert">{error}</p>}
+        <button type="submit" hidden />
       </form>}
     </Sheet>
   )

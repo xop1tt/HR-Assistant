@@ -3,7 +3,9 @@ import { api } from '../api'
 import type { Invite, User } from '../types'
 import { Sheet, useConfirm } from './Overlay'
 import { plural } from '../ui'
+import { useUnsaved } from './Unsaved'
 
+type Role = 'admin' | 'recruiter'
 const ROLE = { admin: 'Владелец', recruiter: 'Рекрутер' } as const
 
 function tempPassword(): string {
@@ -15,12 +17,12 @@ export function Users({ me, onClose }: { me: User; onClose: () => void }) {
   const [users, setUsers] = useState<User[]>([])
   const [email, setEmail] = useState('')
   const [name, setName] = useState('')
-  const [role, setRole] = useState<'admin' | 'recruiter'>('recruiter')
+  const [role, setRole] = useState<Role>('recruiter')
   const [created, setCreated] = useState<{ email: string; password: string } | null>(null)
   const [error, setError] = useState('')
 
   const [invites, setInvites] = useState<Invite[]>([])
-  const [invRole, setInvRole] = useState<'admin' | 'recruiter'>('recruiter')
+  const [invRole, setInvRole] = useState<Role>('recruiter')
   const [invEmail, setInvEmail] = useState('')
   const [link, setLink] = useState('')
   const [copied, setCopied] = useState(false)
@@ -58,6 +60,9 @@ export function Users({ me, onClose }: { me: User; onClose: () => void }) {
   }
 
   const ask = useConfirm()
+  const [roles, setRoles] = useState<Record<string, Role>>({})
+  const dropRole = (id: string) => setRoles(({ [id]: _, ...rest }) => rest)
+  const pickRole = (u: User, r: Role) => { if (r === u.role) dropRole(u.id); else setRoles((x) => ({ ...x, [u.id]: r })) }
   const endSessions = async (u: User) => {
     if (!await ask({ title: `Завершить сеансы ${u.name || u.email}?`, ok: 'Завершить', danger: true,
       text: 'Сотрудник выйдет на всех устройствах и должен будет войти снова. Пароль не меняется: если его могли узнать, отключите пользователя.' })) return
@@ -67,18 +72,28 @@ export function Users({ me, onClose }: { me: User; onClose: () => void }) {
 
   const approve = async (u: User) => {
     setError('')
-    try { await api.approveSignup(u.id); load() } catch (err) { setError((err as Error).message) }
+    try {
+      // Роль, выбранную в заявке, но ещё не сохранённую, применяем вместе с одобрением.
+      if (roles[u.id]) { await api.updateUser(u.id, { role: roles[u.id] }); dropRole(u.id) }
+      await api.approveSignup(u.id); load()
+    } catch (err) { setError((err as Error).message) }
   }
   const reject = async (u: User) => {
     if (!await ask({ title: `Отклонить заявку ${u.email}?`, ok: 'Отклонить', danger: true,
       text: 'Заявка и учётная запись удалятся. Человек сможет подать заявку снова, если регистрация останется включённой.' })) return
     setError('')
-    try { await api.rejectSignup(u.id); load() } catch (err) { setError((err as Error).message) }
+    try { await api.rejectSignup(u.id); dropRole(u.id); load() } catch (err) { setError((err as Error).message) }
   }
+  // Роли меняются черновиком и применяются плашкой «Сохранить»; остальные кнопки действуют сразу.
+  useUnsaved(Object.keys(roles).length > 0, async () => {
+    try {
+      for (const [id, r] of Object.entries(roles)) { await api.updateUser(id, { role: r }); dropRole(id) }
+    } finally { setUsers(await api.users()) }
+  }, () => setRoles({}))
   const requests = users.filter((u) => u.signup_pending)
   const members = users.filter((u) => !u.signup_pending)
 
-  const update = async (u: User, patch: Partial<{ role: 'admin' | 'recruiter'; is_active: boolean }>) => {
+  const update = async (u: User, patch: { is_active: boolean }) => {
     setError('')
     try { await api.updateUser(u.id, patch); load() } catch (err) { setError((err as Error).message) }
   }
@@ -92,7 +107,7 @@ export function Users({ me, onClose }: { me: User; onClose: () => void }) {
                 <tr key={u.id}>
                   <td><div className="b">{u.name || u.email}</div><div className="muted small">{u.email} · зарегистрировался сам</div></td>
                   <td>
-                    <select aria-label={`Роль ${u.email}`} value={u.role} onChange={(e) => update(u, { role: e.target.value as 'admin' | 'recruiter' })}>
+                    <select aria-label={`Роль ${u.email}`} value={roles[u.id] ?? u.role} onChange={(e) => pickRole(u, e.target.value as Role)}>
                       <option value="recruiter">{ROLE.recruiter}</option>
                       <option value="admin">{ROLE.admin}</option>
                     </select>
@@ -112,8 +127,8 @@ export function Users({ me, onClose }: { me: User; onClose: () => void }) {
                 <tr key={u.id}>
                   <td><div className="b">{u.name || u.email}</div><div className="muted small">{u.email}</div></td>
                   <td>
-                    <select aria-label={`Роль ${u.email}`} value={u.role} disabled={u.id === me.id}
-                      onChange={(e) => update(u, { role: e.target.value as 'admin' | 'recruiter' })}>
+                    <select aria-label={`Роль ${u.email}`} value={roles[u.id] ?? u.role} disabled={u.id === me.id}
+                      onChange={(e) => pickRole(u, e.target.value as Role)}>
                       <option value="recruiter">{ROLE.recruiter}</option>
                       <option value="admin">{ROLE.admin}</option>
                     </select>
@@ -141,7 +156,7 @@ export function Users({ me, onClose }: { me: User; onClose: () => void }) {
             <p className="muted small" style={{ margin: 0 }}>Сотрудник откроет ссылку, сам задаст имя и пароль и сразу попадёт в вашу организацию. Ссылка одноразовая и действует 7 дней.</p>
             <div className="req-edit">
               <input type="email" aria-label="Email приглашённого" placeholder="email (необязательно)" title="Если указать email, ссылкой сможет воспользоваться только он" value={invEmail} onChange={(e) => setInvEmail(e.target.value)} />
-              <select aria-label="Роль приглашённого" value={invRole} onChange={(e) => setInvRole(e.target.value as 'admin' | 'recruiter')}>
+              <select aria-label="Роль приглашённого" value={invRole} onChange={(e) => setInvRole(e.target.value as Role)}>
                 <option value="recruiter">{ROLE.recruiter}</option>
                 <option value="admin">{ROLE.admin}</option>
               </select>
@@ -175,7 +190,7 @@ export function Users({ me, onClose }: { me: User; onClose: () => void }) {
             <h2>Добавить с временным паролем</h2>
             <div className="req-edit">
               <input type="email" required aria-label="Email" placeholder="email@company.ru" value={email} onChange={(e) => setEmail(e.target.value)} />
-              <select aria-label="Роль" value={role} onChange={(e) => setRole(e.target.value as 'admin' | 'recruiter')}>
+              <select aria-label="Роль" value={role} onChange={(e) => setRole(e.target.value as Role)}>
                 <option value="recruiter">{ROLE.recruiter}</option>
                 <option value="admin">{ROLE.admin}</option>
               </select>

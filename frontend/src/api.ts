@@ -1,4 +1,4 @@
-import type { AuthConfig, SecurityPolicy, AIBudget, AICatalog, AIModels, AIQuickConnectIn, AIQuickConnectOut, Analytics, AIProvider, AIProviderIn, AISettings, AIUsage, AnalysisVersion, AuditEvent, Candidate, CandidateDetail, ChatMessage, CandidateListItem, Decision, HistoryEvent, Invite, InviteInfo, Matrix, Metrics, Prefs, QueueItem, RecoveryResult, RejectReason, RequirementIn, SystemStatus, Today, TransferProgress, VacancyPoolSummary, UploadResult, User, Vacancy, VacancySummary, ResumeSource, ResumeSourceIn, SourceBrief, SourceCatalog, SourceContact, SourceSearchIn, SourceSearchPage } from './types'
+import type { AuthConfig, SecurityPolicy, AIBudget, AICatalog, AIModels, AIQuickConnectIn, AIQuickConnectOut, Analytics, AIProvider, AIProviderIn, AISettings, AIUsage, AnalysisVersion, AuditEvent, Candidate, CandidateDetail, ChatMessage, CandidateListItem, Decision, HistoryEvent, Invite, InviteInfo, Matrix, Metrics, Prefs, QueueItem, RecoveryResult, RejectReason, RequirementIn, Today, TransferProgress, VacancyPoolSummary, UploadResult, User, Vacancy, VacancySummary, ResumeSource, ResumeSourceIn, SourceBrief, SourceCatalog, SourceContact, SourceSearchIn, SourceSearchPage } from './types'
 
 export class ApiError extends Error {
   constructor(message: string, public status: number) { super(message) }
@@ -64,7 +64,6 @@ export const api = {
   createUser: (body: { email: string; name: string; role: 'admin' | 'recruiter'; temporary_password: string }) => req<User>('/users', json('POST', body)),
   transferStatus: () => req<TransferProgress>('/transfer'),
   startTransfer: (body: { server_url: string; email: string; password: string }) => req<TransferProgress>('/transfer', json('POST', body)),
-  systemStatus: () => req<SystemStatus>('/admin/system'),
   invites: () => req<Invite[]>('/users/invites'),
   createInvite: (body: { role: 'admin' | 'recruiter'; email?: string }) => req<Invite>('/users/invites', json('POST', body)),
   revokeInvite: (id: string) => req<void>(`/users/invites/${id}`, { method: 'DELETE' }),

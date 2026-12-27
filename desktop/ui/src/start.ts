@@ -6,7 +6,7 @@ import { invoke, listen } from './host'
 interface State {
   server_error: string; connecting: boolean; mode: 'local' | 'server'; settings: { server_url: string }
   local_available: boolean; locked?: { server_url: boolean }
-  // Проверка обновлений перед запуском (как у Steam и Discord).
+  // Проверка обновлений перед запуском.
   startup_check?: boolean; phase?: 'idle' | 'checking' | 'downloading' | 'ready' | 'installing'
   available?: { version: string } | null; downloaded?: number; total?: number | null
 }
