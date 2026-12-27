@@ -29,6 +29,16 @@
 //! Цифровой подписи обновлений нет: целостность держится на учётной записи GitHub и HTTPS
 //! (см. docs/RELEASING.md). В стабильном канале бета-версии отклоняются, даже если их
 //! подсунут в манифест.
+//!
+//! Как в Steam и Discord: при запуске программа сначала проверяет канал (check_on_start). Есть новая
+//! версия и включена автоустановка — скачивает её (стартовая страница показывает ход и «Открыть без
+//! обновления»), ставит и перезапускается; новой версии нет, нет связи или ответа дольше 15 с —
+//! открывает рабочее место. Скачанное обновление ставится и тогда, когда компьютером не пользуются
+//! 20 минут; если окно было спрятано в трей, новая версия запускается тоже в трее.
+//!
+//! Окно ключа (keys): страница провайдера ИИ, где выдают API-ключ, открывается внутри программы.
+//! Скрипт окна замечает, что человек скопировал на этой странице, и программа передаёт текст форме
+//! «Добавить провайдера» в рабочем месте (window.__hraDesktopKey). Команд Tauri окно не получает.
 
 use std::{
     collections::HashMap,
@@ -70,6 +80,21 @@ const TRAY: &str = "tray";
 static QUITTING: AtomicBool = AtomicBool::new(false);
 /// Служебные адреса интерфейса: переход на них программа перехватывает и выполняет команду.
 const BRIDGE_PREFIX: &str = "/__desktop/";
+/// Сколько при запуске ждать ответа о новой версии; дольше — рабочее место открывается, проверка идёт в фоне.
+const STARTUP_CHECK_TIMEOUT: Duration = Duration::from_secs(15);
+/// Сколько компьютер должен простаивать (без мыши и клавиатуры), чтобы поставить скачанное обновление.
+const IDLE_INSTALL_AFTER: Duration = Duration::from_secs(20 * 60);
+const IDLE_POLL: Duration = Duration::from_secs(60);
+/// Метка «запуститься в трее» после установки в простое: одноразовая, действует 30 минут.
+const START_HIDDEN_FILE: &str = "start-hidden";
+const START_HIDDEN_FOR: u64 = 30 * 60;
+/// Окно страницы ключа провайдера ИИ.
+const KEYS: &str = "keys";
+/// Служебный адрес: скрипт окна ключа переходит на него со скопированным текстом, переход отменяется.
+const KEY_CAPTURE_HOST: &str = "hra-key.invalid";
+/// Сайты провайдеров, где выдают ключи: только их программа открывает в окне ключа и только там
+/// замечает скопированное.
+const KEY_SITES: &[&str] = &["sber.ru", "yandex.cloud", "cloud.ru"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -96,12 +121,20 @@ pub struct Settings {
     pub auto_download: bool,
     /// Ставить скачанное обновление при закрытии программы, не спрашивая.
     pub auto_install: bool,
+    /// Проверять обновления при запуске и, если включена автоустановка, ставить их до открытия рабочего места.
+    pub check_on_start: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         // Стабильный канал по умолчанию: на бету пользователь переходит только сам.
-        Self { server_url: String::new(), channel: Channel::Stable, auto_download: true, auto_install: true }
+        Self {
+            server_url: String::new(),
+            channel: Channel::Stable,
+            auto_download: true,
+            auto_install: true,
+            check_on_start: true,
+        }
     }
 }
 
@@ -183,6 +216,14 @@ pub struct AppState {
     install_writable: bool,
     /// Папка журналов программы и движка.
     log_dir: PathBuf,
+    /// Идёт проверка обновлений перед открытием рабочего места (стартовая страница показывает ход).
+    startup_check: AtomicBool,
+    /// «Открыть без обновления» на стартовой странице.
+    skip_startup: AtomicBool,
+    /// Программа запущена в трее (после установки в простое): окно не показывается, пока его не откроют.
+    start_hidden: AtomicBool,
+    /// Метка «запуститься в трее».
+    start_hidden_mark: PathBuf,
 }
 
 /// Как программа обновляется: сама, только сообщает о новой версии или не обращается за обновлениями.
@@ -288,6 +329,8 @@ struct StateOut {
     managed: bool,
     /// Папка журналов (для обращения в поддержку).
     log_dir: String,
+    /// Идёт проверка обновлений перед запуском.
+    startup_check: bool,
 }
 
 fn download_prefix() -> String {
@@ -607,6 +650,7 @@ fn snapshot(app: &AppHandle, st: &AppState) -> StateOut {
         locked: st.policy.locked(),
         managed: !st.policy.is_empty(),
         log_dir: st.log_dir.display().to_string(),
+        startup_check: st.startup_check.load(Ordering::SeqCst),
     }
 }
 
@@ -676,6 +720,9 @@ fn bridge(app: &AppHandle, u: &Url) {
             if let Some(v) = flag("auto_install") {
                 s.auto_install = v;
             }
+            if let Some(v) = flag("check_on_start") {
+                s.check_on_start = v;
+            }
             if let Some(url) = q.get("server_url") {
                 s.server_url = url.clone();
             }
@@ -691,6 +738,18 @@ fn bridge(app: &AppHandle, u: &Url) {
             Ok(())
         }
         "logs" => open_logs(app),
+        // Страница ключа провайдера ИИ — окном внутри программы.
+        "browse" => match q.get("url").and_then(|u| Url::parse(u).ok()) {
+            Some(u) if key_site(&u) => open_key_window(app, u).map_err(|e| e.to_string()),
+            _ => Err("Эту страницу программа не открывает".into()),
+        },
+        "browse-close" => {
+            if let Some(w) = app.get_webview_window(KEYS) {
+                let _ = w.close();
+            }
+            show_main(app);
+            Ok(())
+        }
         #[cfg(debug_assertions)]
         "debug-log" => {
             eprintln!("page: {}", q.get("msg").map(String::as_str).unwrap_or(""));
@@ -845,6 +904,14 @@ fn navigate_main(app: &AppHandle, url: Url) -> tauri::Result<()> {
         None => create_main(app)?,
     };
     w.navigate(url)?;
+    reveal(app, &w)
+}
+
+/// Показать окно, если программа не запущена в трее.
+fn reveal(app: &AppHandle, w: &tauri::WebviewWindow) -> tauri::Result<()> {
+    if app.state::<AppState>().start_hidden.load(Ordering::SeqCst) {
+        return Ok(());
+    }
     w.show()?;
     w.set_focus()
 }
@@ -869,8 +936,7 @@ fn show_start_page(app: &AppHandle) -> tauri::Result<()> {
             w.navigate(url)?;
         }
     }
-    w.show()?;
-    w.set_focus()
+    reveal(app, &w)
 }
 
 /// Главное окно создаётся сразу при запуске со стартовой страницей; рабочее место открывается в нём,
@@ -884,6 +950,7 @@ fn create_main(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
         .title("AI-ассистент рекрутера")
         .inner_size(1280.0, 860.0)
         .min_inner_size(960.0, 640.0)
+        .visible(!app.state::<AppState>().start_hidden.load(Ordering::SeqCst))
         // Интерфейс узнаёт, что он внутри программы: настройки программы и обновления.
         .initialization_script("window.__HRA_DESKTOP__ = true;");
     // Прокси из политики администратора.
@@ -981,8 +1048,25 @@ fn get_state(app: AppHandle, state: State<'_, AppState>) -> StateOut {
 }
 
 #[tauri::command]
-fn save_settings(app: AppHandle, state: State<'_, AppState>, settings: Settings) -> Result<StateOut, String> {
+fn save_settings(app: AppHandle, state: State<'_, AppState>, settings: serde_json::Value) -> Result<StateOut, String> {
+    let current = state.settings.lock().unwrap().clone();
+    let settings = settings_from_page(settings, &current)?;
     apply_settings(&app, &state, settings)
+}
+
+/// Настройки со страницы программы. Страница настроек старой версии не знает о check_on_start:
+/// без этого поля сохраняется прежнее значение, а не значение по умолчанию.
+fn settings_from_page(mut v: serde_json::Value, current: &Settings) -> Result<Settings, String> {
+    if let Some(o) = v.as_object_mut() {
+        o.entry("check_on_start").or_insert(serde_json::Value::Bool(current.check_on_start));
+    }
+    serde_json::from_value(v).map_err(|e| format!("Неверные настройки: {e}"))
+}
+
+/// Стартовая страница: «Открыть без обновления».
+#[tauri::command]
+fn skip_update(state: State<'_, AppState>) {
+    state.skip_startup.store(true, Ordering::SeqCst);
 }
 
 fn apply_settings(app: &AppHandle, state: &AppState, settings: Settings) -> Result<StateOut, String> {
@@ -1107,9 +1191,244 @@ fn run_installer(p: &Pending, relaunch: bool) -> Result<(), String> {
     cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
+/// Проверка обновлений перед открытием рабочего места. true — обновление ставится и программа закрывается
+/// (установщик запустит её снова); false — открыть рабочее место. Нет связи, ответа дольше
+/// STARTUP_CHECK_TIMEOUT или нажато «Открыть без обновления» — программа открывается как обычно.
+async fn update_before_start(app: &AppHandle) -> bool {
+    let st = app.state::<AppState>();
+    let s = st.settings.lock().unwrap().clone();
+    if mode_of(&st) != UpdateMode::Auto || !s.check_on_start {
+        return false;
+    }
+    st.startup_check.store(true, Ordering::SeqCst);
+    emit_state(app);
+    let installing = async {
+        // Версия, скачанная в прошлый раз, ставится сразу, без новой проверки.
+        if s.auto_install && try_install_pending(app, "при запуске") {
+            return true;
+        }
+        let done = std::sync::Arc::new(AtomicBool::new(false));
+        let (d, a) = (done.clone(), app.clone());
+        tauri::async_runtime::spawn(async move {
+            check(a, s.auto_install).await;
+            d.store(true, Ordering::SeqCst);
+        });
+        let started = std::time::Instant::now();
+        loop {
+            if done.load(Ordering::SeqCst) {
+                break;
+            }
+            if st.skip_startup.load(Ordering::SeqCst) {
+                applog::info!("Обновления: открываю программу, не дожидаясь обновления");
+                return false;
+            }
+            // Ответа нет слишком долго: не держать человека, проверка продолжится в фоне.
+            // Если обновление уже скачивается, ждём его (на странице есть «Открыть без обновления»).
+            if started.elapsed() > STARTUP_CHECK_TIMEOUT && st.upd.lock().unwrap().phase != Phase::Downloading {
+                return false;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        st.settings.lock().unwrap().auto_install && try_install_pending(app, "при запуске")
+    }
+    .await;
+    st.startup_check.store(false, Ordering::SeqCst);
+    emit_state(app);
+    installing
+}
+
+/// Поставить скачанное и проверенное обновление с перезапуском. true — установка началась.
+fn try_install_pending(app: &AppHandle, when: &str) -> bool {
+    let st = app.state::<AppState>();
+    let version = {
+        let u = st.upd.lock().unwrap();
+        match (&u.pending, u.phase) {
+            (Some(p), Phase::Ready) => p.version.clone(),
+            _ => return false,
+        }
+    };
+    applog::info!("Обновления: ставлю {version} {when}");
+    match install(app, &st, true) {
+        Ok(()) => true,
+        Err(e) => {
+            applog::warn!("Обновления: {e}");
+            false
+        }
+    }
+}
+
+/// Пора ли ставить обновление в простое: компьютером не пользуются IDLE_INSTALL_AFTER, включена
+/// автоустановка, версия скачана, программа не занята запуском.
+pub fn idle_install_due(idle: Duration, auto_install: bool, ready: bool, busy: bool) -> bool {
+    idle >= IDLE_INSTALL_AFTER && auto_install && ready && !busy
+}
+
+fn install_if_idle(app: &AppHandle, idle: Duration) {
+    let st = app.state::<AppState>();
+    let ready = st.upd.lock().unwrap().phase == Phase::Ready;
+    let busy = st.connecting.load(Ordering::SeqCst) || st.startup_check.load(Ordering::SeqCst);
+    let auto = st.settings.lock().unwrap().auto_install && mode_of(&st) == UpdateMode::Auto;
+    if !idle_install_due(idle, auto, ready, busy) {
+        return;
+    }
+    // Окно спрятано в трей — новая версия тоже запустится в трее.
+    let hidden = app.get_webview_window(MAIN).map(|w| !w.is_visible().unwrap_or(true)).unwrap_or(true);
+    if hidden {
+        let _ = fs::create_dir_all(st.start_hidden_mark.parent().unwrap_or(Path::new(".")));
+        let _ = fs::write(&st.start_hidden_mark, now().to_string());
+    }
+    if !try_install_pending(app, &format!("в простое ({} мин без действий)", idle.as_secs() / 60)) && hidden {
+        let _ = fs::remove_file(&st.start_hidden_mark);
+    }
+}
+
+/// Метка «запуститься в трее» свежая: записана не раньше START_HIDDEN_FOR назад.
+pub fn start_hidden_fresh(mark: &str, now: u64) -> bool {
+    mark.trim().parse::<u64>().map(|t| t <= now && now - t <= START_HIDDEN_FOR).unwrap_or(false)
+}
+
+/// Прочитать и удалить метку «запуститься в трее».
+fn take_start_hidden(path: &Path) -> bool {
+    let Ok(mark) = fs::read_to_string(path) else { return false };
+    let _ = fs::remove_file(path);
+    start_hidden_fresh(&mark, now())
+}
+
+/// Сколько секунд компьютером не пользуются (мышь, клавиатура). Только Windows.
+#[cfg(windows)]
+fn idle_seconds() -> Option<u64> {
+    #[repr(C)]
+    struct LastInputInfo {
+        cb_size: u32,
+        dw_time: u32,
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetLastInputInfo(plii: *mut LastInputInfo) -> i32;
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetTickCount() -> u32;
+    }
+    let mut info = LastInputInfo { cb_size: std::mem::size_of::<LastInputInfo>() as u32, dw_time: 0 };
+    // SAFETY: структура нужного размера, функции только читают системные счётчики.
+    let (ok, tick) = unsafe { (GetLastInputInfo(&mut info), GetTickCount()) };
+    (ok != 0).then(|| u64::from(tick.wrapping_sub(info.dw_time)) / 1000)
+}
+
+#[cfg(not(windows))]
+fn idle_seconds() -> Option<u64> {
+    None
+}
+
+// ---------- Окно ключа провайдера ИИ ----------
+
+/// Страница на сайте провайдера, где выдают ключ: https и домен из KEY_SITES (или его поддомен).
+pub fn key_site(u: &Url) -> bool {
+    u.scheme() == "https"
+        && u.username().is_empty()
+        && u.host_str().is_some_and(|h| KEY_SITES.iter().any(|s| h == *s || h.ends_with(&format!(".{s}"))))
+}
+
+/// Скопированный текст из служебного адреса окна ключа: https://hra-key.invalid/?k=…
+pub fn key_capture(u: &Url) -> Option<String> {
+    if u.host_str() != Some(KEY_CAPTURE_HOST) {
+        return None;
+    }
+    let text = u.query_pairs().find(|(k, _)| k == "k").map(|(_, v)| v.trim().to_string())?;
+    (!text.is_empty() && text.len() <= 4096 && !text.chars().any(char::is_whitespace)).then_some(text)
+}
+
+/// Скрипт окна ключа: только на сайтах провайдеров, только в главном фрейме. Замечает, что человек
+/// скопировал (кнопкой «Копировать» на странице или Ctrl+C), и переходит на служебный адрес
+/// (переход отменяется, страница остаётся на месте).
+const KEY_SCRIPT: &str = r#"(() => {
+  if (window.top !== window || window.__hraKeyHook) return;
+  if (!/(^|\.)(sber\.ru|yandex\.cloud|cloud\.ru)$/.test(location.hostname)) return;
+  window.__hraKeyHook = true;
+  const send = (t) => {
+    t = String(t || '').trim();
+    if (t.length < 16 || t.length > 4096 || /\s/.test(t)) return;
+    location.href = 'https://hra-key.invalid/?k=' + encodeURIComponent(t);
+  };
+  const cb = navigator.clipboard;
+  if (cb && cb.writeText) { const w = cb.writeText.bind(cb); cb.writeText = (t) => { send(t); return w(t); }; }
+  let pending = '';
+  const sd = DataTransfer.prototype.setData;
+  DataTransfer.prototype.setData = function (type, data) { if (/text/.test(type)) pending = data; return sd.call(this, type, data); };
+  window.addEventListener('copy', () => {
+    const a = document.activeElement;
+    let t = '';
+    if (a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT') && typeof a.selectionStart === 'number')
+      t = a.value.slice(a.selectionStart, a.selectionEnd);
+    if (!t) t = String(window.getSelection() || '');
+    setTimeout(() => { send(pending || t); pending = ''; }, 0);
+  });
+})();"#;
+
+/// Открыть страницу ключа в окне программы (или в уже открытом окне ключа).
+fn open_key_window(app: &AppHandle, url: Url) -> tauri::Result<()> {
+    if let Some(w) = app.get_webview_window(KEYS) {
+        w.navigate(url)?;
+        let _ = w.unminimize();
+        w.show()?;
+        return w.set_focus();
+    }
+    let nav = app.clone();
+    let nw = app.clone();
+    let proxy = app.state::<AppState>().policy.proxy_url.as_deref().and_then(|p| Url::parse(p).ok());
+    let builder = WebviewWindowBuilder::new(app, KEYS, WebviewUrl::External(url))
+        .title("Ключ провайдера ИИ — скопируйте его, и он появится в программе")
+        .inner_size(1100.0, 800.0)
+        .min_inner_size(640.0, 480.0)
+        .initialization_script(KEY_SCRIPT);
+    let builder = match proxy {
+        Some(p) => builder.proxy_url(p),
+        None => builder,
+    };
+    builder
+        .on_navigation(move |u| {
+            if let Some(text) = key_capture(u) {
+                // Только со страницы провайдера, открытой в этом окне.
+                let from_site = nav.get_webview_window(KEYS).and_then(|w| w.url().ok()).is_some_and(|c| key_site(&c));
+                if from_site {
+                    let app = nav.clone();
+                    tauri::async_runtime::spawn(async move { deliver_key(&app, &text) });
+                }
+                return false;
+            }
+            // Вход на сайт провайдера идёт через его страницы (Сбер ID, Яндекс ID): только https.
+            u.scheme() == "https" || u.scheme() == "about"
+        })
+        .on_new_window(move |u, _features| {
+            // Всплывающие окна входа открываются в этом же окне.
+            if u.scheme() == "https" {
+                if let Some(w) = nw.get_webview_window(KEYS) {
+                    let _ = w.navigate(u);
+                }
+            }
+            NewWindowResponse::Deny
+        })
+        .build()
+        .map(|_| ())
+}
+
+/// Передать скопированное форме «Добавить провайдера» в рабочем месте. Подходит ли текст как ключ,
+/// решает форма; ключ не записывается в журнал.
+fn deliver_key(app: &AppHandle, text: &str) {
+    if app.state::<AppState>().allowed.lock().unwrap().is_none() {
+        return;
+    }
+    let Some(w) = app.get_webview_window(MAIN) else { return };
+    let arg = serde_json::to_string(text).unwrap_or_default();
+    let _ = w.eval(format!("window.__hraDesktopKey && window.__hraDesktopKey({arg})"));
+    applog::info!("Окно ключа: скопированный текст передан форме");
+}
+
 /// Показать главное окно: из трея или при повторном запуске программы. Окно разворачивается,
 /// если было свёрнуто, и выходит вперёд.
 fn show_main(app: &AppHandle) {
+    app.state::<AppState>().start_hidden.store(false, Ordering::SeqCst);
     let w = match app.get_webview_window(MAIN) {
         Some(w) => w,
         None => match create_main(app) {
@@ -1215,7 +1534,8 @@ pub fn run() {
             install_update,
             retry_open,
             use_local,
-            open_log_folder
+            open_log_folder,
+            skip_update
         ])
         .setup(|app| {
             let handle = app.handle().clone();
@@ -1237,6 +1557,15 @@ pub fn run() {
             }
             if let Some(p) = &policy.proxy_url {
                 applog::info!("Прокси из политики: {p}");
+            }
+            let start_hidden_mark = app
+                .path()
+                .app_local_data_dir()
+                .unwrap_or_else(|_| std::env::temp_dir())
+                .join(START_HIDDEN_FILE);
+            let start_hidden = take_start_hidden(&start_hidden_mark);
+            if start_hidden {
+                applog::info!("Запуск в трее: программа обновилась, пока окно было спрятано");
             }
             let mut settings = load_settings(&config_path);
             enforce(&mut settings, &policy);
@@ -1265,13 +1594,32 @@ pub fn run() {
                 policy,
                 install_writable,
                 log_dir,
+                startup_check: AtomicBool::new(false),
+                skip_startup: AtomicBool::new(false),
+                start_hidden: AtomicBool::new(start_hidden),
+                start_hidden_mark,
             });
             // Главное окно — сразу, без вопроса об адресе сервера: по умолчанию программа
             // работает на этом компьютере, сервер указывается в настройках.
             create_main(&handle)?;
             let tray_settings = build_tray(&handle)?;
             handle.state::<AppState>().settings_items.lock().unwrap().push(tray_settings);
-            tauri::async_runtime::spawn(open_workspace(handle.clone()));
+            let start = handle.clone();
+            tauri::async_runtime::spawn(async move {
+                if !update_before_start(&start).await {
+                    open_workspace(start).await;
+                }
+            });
+            // Скачанное обновление — в простое компьютера.
+            let idle = handle.clone();
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    tokio::time::sleep(IDLE_POLL).await;
+                    if let Some(secs) = idle_seconds() {
+                        install_if_idle(&idle, Duration::from_secs(secs));
+                    }
+                }
+            });
             // Фоновая проверка канала: через 20 с после запуска и дальше раз в 6 часов.
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(FIRST_CHECK_DELAY).await;
@@ -1459,6 +1807,60 @@ mod tests {
         assert!(check_locked(Settings { auto_download: false, ..s.clone() }, &p).is_ok());
         assert_eq!(check_locked(Settings { channel: Channel::Beta, ..s.clone() }, &p).unwrap_err(), LOCKED_MSG);
         assert!(check_locked(Settings { server_url: String::new(), ..s.clone() }, &p).is_err());
+    }
+
+    #[test]
+    fn check_on_start_defaults_on_and_old_settings_page_keeps_it() {
+        let s: Settings = serde_json::from_str(r#"{"channel":"beta"}"#).unwrap();
+        assert!(s.check_on_start);
+        let current = Settings { check_on_start: false, ..Settings::default() };
+        // Старая страница настроек не присылает check_on_start — значение не сбрасывается.
+        let page = serde_json::json!({"server_url": "", "channel": "stable", "auto_download": true, "auto_install": false});
+        let got = settings_from_page(page, &current).unwrap();
+        assert!(!got.check_on_start && !got.auto_install);
+        let page = serde_json::json!({"server_url": "", "channel": "stable", "auto_download": true, "auto_install": true,
+                                      "check_on_start": true});
+        assert!(settings_from_page(page, &current).unwrap().check_on_start);
+    }
+
+    #[test]
+    fn idle_install_only_when_idle_long_enough() {
+        let m = |x: u64| Duration::from_secs(x * 60);
+        assert!(idle_install_due(m(20), true, true, false));
+        assert!(!idle_install_due(m(19), true, true, false));
+        assert!(!idle_install_due(m(60), false, true, false), "без автоустановки не ставим");
+        assert!(!idle_install_due(m(60), true, false, false), "нечего ставить");
+        assert!(!idle_install_due(m(60), true, true, true), "идёт запуск");
+    }
+
+    #[test]
+    fn start_hidden_mark_is_fresh_for_30_minutes() {
+        assert!(start_hidden_fresh("1000", 1000));
+        assert!(start_hidden_fresh("1000\n", 1000 + 29 * 60));
+        assert!(!start_hidden_fresh("1000", 1000 + 31 * 60));
+        assert!(!start_hidden_fresh("2000", 1000), "метка из будущего");
+        assert!(!start_hidden_fresh("мусор", 1000));
+    }
+
+    #[test]
+    fn key_window_opens_only_provider_sites() {
+        for ok in ["https://developers.sber.ru/studio/workspaces/my-space/get/gigachat-api",
+                   "https://aistudio.yandex.cloud/platform/", "https://console.cloud.ru/"] {
+            assert!(key_site(&Url::parse(ok).unwrap()), "{ok}");
+        }
+        for bad in ["http://developers.sber.ru/", "https://evilsber.ru/", "https://sber.ru.evil.com/",
+                    "https://user@console.cloud.ru/", "https://example.com/", "file:///c:/x"] {
+            assert!(!key_site(&Url::parse(bad).unwrap()), "{bad}");
+        }
+    }
+
+    #[test]
+    fn key_capture_reads_only_service_address() {
+        let u = Url::parse("https://hra-key.invalid/?k=AQVN%2Babc_123").unwrap();
+        assert_eq!(key_capture(&u).as_deref(), Some("AQVN+abc_123"));
+        assert_eq!(key_capture(&Url::parse("https://hra-key.invalid/?k=a%20b").unwrap()), None);
+        assert_eq!(key_capture(&Url::parse("https://hra-key.invalid/").unwrap()), None);
+        assert_eq!(key_capture(&Url::parse("https://example.com/?k=abc").unwrap()), None);
     }
 
     #[test]
