@@ -47,7 +47,7 @@ export function TodayPage({ user, vacancies, go, onNew }: { user: User; vacancie
           {firstWaiting && <button className="btn primary" onClick={() => go({ page: 'triage', vacancyId: firstWaiting.id })}><Icon name="triage" />Разобрать «{firstWaiting.title}»</button>}
         </div>
       </div>
-      <BudgetNotice admin={user.role === 'admin'} onOpen={() => go({ page: 'settings', section: 'ai' })} />
+      <BudgetNotice admin={user.role === 'admin'} go={go} />
       <div className="kpi-grid">
         <div className="kpi"><span className="l">Ждут вашего решения</span><span className="v">{data ? waiting : '—'}</span><span className="d">проанализированы, решения нет</span></div>
         <div className="kpi"><span className="l">Новых резюме за сутки</span><span className="v">{data ? sum('new_24h') : '—'}</span><span className="d">по всем вакансиям</span></div>

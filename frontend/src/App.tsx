@@ -28,7 +28,7 @@ import { MenuButton, OverlayProvider, useConfirm, useToast } from './components/
 import type { Candidate, CandidateDetail, Matrix, User, Vacancy, VacancySummary } from './types'
 import { onDesktopOpen } from './desktop'
 
-import { MAX_COMPARE, useRoute, type Route, type SettingsSection } from './router'
+import { MAX_COMPARE, canLeave, parseRoute, useRoute, type Route } from './router'
 import { LocalContext, OwnerContext } from './ui'
 
 
@@ -61,7 +61,7 @@ export default function App() {
     <PrefsProvider key={user.id}>
       <OverlayProvider>
         <Backdrop />
-        <Workspace user={user} onUser={setUser} onChangePassword={() => setChanging(true)}
+        <Workspace user={user} onUser={setUser} onChangePassword={() => { if (canLeave()) setChanging(true) }}
           onLogout={async () => { await api.logout().catch(() => {}); setUser(null) }} />
       </OverlayProvider>
     </PrefsProvider>
@@ -79,7 +79,7 @@ function Workspace({ user, onUser, onLogout, onChangePassword }: {
   const route = lastPage.current
   const closeSettings = useCallback(() => go(lastPage.current), [go])
   // Меню программы «Настройки…» и «Проверить обновления» открывают нужный раздел.
-  useEffect(() => onDesktopOpen((section) => go({ page: 'settings', section: section as SettingsSection })), [go])
+  useEffect(() => onDesktopOpen((section) => go(parseRoute(`#/settings/${section}`))), [go])
   const { prefs, setUI } = usePrefs()
   const ask = useConfirm()
   const toast = useToast()
@@ -362,7 +362,7 @@ function Workspace({ user, onUser, onLogout, onChangePassword }: {
             <main className="main" id="main" inert={settings ? true : undefined}>
               <div className="main-body">
                 {(route.page === 'vacancies' || route.page === 'compare' || route.page === 'triage') && vacancyId &&
-                  <BudgetNotice admin={admin} onOpen={() => go({ page: 'settings', section: 'ai' })} />}
+                  <BudgetNotice admin={admin} go={go} />}
                 {body}
               </div>
             </main>

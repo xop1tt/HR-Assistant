@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
+import { useUnsaved } from './Unsaved'
 import type { Analytics, AuditEvent, Decision, Recommendation, User } from '../types'
 import { plural, useLocal } from '../ui'
 import { rub } from './AISettings'
@@ -199,7 +200,7 @@ function MonthChart({ rows }: { rows: { month: string; cost: number }[] }) {
 export function OrgView() {
   const [retention, setRetention] = useState<number | ''>('')
   const [due, setDue] = useState<number | null>(null)
-  const [saved, setSaved] = useState(false)
+  const [stored, setStored] = useState<number | ''>('')
   const [audit, setAudit] = useState<AuditEvent[]>([])
   // На этом компьютере работает один человек: столбец «Кто» показывал бы служебный адрес owner@local.
   const local = useLocal()
@@ -209,17 +210,18 @@ export function OrgView() {
   const badRange = !!from && !!to && from > to
   const load = () => {
     const fail = (e: Error) => setError(e.message)
-    api.organization().then((o) => setRetention(o.retention_days)).catch(fail)
+    api.organization().then((o) => { setRetention(o.retention_days); setStored(o.retention_days) }).catch(fail)
     api.analytics(0).then((a) => setDue(a.retention?.due_7d ?? null)).catch(fail)
     api.audit().then(setAudit).catch(fail)
   }
   useEffect(load, [])
 
-  const saveRetention = async () => {
-    if (retention === '') return
-    setError('')
-    try { await api.updateOrganization({ retention_days: retention }); setSaved(true); api.analytics(0).then((a) => setDue(a.retention?.due_7d ?? null)) } catch (e) { setError((e as Error).message) }
-  }
+  const saveAll = useUnsaved(retention !== stored, async () => {
+    if (retention === '') throw new Error('Укажите срок хранения в днях; 0 — не удалять.')
+    await api.updateOrganization({ retention_days: retention })
+    setStored(retention)
+    api.analytics(0).then((a) => setDue(a.retention?.due_7d ?? null)).catch(() => {})
+  }, () => setRetention(stored))
 
   return <>
     <section className="stack-s">
@@ -227,10 +229,8 @@ export function OrgView() {
       <p className="muted small">Резюме и все данные кандидата удаляются автоматически по истечении срока. 0 — не удалять (не рекомендуется по 152-ФЗ).</p>
       <div className="row">
         <input type="number" min={0} max={3650} aria-label="Срок хранения, дней" value={retention}
-          onChange={(e) => { setRetention(e.target.value === '' ? '' : Number(e.target.value)); setSaved(false) }} style={{ width: 120 }} />
+          onChange={(e) => { setRetention(e.target.value === '' ? '' : Number(e.target.value)) }} onKeyDown={(e) => { if (e.key === 'Enter') saveAll() }} style={{ width: 120 }} />
         <span>дней</span>
-        <button className="btn" onClick={saveRetention}>Сохранить</button>
-        {saved && <span className="tag-good-fg small">Сохранено</span>}
       </div>
       {due !== null && due > 0 && <div className="notice n-warn">В ближайшие 7 дней будут удалены {due} {plural(due, 'кандидат', 'кандидата', 'кандидатов')}. Выгрузите нужные данные заранее.</div>}
     </section>
@@ -243,7 +243,7 @@ export function OrgView() {
         <label className="row small" style={{ gap: 6 }}>по<input type="date" aria-label="Конец периода" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></label>
         {badRange
           ? <span className="small tag-bad-fg">Начало позже конца</span>
-          : <a className="btn" href={api.auditExportUrl(from, to)} download onClick={() => setTimeout(load, 1500)}><Icon name="download" />Скачать CSV</a>}
+          : <a className="btn" href={api.auditExportUrl(from, to)} download onClick={() => setTimeout(() => api.audit().then(setAudit).catch(() => {}), 1500)}><Icon name="download" />Скачать CSV</a>}
       </div>
       <div className="audit">
         <table className="users">
