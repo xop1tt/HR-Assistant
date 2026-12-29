@@ -6,6 +6,11 @@
 [![CI](https://github.com/xop1tt/HR-Assistant/actions/workflows/ci.yml/badge.svg?branch=beta)](https://github.com/xop1tt/HR-Assistant/actions/workflows/ci.yml)
 [![Релиз](https://img.shields.io/github/v/release/xop1tt/HR-Assistant?include_prereleases&label=%D1%80%D0%B5%D0%BB%D0%B8%D0%B7)](https://github.com/xop1tt/HR-Assistant/releases)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/xop1tt/HR-Assistant/badge)](https://securityscorecards.dev/viewer/?uri=github.com/xop1tt/HR-Assistant)
+[![OpenSSF Baseline](https://www.bestpractices.dev/projects/19035/baseline)](https://www.bestpractices.dev/projects/19035/baseline-2)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/19035/badge)](https://www.bestpractices.dev/projects/19035)
+[![SonarQube Cloud](https://sonarcloud.io/api/project_badges/measure?project=xop1tt_HR-Assistant&metric=alert_status)](https://sonarcloud.io/project/overview?id=xop1tt_HR-Assistant)
+[![Codacy](https://app.codacy.com/project/badge/Grade/1e5ed47c85f54ed3bf9a74c0c7096a28)](https://app.codacy.com/gh/xop1tt/HR-Assistant/dashboard)
+[![CodeFactor](https://www.codefactor.io/repository/github/xop1tt/hr-assistant/badge/beta)](https://www.codefactor.io/repository/github/xop1tt/hr-assistant)
 [![Лицензия: AGPL-3.0](https://img.shields.io/badge/%D0%BB%D0%B8%D1%86%D0%B5%D0%BD%D0%B7%D0%B8%D1%8F-AGPL--3.0-blue)](LICENSE)
 
 ![Список кандидатов с баллами и выводом ИИ](.github/screenshot.png)
