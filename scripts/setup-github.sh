@@ -81,6 +81,7 @@ CHECKS_MAIN='[
 ]'
 CHECKS_BETA='[
   {"context": "backend"}, {"context": "frontend"}, {"context": "gitleaks"}, {"context": "conventional-title"},
+  {"context": "analyze (python)"}, {"context": "analyze (javascript-typescript)"}, {"context": "analyze (actions)"},
   {"context": "CodeQL"}, {"context": "review"}
 ]'
 # Администратор может обойти правила только через pull request (не прямым push).
