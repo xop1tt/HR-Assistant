@@ -35,7 +35,7 @@ docker compose up --build
 
 - [Возможности](https://github.com/xop1tt/HR-Assistant/wiki/Возможности) и [подключение моделей ИИ](https://github.com/xop1tt/HR-Assistant/wiki/Модели-ИИ)
 - [Установка в компании](https://github.com/xop1tt/HR-Assistant/wiki/Установка-в-компании): MSI, групповая политика, прокси
-- [Защита данных и 152-ФЗ](https://github.com/xop1tt/HR-Assistant/wiki/Защита-данных-и-152-ФЗ)
+- [Защита персональных данных](https://github.com/xop1tt/HR-Assistant/wiki/Защита-персональных-данных)
 - [Запуск для разработки](https://github.com/xop1tt/HR-Assistant/wiki/Запуск-для-разработки) и [устройство проекта](https://github.com/xop1tt/HR-Assistant/wiki/Как-устроен-проект)
 
 ## Участие и лицензия
