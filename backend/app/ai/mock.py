@@ -17,8 +17,8 @@ STOP = {
 SKIP_SECTION = re.compile(r"обязанност|задачи|чем.*занимат|услови|предлагаем|мы да[её]м|о компании|о нас|бонус", re.IGNORECASE)
 NICE_SECTION = re.compile(r"плюс|желательн|преимуществ|nice to have|будет здорово", re.IGNORECASE)
 MUST_SECTION = re.compile(r"требовани|ожидаем|нам важно|нужно|необходим|must|requirements", re.IGNORECASE)
-BULLET = re.compile(r"^\s*(?:[-–•*·▪]|\d+[.)])\s*(.+)$")
-YEARS = re.compile(r"(\d{1,2})\s*\+?\s*(?:год|года|лет|years?)", re.IGNORECASE)
+BULLET = re.compile(r"^\s*(?:[-–•*·▪]|\d+[.)])\s*(\S.*)$")
+YEARS = re.compile(r"(\d{1,2})\s*(?:\+\s*)?(?:год|года|лет|years?)", re.IGNORECASE)
 RANGE = re.compile(r"\b((?:19|20)\d{2})\s*[–—-]\s*((?:19|20)\d{2}|н\.?\s?в\.?|наст|по настоящее|present|now)", re.IGNORECASE)
 
 

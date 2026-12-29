@@ -246,7 +246,7 @@ function KeyStep({ catalog, tpl, onBack, onConnected }: {
       {err && !shownAt(err.field) && <p className="error-box" role="alert">{err.message}</p>}
       <div className="row connect-actions">
         <span className="grow" />
-        <button className="btn primary" disabled={busy}>{busy ? tr('Проверяю ключ…') : tr('Подключить')}</button>
+        <button type="submit" className="btn primary" disabled={busy}>{busy ? tr('Проверяю ключ…') : tr('Подключить')}</button>
       </div>
     </form>
   )

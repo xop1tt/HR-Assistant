@@ -54,7 +54,7 @@ export function SecuritySettings({ onClose }: { onClose: () => void }) {
 
   return (
     <Sheet title={tr('Безопасность')} onClose={onClose}>
-      {!d ? <p className="muted">{error || tr('Загрузка…')}</p> : <form noValidate onSubmit={(e) => { e.preventDefault(); saveAll() }}>
+      {!d ? <p className="muted">{error || tr('Загрузка…')}</p> : <form noValidate onSubmit={(e) => { e.preventDefault(); void saveAll() }}>
         <SetGroup title={tr('Сеансы входа')}>
           <SetRow anchor="idle" title={tr('Выход при бездействии')} labelFor="sec-idle" hint={<>{tr`В любом случае не дольше ${policy?.session_hours} ч.`}</>} info={HELP.idle}>
             <select id="sec-idle" value={d.idle_minutes} onChange={(e) => set({ idle_minutes: Number(e.target.value) })}>

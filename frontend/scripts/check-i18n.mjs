@@ -76,7 +76,7 @@ const source = files.map((f) => readFileSync(join(SRC, f), 'utf8')).join('\n')
 const anchored = (a) => new RegExp(`(?:anchor|data-set)="${a}"`).test(source)
 const targets = new Set(table('helpTargets.ts', 'TARGETS').map(keyOf))
 const pages = new Set(table('helpTargets.ts', 'PAGES').map(keyOf))
-const links = (a) => [...a.matchAll(/\[\[(.+?)\|(.+?)\]\]/g)].map((m) => [m[1], m[2]])
+const links = (a) => [...a.matchAll(/\[\[([^[\]|]+)\|([^[\]|]+)\]\]/g)].map((m) => [m[1], m[2]])
 const topics = readFileSync(join(SRC, 'components/Help.tsx'), 'utf8').match(/const TOPICS[\s\S]+?\n\]/)[0]
 const listed = [...topics.matchAll(/items: \[(.+?)\]/g)].flatMap((m) => [...m[1].matchAll(/'(.+?)'/g)].map((x) => x[1]))
 const desk = []

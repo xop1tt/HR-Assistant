@@ -238,7 +238,7 @@ export function AISettings({ view, onClose }: { view: 'models' | 'limits'; onClo
       </div>
 
       <AccountsSection providers={s.providers} catalog={catalog} secretReady={s.secret_ready}
-        onChanged={() => { setLists({}); reloadProviders() }}
+        onChanged={() => { setLists({}); void reloadProviders() }}
         onConnected={() => { setLists({}); api.aiSettings().then(apply).catch(fail) }} onError={setError} />
 
       <section data-set="policy" className="stack-s">

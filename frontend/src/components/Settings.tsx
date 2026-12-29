@@ -183,7 +183,7 @@ function ProgramSection({ onUpdates }: { onUpdates: () => void }) {
         {!s.local_available && <p className="notice n-warn small" style={{ margin: 0 }}>{tr('В этой сборке нет локального движка: работа возможна только с сервером компании.')}</p>}
       </SetRow>
       {server && <SetRow anchor="server-url" title={tr('Адрес сервера')} info={HELP.serverUrl} stack>
-        <form className="row" noValidate onSubmit={(e) => { e.preventDefault(); saveAll() }}>
+        <form className="row" noValidate onSubmit={(e) => { e.preventDefault(); void saveAll() }}>
           <input type="url" required value={url} placeholder="https://hr.company.ru" aria-label={tr('Адрес сервера')} autoComplete="url"
             style={{ flex: 1, minWidth: 240 }} disabled={locked} onChange={(e) => setDraftUrl(e.target.value)} />
         </form>
@@ -370,7 +370,7 @@ function TransferDialog({ onClose, onProgram }: { onClose: () => void; onProgram
             <label className="field">{tr('Пароль')}
               <input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" disabled={running} />
             </label>
-            <div><button className="btn primary" disabled={running}>{running ? tr('Переношу…') : p?.state === 'done' ? tr('Перенести ещё раз') : tr('Перенести')}</button></div>
+            <div><button type="submit" className="btn primary" disabled={running}>{running ? tr('Переношу…') : p?.state === 'done' ? tr('Перенести ещё раз') : tr('Перенести')}</button></div>
           </form>
           {p && p.state !== 'idle' && (
             <div className={p.state === 'error' ? 'error-box' : p.state === 'done' ? 'ok-box' : 'notice n-info'} role="status">

@@ -63,12 +63,14 @@ def test_birth_year_after_very_wide_gap_is_removed():
     assert "1992" not in anonymize("Родился:" + "\u00a0" * 200 + "12.05.1992").text
 
 
-def test_long_name_line_is_fast():
+def test_long_name_line_is_fast(monkeypatch):
     """Тысячи слов после «ФИО:» не превращаются в тысячи проходов по тексту."""
+    # Модель Natasha проходит текст один раз, но занимает почти всё время и прячет то, что здесь измеряется.
+    monkeypatch.setattr(rules, "_ner_models", lambda: None)
     words = " ".join(f"Имя{i}" for i in range(20_000))
     start = time.perf_counter()
     res = anonymize(f"ФИО: {words}\n{words}")
-    assert time.perf_counter() - start < 3
+    assert time.perf_counter() - start < 1
     assert "Имя1 " not in res.text
 
 

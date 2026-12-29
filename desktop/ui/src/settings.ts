@@ -143,15 +143,15 @@ document.querySelectorAll<HTMLInputElement>('input[name=channel]').forEach((r) =
     $('beta-yes').focus()
     return
   }
-  save({ channel: 'stable' })
+  void save({ channel: 'stable' })
 }))
-$('beta-yes').addEventListener('click', () => { show($('beta-confirm'), false); save({ channel: 'beta' }) })
+$('beta-yes').addEventListener('click', () => { show($('beta-confirm'), false); void save({ channel: 'beta' }) })
 $('beta-no').addEventListener('click', () => show($('beta-confirm'), false))
 $<HTMLInputElement>('auto-download').addEventListener('change', (e) => save({ auto_download: (e.target as HTMLInputElement).checked }))
 $<HTMLInputElement>('auto-install').addEventListener('change', (e) => save({ auto_install: (e.target as HTMLInputElement).checked }))
 // Назад к рабочему месту: программа открывает его заново (движок или сервер из настроек).
 $('back').addEventListener('click', () => invoke('retry_open'))
-$('server-form').addEventListener('submit', (e) => { e.preventDefault(); save({ server_url: $<HTMLInputElement>('server-url').value }) })
+$('server-form').addEventListener('submit', (e) => { e.preventDefault(); void save({ server_url: $<HTMLInputElement>('server-url').value }) })
 document.querySelectorAll<HTMLInputElement>('input[name=mode]').forEach((r) => r.addEventListener('change', () => {
   if (!state) return
   if (r.value === 'server') {
@@ -161,7 +161,7 @@ document.querySelectorAll<HTMLInputElement>('input[name=mode]').forEach((r) => r
     return
   }
   wantServer = false
-  save({ server_url: '' })
+  void save({ server_url: '' })
 }))
 $('retry').addEventListener('click', () => invoke('retry_open'))
 $('logs').addEventListener('click', () => invoke('open_log_folder'))
@@ -169,5 +169,5 @@ $('check').addEventListener('click', () => invoke('check_now', { download: false
 $('download').addEventListener('click', () => invoke('check_now', { download: true }))
 $('install').addEventListener('click', () => invoke('install_update').catch((e) => state && render({ ...state, error: String(e) })))
 
-listen<State>('update-state', (e) => render(e.payload))
-invoke<State>('get_state').then(render)
+void listen<State>('update-state', (e) => render(e.payload))
+void invoke<State>('get_state').then(render)

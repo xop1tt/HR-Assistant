@@ -112,7 +112,7 @@ export function AuthScreen({ onSignedIn, notice }: { onSignedIn: (u: User) => vo
         {mode === 'register' && <p className="muted small">{tr('Не короче 10 символов, буквы и цифры. Вы станете администратором организации.')}</p>}
         {mode === 'join' && <p className="muted small">{tr('Требования к паролю задаёт администратор компании. Если пароль не подойдёт, мы подскажем, что изменить.')}</p>}
         {error && <p className="error-box" role="alert">{error}</p>}
-        <button className="btn primary" disabled={busy || (!cfg && !cfgError)}>{busy ? tr('Подождите…') : action}</button>
+        <button type="submit" className="btn primary" disabled={busy || (!cfg && !cfgError)}>{busy ? tr('Подождите…') : action}</button>
         <div className="auth-links">
           {mode !== 'login' && !cfg?.first_run && <button type="button" className="btn-link" onClick={() => switchTo('login')}>{tr('У меня уже есть аккаунт')}</button>}
           {mode !== 'join' && cfg?.join_allowed && <button type="button" className="btn-link" onClick={() => switchTo('join')}>{tr('Зарегистрироваться сотрудником компании')}</button>}
@@ -170,7 +170,7 @@ export function ChangePassword({ forced, expired, rules, onDone, onCancel }: {
         </label>
         {error && <p className="error-box" role="alert">{error}</p>}
         <div className="row">
-          <button className="btn primary" disabled={busy}>{tr('Сохранить')}</button>
+          <button type="submit" className="btn primary" disabled={busy}>{tr('Сохранить')}</button>
           {onCancel && <button type="button" className="btn" onClick={onCancel}>{tr('Отмена')}</button>}
         </div>
       </form>
@@ -222,7 +222,7 @@ export function InviteScreen({ token, onSignedIn }: { token: string; onSignedIn:
             </label>
             <p className="muted small">{info?.password_rules ? info.password_rules.charAt(0).toUpperCase() + info.password_rules.slice(1) + '.' : tr('Не короче 10 символов, буквы и цифры.')}</p>
             {error && <p className="error-box" role="alert">{error}</p>}
-            <button className="btn primary" disabled={busy || !info}>{busy ? tr('Подождите…') : tr('Присоединиться')}</button>
+            <button type="submit" className="btn primary" disabled={busy || !info}>{busy ? tr('Подождите…') : tr('Присоединиться')}</button>
           </form>}
     </div>
   )

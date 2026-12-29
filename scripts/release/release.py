@@ -22,13 +22,12 @@ import argparse
 import json
 import re
 import subprocess
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 CONFIG = json.loads((Path(__file__).with_name("config.json")).read_text(encoding="utf-8"))
 TAG_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?$")
-COMMIT_RE = re.compile(r"^(?P<type>[a-zA-Z]+)(?:\((?P<scope>[^)]*)\))?(?P<bang>!)?:\s*(?P<desc>.+)$")
+COMMIT_RE = re.compile(r"^(?P<type>[a-zA-Z]+)(?:\((?P<scope>[^)]*)\))?(?P<bang>!)?:\s*(?P<desc>\S.*)$")
 LEVELS = {"none": 0, "patch": 1, "minor": 2, "major": 3}
 SECTIONS = [  # порядок разделов в заметках
     ("breaking", "Несовместимые изменения"),
@@ -219,7 +218,7 @@ def notes(p: Plan, repo: str) -> str:
     return "\n".join(parts)
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("plan")
@@ -241,10 +240,7 @@ def main(argv: list[str] | None = None) -> int:
                 f.write(f"version={pl.version or ''}\n")
                 f.write(f"tag={pl.version.tag if pl.version else ''}\n")
                 f.write(f"previous={pl.previous or ''}\n")
-        return 0
-
-    return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

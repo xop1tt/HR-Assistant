@@ -269,10 +269,10 @@ function Workspace({ user, onUser, onLogout, onChangePassword }: {
               <a className="menu-item" role="menuitem" href={api.matrixXlsxUrl(vacancy.id)} onClick={close}><Icon name="download" />{tr('Скачать в Excel')}</a>
               <div className="menu-sep" role="separator" />
               <button className="menu-item" role="menuitem" onClick={() => { close(); setEditOpen(true) }}><Icon name="edit" />{tr('Изменить требования')}</button>
-              <button className="menu-item" role="menuitem" onClick={() => { close(); duplicate(vacancy.id) }}><Icon name="copy" />{tr('Создать копию')}</button>
-              {stale > 0 && <button className="menu-item" role="menuitem" onClick={() => { close(); reanalyzeStale() }}><Icon name="refresh" />{tr`Пересчитать устаревшие (${stale})`}</button>}
+              <button className="menu-item" role="menuitem" onClick={() => { close(); void duplicate(vacancy.id) }}><Icon name="copy" />{tr('Создать копию')}</button>
+              {stale > 0 && <button className="menu-item" role="menuitem" onClick={() => { close(); void reanalyzeStale() }}><Icon name="refresh" />{tr`Пересчитать устаревшие (${stale})`}</button>}
               {admin && <><div className="menu-sep" role="separator" />
-                <button className="menu-item danger" role="menuitem" onClick={() => { close(); removeVacancy(vacancy.id, vacancy.title) }}><Icon name="trash" />{tr('Удалить вакансию…')}</button></>}
+                <button className="menu-item danger" role="menuitem" onClick={() => { close(); void removeVacancy(vacancy.id, vacancy.title) }}><Icon name="trash" />{tr('Удалить вакансию…')}</button></>}
             </>}
           </MenuButton>
         </div>
@@ -392,7 +392,7 @@ function Workspace({ user, onUser, onLogout, onChangePassword }: {
       {settings && <SettingsModal user={user} section={settings.section} focus={settings.focus} go={go} onClose={closeSettings}
         onChangePassword={onChangePassword} onSignedOut={onLogout} onUser={onUser} />}
       <input ref={fileInput} type="file" multiple accept=".pdf,.docx,.doc,.rtf,.odt,.txt,.zip" hidden
-        onChange={(e) => { upload(e.target.files); e.target.value = '' }} />
+        onChange={(e) => { void upload(e.target.files); e.target.value = '' }} />
 
       {editOpen && vacancy && vacancy.id === vacancyId && <RequirementsEditor vacancy={vacancy} onClose={() => setEditOpen(false)}
         onSaved={async () => { setEditOpen(false); await refresh(); await loadVacancies(); toast(tr('Требования сохранены')) }} />}

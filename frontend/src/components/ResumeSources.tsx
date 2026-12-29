@@ -50,7 +50,7 @@ export function SourcesSettings({ onClose }: { onClose: () => void }) {
       setCatalog(cat); setRows(list); setError('')
     } catch (e) { setError((e as Error).message) }
   }
-  useEffect(() => { load() }, [])
+  useEffect(() => { void load() }, [])
 
   const itemOf = (kind: SourceKind) => catalog?.available.find((x) => x.kind === kind)
   const replace = (s: ResumeSource) => setRows((r) => r?.map((x) => x.id === s.id ? s : x) ?? null)
@@ -73,12 +73,12 @@ export function SourcesSettings({ onClose }: { onClose: () => void }) {
   const disconnect = async (s: ResumeSource) => {
     if (!await ask({ title: tr`Отключить «${s.name}»?`, ok: tr('Отключить'),
       text: tr('Программа забудет вход на площадке. Импортированные кандидаты останутся. Чтобы искать снова, войдите на площадке ещё раз.') })) return
-    run(s.id, async () => replace(await api.disconnectSource(s.id)))
+    void run(s.id, async () => replace(await api.disconnectSource(s.id)))
   }
   const remove = async (s: ResumeSource) => {
     if (!await ask({ title: tr`Удалить учётную запись «${s.name}»?`, ok: tr('Удалить'), danger: true,
       text: tr('Ключи приложения и вход будут удалены. Импортированные кандидаты останутся в вакансиях, но открыть их контакты через эту запись будет нельзя.') })) return
-    run(s.id, async () => { await api.deleteSource(s.id); setRows((r) => r?.filter((x) => x.id !== s.id) ?? null) })
+    void run(s.id, async () => { await api.deleteSource(s.id); setRows((r) => r?.filter((x) => x.id !== s.id) ?? null) })
   }
   const edit = (s: ResumeSource) => {
     const item = itemOf(s.kind)
@@ -164,10 +164,10 @@ export function SourcesSettings({ onClose }: { onClose: () => void }) {
             </div>
           </Sheet>
           : <SourceDialog {...dialog} hasSecret={!!rows?.find((x) => x.id === dialog.id)?.has_secret}
-              onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load() }} />}
+              onClose={() => setDialog(null)} onSaved={() => { setDialog(null); void load() }} />}
       </SheetMode.Provider>}
       {paste && <SheetMode.Provider value="modal">
-        <PasteDialog onClose={() => setPaste(false)} onDone={(s) => { setPaste(false); load(); toast(tr`«${s.name}» подключена`, 'ok') }} />
+        <PasteDialog onClose={() => setPaste(false)} onDone={(s) => { setPaste(false); void load(); toast(tr`«${s.name}» подключена`, 'ok') }} />
       </SheetMode.Provider>}
     </Sheet>
   )
@@ -197,7 +197,7 @@ function SourceDialog({ id, item, draft: initial, hasSecret, onClose, onSaved }:
   return (
     <Sheet title={id ? tr`Учётная запись «${initial.name}»` : tr`Новая площадка: ${item.title}`} onClose={onClose} foot={<>
       <button type="button" className="btn" onClick={onClose}>{tr('Отмена')}</button>
-      <button className="btn primary" form="src-account" disabled={busy}>{busy ? tr('Сохраняю…') : id ? tr('Сохранить') : tr('Добавить')}</button>
+      <button type="submit" className="btn primary" form="src-account" disabled={busy}>{busy ? tr('Сохраняю…') : id ? tr('Сохранить') : tr('Добавить')}</button>
     </>}>
       <form id="src-account" className="stack-s" onSubmit={submit}>
         <div className="notice n-info small">{tr`${item.needs} Данные приложения — Client ID и Client Secret — выдаются в кабинете разработчика площадки.`}</div>
@@ -261,7 +261,7 @@ function PasteDialog({ onClose, onDone }: { onClose: () => void; onDone: (s: Res
   return (
     <Sheet title={tr('Завершить вход на площадке')} onClose={onClose} foot={<>
       <button type="button" className="btn" onClick={onClose}>{tr('Отмена')}</button>
-      <button className="btn primary" form="src-paste" disabled={busy || !url.trim()}>{busy ? tr('Проверяю…') : tr('Завершить вход')}</button>
+      <button type="submit" className="btn primary" form="src-paste" disabled={busy || !url.trim()}>{busy ? tr('Проверяю…') : tr('Завершить вход')}</button>
     </>}>
       <form id="src-paste" className="stack-s" onSubmit={submit}>
         <p className="muted small" style={{ margin: 0 }}>{tr('После входа площадка открывает адрес возврата с кодом в конце:')} <span className="mono">…?code=…&amp;state=…</span>{tr('. Скопируйте этот адрес целиком из строки браузера. Код действует несколько минут и только для вас.')}</p>
@@ -387,7 +387,7 @@ export function SourceSearch({ vacancy, onClose, onImported, admin }: {
       </div>}
       {!!sources?.length && <>
         {noReqs && <div className="notice n-warn small">{tr('У вакансии нет требований: сначала добавьте их, иначе резюме не с чем сравнивать.')}</div>}
-        <form className="src-form" onSubmit={(e) => { e.preventDefault(); search(0) }}>
+        <form className="src-form" onSubmit={(e) => { e.preventDefault(); void search(0) }}>
           <label className="field">{tr('Площадка')}
             <select value={sid} onChange={(e) => pickSource(e.target.value)}>
               {sources.map((s) => <option key={s.id} value={s.id}>{s.name}{!s.connected ? tr(' — не подключена') : ''}</option>)}
@@ -420,7 +420,7 @@ export function SourceSearch({ vacancy, onClose, onImported, admin }: {
               {ORDER.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
             </select>
           </label>
-          <div className="src-go"><button className="btn primary" disabled={busy !== '' || !src?.connected}><Icon name="search" />{busy === 'search' ? tr('Ищу…') : tr('Найти')}</button></div>
+          <div className="src-go"><button type="submit" className="btn primary" disabled={busy !== '' || !src?.connected}><Icon name="search" />{busy === 'search' ? tr('Ищу…') : tr('Найти')}</button></div>
         </form>
         {src && !src.connected && <div className="notice n-warn small">{tr`Площадка «${src.name}» не подключена${src.status_error ? `: ${src.status_error}` : ''}. ${admin ? tr('Войдите на площадке в разделе «Настройки → Площадки с резюме».') : tr('Попросите администратора войти на площадке.')}`}</div>}
         {src?.connected && src.status === 'error' && src.status_error && <div className="notice n-warn small">{src.status_error}</div>}

@@ -231,7 +231,7 @@ export function OrgView() {
       <p className="muted small">{tr('Потом резюме и данные кандидата удалятся сами. 0 — не удалять.')}</p>
       <div className="row">
         <input type="number" min={0} max={3650} aria-label={tr('Срок хранения, дней')} value={retention}
-          onChange={(e) => { setRetention(e.target.value === '' ? '' : Number(e.target.value)) }} onKeyDown={(e) => { if (e.key === 'Enter') saveAll() }} style={{ width: 120 }} />
+          onChange={(e) => { setRetention(e.target.value === '' ? '' : Number(e.target.value)) }} onKeyDown={(e) => { if (e.key === 'Enter') void saveAll() }} style={{ width: 120 }} />
         <span>{tr('дней')}</span>
       </div>
       {due !== null && due > 0 && <div className="notice n-warn">{tr`В ближайшие 7 дней будут удалены ${due} ${plural(due, 'кандидат', 'кандидата', 'кандидатов')}. Выгрузите нужные данные заранее.`}</div>}

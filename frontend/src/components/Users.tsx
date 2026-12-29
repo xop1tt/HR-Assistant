@@ -166,7 +166,7 @@ export function Users({ me, onClose }: { me: User; onClose: () => void }) {
                 <option value="recruiter">{ROLE.recruiter}</option>
                 <option value="admin">{ROLE.admin}</option>
               </select>
-              <button className="btn primary">{tr('Создать ссылку')}</button>
+              <button type="submit" className="btn primary">{tr('Создать ссылку')}</button>
             </div>
           </form>
           {link && (
@@ -200,7 +200,7 @@ export function Users({ me, onClose }: { me: User; onClose: () => void }) {
                 <option value="recruiter">{ROLE.recruiter}</option>
                 <option value="admin">{ROLE.admin}</option>
               </select>
-              <button className="btn primary">{tr('Добавить')}</button>
+              <button type="submit" className="btn primary">{tr('Добавить')}</button>
             </div>
             <input aria-label={tr('Имя')} placeholder={tr('Имя (необязательно)')} value={name} onChange={(e) => setName(e.target.value)} />
           </form>

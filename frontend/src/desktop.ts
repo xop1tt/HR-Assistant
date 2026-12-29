@@ -111,7 +111,7 @@ export function useDesktop(): DesktopState | null {
   useEffect(() => {
     if (!isDesktop()) return
     listeners.add(setS)
-    if (!state) desktopCommand('state')
+    if (!state) void desktopCommand('state')
     return () => { listeners.delete(setS) }
   }, [])
   return s

@@ -20,7 +20,7 @@ tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["time"] }
+tokio = { version = "1", features = ["fs", "io-util", "time"] }
 url = "2"
 semver = "1"
 # TLS на rustls с ring: без aws-lc и cmake.

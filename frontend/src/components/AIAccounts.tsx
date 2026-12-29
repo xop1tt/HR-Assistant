@@ -142,7 +142,7 @@ function AccountDialog({ catalog, id, draft: initial, template, onClose, onSaved
   return (
     <Sheet title={title} onClose={onClose} foot={<>
       <button type="button" className="btn" onClick={onClose}>{tr('Отмена')}</button>
-      <button className="btn primary" form="ai-account" disabled={busy}>{busy ? tr('Сохраняю…') : id ? tr('Сохранить') : tr('Добавить')}</button>
+      <button type="submit" className="btn primary" form="ai-account" disabled={busy}>{busy ? tr('Сохраняю…') : id ? tr('Сохранить') : tr('Добавить')}</button>
     </>}>
       <form id="ai-account" className="stack-s" onSubmit={submit}>
         <label className="field">{tr('Название в списке')}

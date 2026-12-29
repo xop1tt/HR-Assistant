@@ -33,10 +33,6 @@ app = FastAPI(
     docs_url="/api/docs" if settings.api_docs else None,
     openapi_url="/api/openapi.json" if settings.api_docs else None, redoc_url=None,
 )
-if settings.cors_origins:
-    app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=True,
-                       allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-                       allow_headers=["Content-Type", "X-Requested-With", "X-HRA-Idle"])
 
 
 PERMISSIONS_POLICY = ("accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), "
@@ -71,6 +67,14 @@ async def security_headers(request: Request, call_next):
     elif not request.url.path.startswith("/api/docs"):
         response.headers.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
     return response
+
+
+# Добавляется последним, то есть работает снаружи остальных: иначе ответ, который дал другой middleware,
+# уходит без заголовков CORS, и браузер показывает вместо него сетевую ошибку.
+if settings.cors_origins:
+    app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=True,
+                       allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+                       allow_headers=["Content-Type", "X-Requested-With", "X-HRA-Idle"])
 
 
 @app.exception_handler(Exception)

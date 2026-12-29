@@ -30,7 +30,7 @@ const TOPICS: Topic[] = [
 const OFTEN: AnswerId[] = ['start', 'upload', 'score', 'no-analysis', 'decide']
 const WIKI = `${SOURCE_LINK}/wiki`
 
-const LINK = /\[\[(.+?)\|(.+?)\]\]/g
+const LINK = /\[\[([^[\]|]+)\|([^[\]|]+)\]\]/g
 const lines = (id: AnswerId) => ANSWERS[id].a.split('\n').flatMap((l) => (l.startsWith('@') ? HELP[l.slice(1) as keyof typeof HELP].split('\n') : [l]))
 const DOCS: Doc[] = TOPICS.flatMap((t) => t.items.map((id) => ({
   id, title: ANSWERS[id].q, words: `${ANSWERS[id].k} ${t.title}`,
@@ -148,9 +148,9 @@ function Body({ id, user, stems, go, onJump, onArticle }: {
     }
     return <button key={key} type="button" className="help-link" onClick={run}>{text}</button>
   }
-  const inline = (s: string) => s.split(/(\*\*.+?\*\*|\[\[.+?\]\])/).filter(Boolean).map((part, i) => {
+  const inline = (s: string) => s.split(/(\*\*[^*]+\*\*|\[\[[^[\]]+\]\])/).filter(Boolean).map((part, i) => {
     if (part.startsWith('**')) return <b key={i}><Marked text={part.slice(2, -2)} stems={stems} /></b>
-    const m = /^\[\[(.+?)\|(.+)\]\]$/.exec(part)
+    const m = /^\[\[([^[\]|]+)\|([^[\]|]+)\]\]$/.exec(part)
     return m?.[1] && m[2] ? link(m[1], m[2], i) : <Marked key={i} text={part} stems={stems} />
   })
   // Подряд идущие шаги и пункты — один список.
