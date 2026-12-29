@@ -3,7 +3,7 @@
 import csv
 import io
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from tests.conftest import PASSWORD, make_client
 from tests.test_api import _create_vacancy
@@ -26,7 +26,7 @@ def _shift_seen(client, minutes: int):
     Model, sid = _session_row(client)
     db = _db()
     s = db.get(Model, sid)
-    s.last_seen_at = datetime.now(timezone.utc) - timedelta(minutes=minutes)
+    s.last_seen_at = datetime.now(UTC) - timedelta(minutes=minutes)
     db.commit()
     db.close()
 
@@ -36,7 +36,7 @@ def _seen(client):
     db = _db()
     v = db.get(Model, sid).last_seen_at
     db.close()
-    return v if v.tzinfo else v.replace(tzinfo=timezone.utc)
+    return v if v.tzinfo else v.replace(tzinfo=UTC)
 
 
 def _staff(app, admin, role="recruiter", password="Temp-pass-2026"):
@@ -89,7 +89,7 @@ def test_background_refresh_does_not_extend_session(client):
     assert abs((_seen(client) - before).total_seconds()) < 90
     # Действие человека продлевает.
     assert client.get("/api/today", headers={"X-HRA-Idle": "0"}).status_code == 200
-    assert datetime.now(timezone.utc) - _seen(client) < timedelta(seconds=5)
+    assert datetime.now(UTC) - _seen(client) < timedelta(seconds=5)
 
 
 def test_idle_off_by_default(client):
@@ -129,7 +129,7 @@ def test_password_expiry(app, client):
     from app.models import User
 
     db = _db()
-    db.get(User, uid).password_changed_at = datetime.now(timezone.utc) - timedelta(days=31)
+    db.get(User, uid).password_changed_at = datetime.now(UTC) - timedelta(days=31)
     db.commit()
     db.close()
     again = make_client(app, register=False)
@@ -186,9 +186,8 @@ def test_candidate_view_is_audited_once(client, fixture_text, fixture_bytes):
 
 
 def test_audit_export_csv(app, client):
-    from app.models import AuditEvent
-
     from app.db import set_org
+    from app.models import AuditEvent
 
     me = client.get("/api/auth/me").json()
     db = _db()
@@ -197,7 +196,7 @@ def test_audit_export_csv(app, client):
                       object_type="vacancy", object_id="=HYPERLINK(\"http://x\")", details={"title": "+cmd"}))
     db.commit()
     db.close()
-    today = datetime.now(timezone.utc).date().isoformat()
+    today = datetime.now(UTC).date().isoformat()
     r = client.get(f"/api/audit/export?date_from={today}&date_to={today}")
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
     assert "attachment" in r.headers["content-disposition"]

@@ -4,6 +4,7 @@ Revision ID: 0016
 Revises: 0015
 """
 import sqlalchemy as sa
+
 from alembic import op
 
 revision = "0016"

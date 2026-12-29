@@ -1,4 +1,6 @@
 """Приглашения сотрудников по ссылке."""
+from datetime import UTC
+
 PASSWORD = "correct-horse-42"
 
 
@@ -52,7 +54,7 @@ def test_invite_rejects_weak_password_and_bad_token(client, new_client):
 
 
 def test_expired_invite(client, new_client):
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
     from app.db import SessionLocal
     from app.models import Invite
@@ -60,6 +62,6 @@ def test_expired_invite(client, new_client):
 
     inv = _invite(client, days=1)
     with SessionLocal() as db:
-        db.get(Invite, token_hash(inv["token"])).expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+        db.get(Invite, token_hash(inv["token"])).expires_at = datetime.now(UTC) - timedelta(minutes=1)
         db.commit()
     assert new_client(register=False).get(f"/api/auth/invite/{inv['token']}").status_code == 404

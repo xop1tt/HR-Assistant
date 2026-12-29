@@ -1,10 +1,13 @@
 """Хранилище исходных файлов резюме: локальная папка или S3-совместимое хранилище."""
+import logging
 import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Protocol
 
 from .config import get_settings
+
+log = logging.getLogger(__name__)
 
 
 class Storage(Protocol):
@@ -27,7 +30,7 @@ class LocalStorage:
             raise ValueError("invalid storage key")
         return Path(path)
 
-    def put(self, key: str, data: bytes, content_type: str = "") -> None:
+    def put(self, key: str, data: bytes, content_type: str = "") -> None:  # noqa: ARG002
         path = self._path(key)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
@@ -83,10 +86,10 @@ class S3Storage:
         """Создать бакет, если его нет (локальный стенд). Возвращает True, если создан."""
         try:
             self.client.head_bucket(Bucket=self.bucket)
-            return False
-        except Exception:
+        except Exception:  # noqa: BLE001 — у каждого совместимого с S3 хранилища свой ответ «бакета нет»
             self.client.create_bucket(Bucket=self.bucket)
             return True
+        return False
 
 
 @lru_cache
@@ -102,11 +105,9 @@ def get_storage() -> Storage:
 if __name__ == "__main__":
     # python -m app.storage — проверить хранилище; на локальном стенде
     # с HRA_S3_CREATE_BUCKET=true заодно создать бакет.
-    import logging
-
     logging.basicConfig(level=logging.INFO)
     storage = get_storage()
     if isinstance(storage, S3Storage) and get_settings().s3_create_bucket and storage.ensure_bucket():
-        logging.info("создан бакет %s", storage.bucket)
+        log.info("создан бакет %s", storage.bucket)
     storage.check()
-    logging.info("хранилище доступно")
+    log.info("хранилище доступно")

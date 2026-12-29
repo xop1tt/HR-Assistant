@@ -5,7 +5,10 @@
 # Восстановление: wiki, «Установка на сервер», раздел «Резервные копии».
 set -euo pipefail
 cd "$(dirname "$0")"
-set -a; . ./.env; set +a
+set -a
+# shellcheck source=/dev/null
+. ./.env
+set +a
 
 compose=(docker compose -f docker-compose.prod.yml --profile local-db)
 stamp=$(date -u +%Y%m%dT%H%M%SZ)

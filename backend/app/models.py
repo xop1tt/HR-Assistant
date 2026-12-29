@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, false, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -12,7 +12,7 @@ def _id() -> str:
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class Organization(Base):
@@ -273,7 +273,7 @@ class AISettings(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
     organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True, unique=True)
     preset: Mapped[str] = mapped_column(String(16), default="balanced")  # economy | balanced | quality
-    # {"fast": {"provider_id": "...", "model": "..."}, "strong": {...}, "fallback": {...}}
+    # Роль → провайдер и модель: fast, strong, fallback.
     roles: Mapped[dict] = mapped_column(JSON, default=dict)
     # {"model": {"in": руб за 1 млн входных токенов, "out": руб за 1 млн выходных}}
     prices: Mapped[dict] = mapped_column(JSON, default=dict)

@@ -1,7 +1,7 @@
 """Анализ кандидата: обезличенный текст + требования → провайдер-слой → отчёт."""
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from functools import lru_cache
 
 from sqlalchemy import select
@@ -109,10 +109,10 @@ def normalize_checks(result: CandidateAnalysis, requirements: list[dict]) -> Can
             by_id[c.requirement_id] = c
     fixed = []
     for r in requirements:
-        c = by_id.get(r["id"])
-        if c is None:
-            c = RequirementCheck(requirement_id=r["id"], status="unknown", comment=tr("Модель не дала оценку."))
-        fixed.append(c)
+        check = by_id.get(r["id"])
+        if check is None:
+            check = RequirementCheck(requirement_id=r["id"], status="unknown", comment=tr("Модель не дала оценку."))
+        fixed.append(check)
     result.requirements = fixed
     return result
 
@@ -297,7 +297,7 @@ def summarize_vacancy(db: Session, vacancy, user_id: str | None = None) -> dict:
                for x in data.leaders if x.candidate in labels][:3]
     out = {"summary": data.summary, "leaders": leaders, "gaps": data.gaps, "advice": data.advice,
            "labels": labels, "count": len(pool), "basis": summary_basis(vacancy),
-           "provider": res.provider, "model": res.model, "created_at": datetime.now(timezone.utc).isoformat()}
+           "provider": res.provider, "model": res.model, "created_at": datetime.now(UTC).isoformat()}
     vacancy.ai_summary = out
     return out
 
@@ -332,8 +332,9 @@ def chat_candidate(db: Session, candidate: Candidate, question: str, user) -> li
     router = router_for(db, candidate.organization_id)
     res = _run(db, candidate.organization_id, router, "strong", request, ChatAnswer,
                user_id=user.id, candidate_id=candidate.id)
-    now = datetime.now(timezone.utc).isoformat()
-    chat = list(candidate.chat or []) + [
+    now = datetime.now(UTC).isoformat()
+    chat = [
+        *(candidate.chat or []),
         {"role": "user", "text": question, "at": now, "author": user.name or user.email},
         {"role": "assistant", "text": res.data.answer.strip(), "at": now, "model": res.model},
     ]
@@ -365,7 +366,7 @@ def second_opinion(db: Session, candidate: Candidate, user_id: str | None = None
     opinion = {
         "provider": rep.provider, "model": rep.model, "score": rep.score, "recommendation": rep.recommendation,
         "summary": rep.result.get("summary", ""), "diffs": diffs, "agree": rep.recommendation == a.recommendation,
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(UTC).isoformat(),
     }
     a.result = {**a.result, "second_opinion": opinion}  # новый dict: JSON-колонка видит изменение
     return opinion

@@ -6,11 +6,14 @@ RTF и ODT разбираются своим кодом (стандартная 
 import io
 import re
 import shutil
+
 # subprocess — только LibreOffice со списком аргументов, без shell (bandit B404).
 import subprocess  # nosec B404
 import tempfile
 import zipfile
 from pathlib import Path
+from typing import NoReturn
+
 # XML из файлов разбирается только через _parse_no_dtd: DTD и сущности запрещены (bandit B405).
 from xml.etree import ElementTree as ET  # nosec B405
 
@@ -36,7 +39,7 @@ def _char(code: int) -> str:
     return chr(code) if 0 <= code <= 0x10FFFF else "\ufffd"
 
 
-def rtf_to_text(data: bytes) -> str:
+def rtf_to_text(data: bytes) -> str:  # noqa: C901, PLR0912
     if not data.lstrip().startswith(b"{\\rtf"):
         raise DocFormatError("Файл не похож на RTF")
     src = data.decode("latin-1")
@@ -94,7 +97,7 @@ def rtf_to_text(data: bytes) -> str:
         elif text:
             if to_skip:
                 n = min(to_skip, len(text))
-                text, to_skip = text[n:], to_skip - n
+                text, to_skip = text[n:], to_skip - n  # noqa: PLW2901
             if not skip:
                 out.append(text)
     flush()
@@ -112,12 +115,12 @@ def _spaces(count: str) -> str:
     return " " * min(int(count), MAX_SPACES) if re.fullmatch(r"[0-9]{1,9}", count) else " "
 
 
-class _DTDForbidden(Exception):
+class _DTDForbiddenError(Exception):
     pass
 
 
-def _forbid_dtd(*_args) -> None:
-    raise _DTDForbidden
+def _forbid_dtd(*_args) -> NoReturn:
+    raise _DTDForbiddenError
 
 
 def _parse_no_dtd(raw: bytes):
@@ -131,14 +134,14 @@ def _parse_no_dtd(raw: bytes):
     probe.ExternalEntityRefHandler = _forbid_dtd
     try:
         probe.Parse(raw, True)  # nosec B314
-    except _DTDForbidden:
+    except _DTDForbiddenError:
         raise ET.ParseError("DTD и объявления сущностей в документе запрещены") from None
     except expat.ExpatError as exc:
         raise ET.ParseError(str(exc)) from None
-    return ET.fromstring(raw)  # nosec B314
+    return ET.fromstring(raw)  # nosec B314  # noqa: S314
 
 
-def odt_to_text(data: bytes) -> str:
+def odt_to_text(data: bytes) -> str:  # noqa: C901
     try:
         zf = zipfile.ZipFile(io.BytesIO(data))
         info = zf.getinfo("content.xml")
@@ -180,9 +183,8 @@ def odt_to_text(data: bytes) -> str:
             if ch.tag in (f"{{{_NS_TEXT}}}p", f"{{{_NS_TEXT}}}h"):
                 lines.append(inline(ch))
             elif ch.tag == f"{{{_NS_TABLE}}}table-row":
-                cells = []
-                for cell in ch.iter(f"{{{_NS_TABLE}}}table-cell"):
-                    cells.append(" ".join(inline(p) for p in cell.iter(f"{{{_NS_TEXT}}}p")))
+                cells = [" ".join(inline(p) for p in cell.iter(f"{{{_NS_TEXT}}}p"))
+                         for cell in ch.iter(f"{{{_NS_TABLE}}}table-cell")]
                 lines.append(" | ".join(cells))
             else:
                 walk(ch)
@@ -210,7 +212,7 @@ def doc_to_text(data: bytes, timeout: int = 90) -> str:
         profile = (Path(tmp) / "profile").as_uri()
         try:
             # Путь к soffice из PATH, список аргументов без shell; имя входного файла задаём сами.
-            subprocess.run([office, f"-env:UserInstallation={profile}", "--headless", "--norestore",  # nosec B603
+            subprocess.run([office, f"-env:UserInstallation={profile}", "--headless", "--norestore",  # nosec B603  # noqa: S603
                             "--convert-to", "txt:Text (encoded):UTF8", "--outdir", tmp, str(src)],
                            check=True, capture_output=True, timeout=timeout)
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:

@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from release import Version  # noqa: E402
+from release import Version
 
 NEEDED = {"update.json"}  # манифест настольной программы
 
@@ -20,7 +20,7 @@ def pick(releases: list[dict]) -> dict[str, str]:
     for r in releases:
         v = Version.parse(r.get("tag_name", ""))
         names = {a.get("name") for a in r.get("assets", [])}
-        if v is None or r.get("draft") or not NEEDED <= names:
+        if v is None or r.get("draft") or not names >= NEEDED:
             continue
         if v.stable == bool(r.get("prerelease")):
             continue  # пометка pre-release не совпадает с номером версии: такой релиз не раздаём

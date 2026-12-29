@@ -7,14 +7,14 @@
 import ipaddress
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urlparse
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import keystore, netguard
-from ..ai.base import LLMResponse, ProviderError
+from ..ai.base import LLMResponse, Provider, ProviderError
 from ..ai.gigachat import GigaChatProvider
 from ..ai.openai_compat import OpenAICompatibleProvider
 from ..ai.router import ROLES, AIRouter
@@ -61,9 +61,14 @@ def check_base_url(url: str) -> str:
 
 # ---------- Настройки и маршрутизатор ----------
 
-def get_settings_row(db: Session, org: str, create: bool = False) -> AISettings | None:
-    row = db.scalar(select(AISettings).where(AISettings.organization_id == org))
-    if row is None and create:
+def get_settings_row(db: Session, org: str) -> AISettings | None:
+    return db.scalar(select(AISettings).where(AISettings.organization_id == org))
+
+
+def ensure_settings_row(db: Session, org: str) -> AISettings:
+    """Настройки ИИ организации; если их ещё нет — создать со значениями по умолчанию."""
+    row = get_settings_row(db, org)
+    if row is None:
         row = AISettings(organization_id=org, preset="balanced", roles={}, prices={},
                          monthly_budget=0, user_daily_limit=0, warn_percent=80)
         db.add(row)
@@ -164,8 +169,8 @@ def org_roles(db: Session, org: str, st: AISettings | None = None,
                                 "«только РФ». Назначьте российского провайдера в настройках ИИ", kind="policy")
         return {}
     # Одна настроенная основная роль обслуживает обе задачи.
-    out.setdefault("fast", out.get("strong"))
-    out.setdefault("strong", out.get("fast"))
+    out.setdefault("fast", out.get("strong") or out["fast"])
+    out.setdefault("strong", out["fast"])
     if st.preset == "economy":
         out["strong"] = out["fast"]
     elif st.preset == "quality":
@@ -179,7 +184,7 @@ def org_router(db: Session, org: str) -> AIRouter | None:
     if not roles:
         return None
     built: dict[tuple[str, str], OpenAICompatibleProvider] = {}
-    out = {}
+    out: dict[str, Provider] = {}
     unhealthy: set[int] = set()
     for role, (p, model) in roles.items():
         key = (p.id, model)
@@ -212,7 +217,7 @@ def record_usage(db: Session, org: str, calls: list[LLMResponse], task: str,
 
 
 def month_start(now: datetime | None = None) -> datetime:
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
 
@@ -224,7 +229,7 @@ def month_spent(db: Session, org: str) -> float:
 
 def analyses_started_24h(db: Session, org: str, user_id: str) -> int:
     """Сколько анализов пользователь запустил за последние 24 часа (загрузки и повторы)."""
-    since = datetime.now(timezone.utc) - timedelta(hours=24)
+    since = datetime.now(UTC) - timedelta(hours=24)
     rows = db.scalars(select(Job.payload).where(Job.organization_id == org, Job.kind == "analyze_candidate",
                                                 Job.created_at >= since)).all()
     return sum(1 for p in rows if (p or {}).get("user_id") == user_id)

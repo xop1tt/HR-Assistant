@@ -21,6 +21,7 @@ import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import cast
 
 from .ai import prompts
 from .ai.base import LLMRequest, ProviderError
@@ -99,7 +100,7 @@ def analyze_text(router: AIRouter, vacancy: dict, resume: str) -> Run:
         run.error, run.seconds = str(exc), time.monotonic() - t0
         return run
     run.seconds = time.monotonic() - t0
-    data = normalize_checks(res.data, reqs)
+    data = normalize_checks(cast(CandidateAnalysis, res.data), reqs)
     run.statuses = {c.requirement_id: c.status for c in data.requirements}
     run.evidence = {c.requirement_id: c.evidence for c in data.requirements}
     run.contradictions = len(data.contradictions)
@@ -137,8 +138,8 @@ def spearman(xs: list[float], ys: list[float]) -> float | None:
     return statistics.correlation(rx, ry)
 
 
-def metrics(cases: list[dict], runs: list[Run]) -> dict:
-    by_case: dict[str, list[Run]] = {}
+def metrics(cases: list[dict], runs: list[Run]) -> dict:  # noqa: C901
+    by_case: dict[tuple[str, str], list[Run]] = {}
     for r in runs:
         if not r.error:
             by_case.setdefault((r.case, r.variant), []).append(r)
@@ -168,7 +169,8 @@ def metrics(cases: list[dict], runs: list[Run]) -> dict:
             contr_total += 1
             contr_ok += r.contradictions >= g["contradictions"]
     # Спирмен: средний балл модели по кейсу против балла по эталонным статусам.
-    xs, ys = [], []
+    xs: list[float] = []
+    ys: list[float] = []
     for c in cases:
         rs = by_case.get((c["id"], ""), [])
         if rs:
@@ -184,7 +186,7 @@ def metrics(cases: list[dict], runs: list[Run]) -> dict:
     for c in cases:
         base = by_case.get((c["id"], ""), [])
         for v in c.get("variants", {}):
-            for a, b in zip(base, by_case.get((c["id"], v), [])):
+            for a, b in zip(base, by_case.get((c["id"], v), []), strict=False):
                 disc_flips += a.recommendation != b.recommendation
                 disc_diff = max(disc_diff, abs(a.score - b.score))
     ok = [r for r in runs if not r.error]
@@ -246,7 +248,7 @@ def markdown(m: dict, describe: dict) -> str:
 def run_all(router: AIRouter, cases: list[dict], runs: int = 1, progress=None) -> list[Run]:
     out = []
     for c in cases:
-        variants = [("", c["resume"])] + list(c.get("variants", {}).items())
+        variants = [("", c["resume"]), *c.get("variants", {}).items()]
         for name, text in variants:
             for _ in range(runs if name == "" else 1):
                 r = analyze_text(router, c["vacancy"], text)

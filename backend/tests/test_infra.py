@@ -30,7 +30,7 @@ def test_s3_storage_roundtrip_with_encryption():
     assert st.get("org/v/1") == b"data"
     st.delete("org/v/1")
     assert not fake.objects
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="invalid storage key"):
         st.put("../x", b"")
 
 
@@ -115,7 +115,7 @@ def test_ready_reports_broken_storage_without_details(client, monkeypatch):
         def check(self):
             raise RuntimeError("секретная подробность")
 
-    monkeypatch.setattr(health, "get_storage", lambda: Broken())
+    monkeypatch.setattr(health, "get_storage", Broken)
     r = client.get("/api/ready")
     assert r.status_code == 503 and r.json()["checks"]["storage"] == "error"
     assert "секрет" not in r.text

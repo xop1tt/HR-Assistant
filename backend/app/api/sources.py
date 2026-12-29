@@ -1,6 +1,7 @@
 """Площадки с резюме: учётные записи (администратор), поиск и импорт кандидатов в вакансию, контакты."""
 import logging
 from datetime import datetime
+from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
@@ -68,7 +69,7 @@ class SourceIn(BaseModel):
     @classmethod
     def _redirect(cls, v: str) -> str:
         v = v.strip()
-        if v and not (v.startswith("https://") or v.startswith("http://localhost") or v.startswith("http://127.0.0.1")):
+        if v and not v.startswith(("https://", "http://localhost", "http://127.0.0.1")):
             raise ValueError("Адрес возврата должен начинаться с https:// (http — только для localhost)")
         if "#" in v:
             raise ValueError("Адрес возврата не может содержать #")
@@ -107,7 +108,7 @@ class SourceBrief(BaseModel):
 
 
 def _title(kind: str) -> str:
-    return next((x["title"] for x in CATALOG if x["kind"] == kind), kind)
+    return next((str(x["title"]) for x in CATALOG if x["kind"] == kind), kind)
 
 
 def _out(src: ResumeSource) -> SourceOut:
@@ -144,20 +145,21 @@ def _require_keystore() -> None:
         raise HTTPException(400, "На сервере не задан HRA_SECRET_KEY: ключи площадок сохранить нельзя")
 
 
-# Настройки (администратор)
+# ---------- Настройки: меняет администратор ----------
+
 @router.get("/sources/catalog")
-def get_catalog(c: Ctx = Depends(ctx)):
+def get_catalog(c: Annotated[Ctx, Depends(ctx)]):  # noqa: ARG001
     return {"available": CATALOG, "unavailable": UNAVAILABLE, "keys_storable": keystore.available()}
 
 
 @router.get("/sources", response_model=list[SourceOut])
-def list_sources(c: Ctx = Depends(admin_ctx)):
+def list_sources(c: Annotated[Ctx, Depends(admin_ctx)]):
     rows = c.db.scalars(select(ResumeSource).where(ResumeSource.organization_id == c.org).order_by(ResumeSource.created_at))
     return [_out(x) for x in rows]
 
 
 @router.get("/sources/enabled", response_model=list[SourceBrief])
-def enabled_sources(c: Ctx = Depends(ctx)):
+def enabled_sources(c: Annotated[Ctx, Depends(ctx)]):
     rows = c.db.scalars(select(ResumeSource).where(ResumeSource.organization_id == c.org, ResumeSource.enabled.is_(True))
                         .order_by(ResumeSource.created_at))
     return [_brief(x) for x in rows]
@@ -179,7 +181,7 @@ def _apply(src: ResumeSource, body: SourceIn) -> None:
 
 
 @router.post("/sources", response_model=SourceOut, status_code=201)
-def add_source(body: SourceIn, c: Ctx = Depends(admin_ctx)):
+def add_source(body: SourceIn, c: Annotated[Ctx, Depends(admin_ctx)]):
     src = ResumeSource(organization_id=c.org, kind=body.kind, name=body.name)
     _apply(src, body)
     c.db.add(src)
@@ -190,7 +192,7 @@ def add_source(body: SourceIn, c: Ctx = Depends(admin_ctx)):
 
 
 @router.put("/sources/{source_id}", response_model=SourceOut)
-def update_source(source_id: str, body: SourceIn, c: Ctx = Depends(admin_ctx)):
+def update_source(source_id: str, body: SourceIn, c: Annotated[Ctx, Depends(admin_ctx)]):
     src = _source(c, source_id)
     if body.kind != src.kind:
         raise HTTPException(400, "Площадку у учётной записи сменить нельзя: добавьте новую")
@@ -201,7 +203,7 @@ def update_source(source_id: str, body: SourceIn, c: Ctx = Depends(admin_ctx)):
 
 
 @router.delete("/sources/{source_id}", status_code=204)
-def delete_source(source_id: str, c: Ctx = Depends(admin_ctx)):
+def delete_source(source_id: str, c: Annotated[Ctx, Depends(admin_ctx)]):
     src = _source(c, source_id)
     for cand in c.db.scalars(select(Candidate).where(Candidate.organization_id == c.org,
                                                      Candidate.source_account_id == src.id)):
@@ -212,7 +214,7 @@ def delete_source(source_id: str, c: Ctx = Depends(admin_ctx)):
 
 
 @router.post("/sources/{source_id}/connect")
-def connect_source(source_id: str, c: Ctx = Depends(admin_ctx)):
+def connect_source(source_id: str, c: Annotated[Ctx, Depends(admin_ctx)]):
     """Ссылка на вход работодателя на площадке. Браузер вернётся на redirect_uri с code и state."""
     _require_keystore()
     src = _source(c, source_id)
@@ -231,7 +233,7 @@ class CompleteIn(BaseModel):
 
 
 @router.post("/sources/oauth/complete", response_model=SourceOut)
-def complete_login(body: CompleteIn, c: Ctx = Depends(admin_ctx)):
+def complete_login(body: CompleteIn, c: Annotated[Ctx, Depends(admin_ctx)]):
     code, state = body.code.strip(), body.state.strip()
     if body.redirect_url:
         code, state, error = svc.parse_redirect(body.redirect_url)
@@ -255,7 +257,7 @@ def complete_login(body: CompleteIn, c: Ctx = Depends(admin_ctx)):
 
 
 @router.post("/sources/{source_id}/check", response_model=SourceOut)
-def check_source(source_id: str, c: Ctx = Depends(admin_ctx)):
+def check_source(source_id: str, c: Annotated[Ctx, Depends(admin_ctx)]):
     src = _source(c, source_id)
     if not src.access_token_enc:
         raise HTTPException(409, "Учётная запись не подключена: сначала войдите на площадке")
@@ -265,7 +267,7 @@ def check_source(source_id: str, c: Ctx = Depends(admin_ctx)):
 
 
 @router.post("/sources/{source_id}/disconnect", response_model=SourceOut)
-def disconnect_source(source_id: str, c: Ctx = Depends(admin_ctx)):
+def disconnect_source(source_id: str, c: Annotated[Ctx, Depends(admin_ctx)]):
     src = _source(c, source_id)
     svc.disconnect(src)
     audit(c.db, c.org, c.user.id, "source.disconnect", "resume_source", src.id, kind=src.kind)
@@ -306,7 +308,7 @@ class SearchOut(BaseModel):
 
 
 @router.post("/vacancies/{vacancy_id}/sources/{source_id}/search", response_model=SearchOut)
-def search_resumes(vacancy_id: str, source_id: str, body: SearchIn, c: Ctx = Depends(ctx)):
+def search_resumes(vacancy_id: str, source_id: str, body: SearchIn, c: Annotated[Ctx, Depends(ctx)]):
     """Поиск резюме на площадке. Выдача не сохраняется: в базу попадают только импортированные кандидаты."""
     v = _vacancy(c.db, c.org, vacancy_id)
     src = _source(c, source_id)
@@ -330,14 +332,15 @@ class ImportIn(BaseModel):
 
 
 @router.post("/vacancies/{vacancy_id}/sources/{source_id}/import", response_model=s.UploadOut)
-def import_resumes(vacancy_id: str, source_id: str, body: ImportIn, background: BackgroundTasks, c: Ctx = Depends(ctx)):
+def import_resumes(vacancy_id: str, source_id: str, body: ImportIn, background: BackgroundTasks, c: Annotated[Ctx, Depends(ctx)]):
     """Добавить резюме с площадки в вакансию: дальше они анализируются и сравниваются как загруженные файлы."""
     v = _vacancy(c.db, c.org, vacancy_id)
     if not v.requirements:
         raise HTTPException(400, "Сначала добавьте требования к вакансии")
     src = _source(c, source_id)
     allowed = _limit(c, len(body.ids))
-    created, errors, queued = [], [], []
+    created: list[Candidate] = []
+    errors, queued = [], []
     for rid in dict.fromkeys(x.strip() for x in body.ids if x.strip()):
         label = f"{src.name}: {rid}"
         if len(created) >= allowed:
@@ -368,7 +371,7 @@ class ContactsIn(BaseModel):
 
 
 @router.post("/candidates/{candidate_id}/contacts")
-def open_contacts(candidate_id: str, body: ContactsIn, c: Ctx = Depends(ctx)):
+def open_contacts(candidate_id: str, body: ContactsIn, c: Annotated[Ctx, Depends(ctx)]):
     """Контакты кандидата с площадки. Не сохраняются в базе: показываются один раз, факт — в журнале."""
     cand = _candidate(c.db, c.org, candidate_id)
     if cand.source == "upload" or not cand.source_ref:

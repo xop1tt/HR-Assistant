@@ -7,7 +7,8 @@
 """
 import hmac
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import PlainTextResponse
@@ -25,21 +26,23 @@ STARTED = time.time()
 
 
 def _aware(d: datetime | None) -> datetime | None:
-    return d if d is None or d.tzinfo else d.replace(tzinfo=timezone.utc)
+    return d if d is None or d.tzinfo else d.replace(tzinfo=UTC)
 
 
 def _queue(db: Session, org: str | None = None) -> dict:
     q = select(Job.status, func.count()).group_by(Job.status)
     oldest = select(func.min(Job.created_at)).where(Job.status == "queued")
     failed = select(func.count()).select_from(Job).where(
-        Job.status == "failed", Job.created_at >= datetime.now(timezone.utc) - timedelta(hours=24))
+        Job.status == "failed", Job.created_at >= datetime.now(UTC) - timedelta(hours=24))
     if org:
-        q, oldest, failed = (x.where(Job.organization_id == org) for x in (q, oldest, failed))
+        q = q.where(Job.organization_id == org)
+        oldest = oldest.where(Job.organization_id == org)
+        failed = failed.where(Job.organization_id == org)
     counts = dict(db.execute(q).all())
     first = _aware(db.scalar(oldest))
     return {"queued": counts.get("queued", 0), "running": counts.get("running", 0),
             "failed_24h": db.scalar(failed) or 0,
-            "oldest_queued_seconds": int((datetime.now(timezone.utc) - first).total_seconds()) if first else 0}
+            "oldest_queued_seconds": int((datetime.now(UTC) - first).total_seconds()) if first else 0}
 
 
 def _esc(v: str) -> str:
@@ -47,7 +50,7 @@ def _esc(v: str) -> str:
 
 
 @router.get("/metrics", include_in_schema=False)  # nosemgrep: hra-endpoint-without-auth — свой токен метрик (HRA_METRICS_TOKEN)
-def prometheus(authorization: str = Header(default=""), db: Session = Depends(get_db)):
+def prometheus(db: Annotated[Session, Depends(get_db)], authorization: Annotated[str, Header()] = ""):
     token = get_settings().metrics_token
     if not token:
         raise HTTPException(404, "Not Found")
@@ -72,9 +75,9 @@ def prometheus(authorization: str = Header(default=""), db: Session = Depends(ge
 
 
 @router.get("/admin/system")
-def system_status(c: Ctx = Depends(admin_ctx)):
+def system_status(c: Annotated[Ctx, Depends(admin_ctx)]):
     """Состояние для владельца: очередь, ошибки анализа и расход за сутки, провайдеры ИИ."""
-    since = datetime.now(timezone.utc) - timedelta(hours=24)
+    since = datetime.now(UTC) - timedelta(hours=24)
     cand = dict(c.db.execute(select(Candidate.status, func.count()).where(Candidate.organization_id == c.org)
                              .group_by(Candidate.status)).all())
     calls, tin, tout, cost = c.db.execute(

@@ -9,7 +9,7 @@ import json
 import secrets
 import time
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlparse
 
 from sqlalchemy import select
@@ -32,11 +32,11 @@ CONTACT_MODES = ("all", "admin", "off")
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _aware(dt: datetime | None) -> datetime | None:
-    return dt.replace(tzinfo=timezone.utc) if dt and not dt.tzinfo else dt
+    return dt.replace(tzinfo=UTC) if dt and not dt.tzinfo else dt
 
 
 def make_connector(src: ResumeSource) -> Connector:
@@ -158,7 +158,7 @@ def call(db: Session, src: ResumeSource, fn):
         raise
 
 
-def check(db: Session, src: ResumeSource, conn: Connector | None = None) -> None:
+def check(db: Session, src: ResumeSource, conn: Connector | None = None) -> None:  # noqa: ARG001
     """Проверить вход и доступы; результат — в status, status_error, account."""
     try:
         def run(c, tok):

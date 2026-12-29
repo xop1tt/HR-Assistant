@@ -1,6 +1,7 @@
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
+from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
@@ -32,15 +33,15 @@ class Ctx:
 
 
 def _aware(dt: datetime) -> datetime:
-    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
 
 
-def current_session(request: Request, db: Session = Depends(get_db)) -> AuthSession:
+def current_session(request: Request, db: Annotated[Session, Depends(get_db)]) -> AuthSession:
     token = request.cookies.get(COOKIE)
     if not token:
         raise HTTPException(401, "Требуется вход")
     sess = db.get(AuthSession, token_hash(token))
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     if sess is None or _aware(sess.expires_at) < now or not sess.user.is_active:
         raise HTTPException(401, "Сессия истекла, войдите снова")
     _track_activity(request, db, sess, now)
@@ -82,7 +83,7 @@ def _track_activity(request: Request, db: Session, sess: AuthSession, now: datet
         db.commit()
 
 
-def ctx(request: Request, db: Session = Depends(get_db), sess: AuthSession = Depends(current_session)) -> Ctx:
+def ctx(request: Request, db: Annotated[Session, Depends(get_db)], sess: Annotated[AuthSession, Depends(current_session)]) -> Ctx:
     user = sess.user
     if user.must_change_password and request.url.path != "/api/auth/password":
         raise HTTPException(403, "Смените временный пароль")
@@ -90,7 +91,7 @@ def ctx(request: Request, db: Session = Depends(get_db), sess: AuthSession = Dep
     return Ctx(db=db, user=user)
 
 
-def admin_ctx(c: Ctx = Depends(ctx)) -> Ctx:
+def admin_ctx(c: Annotated[Ctx, Depends(ctx)]) -> Ctx:
     if c.user.role != "admin":
         raise HTTPException(403, "Нужны права администратора")
     return c

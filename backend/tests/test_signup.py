@@ -12,7 +12,6 @@ def _no_join_limit():
     from app.security import login_limiter
 
     login_limiter._fails.clear()
-    yield
 
 
 def _domain() -> str:
@@ -112,7 +111,8 @@ def test_single_org_any_domain(monkeypatch):
     from app.api import auth
 
     class Org:
-        security = {"signup_mode": "open", "signup_domains": []}
+        def __init__(self):
+            self.security = {"signup_mode": "open", "signup_domains": []}
 
     class DB:
         def scalars(self, _q):

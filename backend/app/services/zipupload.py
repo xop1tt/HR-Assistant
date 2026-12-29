@@ -35,7 +35,8 @@ def unpack_zip(data: bytes, limit: int = MAX_FILES) -> list[tuple[str, bytes, st
     except Exception as exc:  # не только BadZipFile: битый архив даёт и ValueError, и struct.error
         raise ZipError("Файл не похож на ZIP-архив") from exc
     per_file = get_settings().max_upload_mb * 1024 * 1024
-    out, total = [], 0
+    out: list[tuple[str, bytes, str]] = []
+    total = 0
     with zf:
         for info in zf.infolist():
             if info.is_dir() or info.flag_bits & 0x1:  # каталоги и зашифрованные файлы пропускаем
@@ -55,7 +56,7 @@ def unpack_zip(data: bytes, limit: int = MAX_FILES) -> list[tuple[str, bytes, st
             try:
                 with zf.open(info) as fh:
                     content = fh.read(per_file + 1)  # не доверяем заявленному размеру
-            except Exception:  # nosec B112 — zipfile бросает разные исключения на битых архивах (нашёл фаззинг)
+            except Exception:  # nosec B112  # noqa: BLE001, S112 — zipfile бросает разные исключения на битых архивах (нашёл фаззинг)
                 continue  # файл повреждён или сжат неизвестным способом: остальные читаем
             # Считаем то, что реально распаковалось: заявленный в архиве размер можно подделать.
             total += len(content)

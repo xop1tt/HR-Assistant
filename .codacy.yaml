@@ -1,0 +1,13 @@
+# Настройки Codacy (https://app.codacy.com). Находки не прячем: исключены только файлы, где «уязвимость» — содержание.
+---
+exclude_paths:
+  # Нарочно плохой код: примеры для тестов своих правил Semgrep (workflow Security, semgrep --test).
+  - "scripts/semgrep/hra.py"
+  - "scripts/semgrep/hra.tsx"
+engines:
+  bandit:
+    exclude_paths:
+      # B105 принимает за пароли тестовые учётные данные и фразы перевода со словом «ключ».
+      # Код программы Bandit проверяет полностью, здесь и в workflow Security.
+      - "backend/tests/**"
+      - "backend/app/i18n_en.py"

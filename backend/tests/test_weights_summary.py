@@ -84,6 +84,6 @@ def test_summary_sends_no_names(client, fixture_bytes, monkeypatch):
     monkeypatch.setattr(MockProvider, "complete_json", spy)
     v, cands = _vacancy(client, fixture_bytes)
     client.post(f"/api/vacancies/{v['id']}/summary")
-    req = [x for x in seen if x.task == "summarize_vacancy"][0]
+    req = next(x for x in seen if x.task == "summarize_vacancy")
     names = [client.get(f"/api/candidates/{c['id']}").json()["display_name"] for c in cands]
     assert all(n not in req.user for n in names) and "К1" in req.user

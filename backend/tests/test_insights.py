@@ -26,7 +26,7 @@ def test_today_counts(client, fixture_bytes):
 
 def test_versions_show_changes_after_requirement_edit(client, fixture_bytes):
     v, cand = _setup(client, fixture_bytes)
-    client.patch(f"/api/vacancies/{v['id']}", json={"requirements": REQS + [{"text": "Kubernetes", "kind": "nice"}]})
+    client.patch(f"/api/vacancies/{v['id']}", json={"requirements": [*REQS, {"text": "Kubernetes", "kind": "nice"}]})
     client.post(f"/api/vacancies/{v['id']}/reanalyze")
     versions = client.get(f"/api/candidates/{cand['id']}/analyses").json()
     assert len(versions) == 2

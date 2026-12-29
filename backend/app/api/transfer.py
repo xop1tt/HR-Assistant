@@ -1,4 +1,6 @@
 """Перенос данных из программы на сервер: запуск на компьютере и приём на сервере."""
+from typing import Annotated
+
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException
 from pydantic import BaseModel, Field
 
@@ -18,26 +20,26 @@ class TransferIn(BaseModel):
 
 
 @router.post("/transfer")
-def start_transfer(body: TransferIn, c: Ctx = Depends(admin_ctx)):
+def start_transfer(body: TransferIn, c: Annotated[Ctx, Depends(admin_ctx)]):
     """На компьютере: войти на сервер и отправить туда все вакансии. Пароль не сохраняется."""
     if not get_settings().local_mode:
         raise HTTPException(403, "Перенос запускается из программы, работающей на компьютере")
     try:
         transfer.start(c.org, body.server_url, body.email, body.password)
     except transfer.TransferError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
     audit(c.db, c.org, c.user.id, "org.transfer", "organization", c.org, server=transfer.progress.server)
     c.db.commit()
     return transfer.progress.snapshot()
 
 
 @router.get("/transfer")
-def transfer_status(c: Ctx = Depends(admin_ctx)):
+def transfer_status(c: Annotated[Ctx, Depends(admin_ctx)]):  # noqa: ARG001
     return transfer.progress.snapshot()
 
 
 @router.post("/admin/import")
-def import_batch(background: BackgroundTasks, body: dict = Body(...), c: Ctx = Depends(admin_ctx)):
+def import_batch(background: BackgroundTasks, body: Annotated[dict, Body()], c: Annotated[Ctx, Depends(admin_ctx)]):
     """На сервере: принять порцию данных из программы. Повтор безопасен: существующее пропускается."""
     if get_settings().local_mode:
         raise HTTPException(403, "Принимать данные может только сервер")
@@ -45,7 +47,7 @@ def import_batch(background: BackgroundTasks, body: dict = Body(...), c: Ctx = D
         res = transfer.import_batch(c.db, c.org, c.user.id, body)
     except (transfer.TransferError, KeyError, ValueError, TypeError) as exc:
         c.db.rollback()
-        raise HTTPException(422, str(exc) if isinstance(exc, transfer.TransferError) else "Неверный формат данных")
+        raise HTTPException(422, str(exc) if isinstance(exc, transfer.TransferError) else "Неверный формат данных") from exc
     queued = res.pop("jobs")
     if res["added"]:
         audit(c.db, c.org, c.user.id, "org.import", "vacancy", body["vacancy"]["id"], added=res["added"])

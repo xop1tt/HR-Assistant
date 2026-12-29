@@ -141,7 +141,7 @@ class AIRouter:
             if not demo:
                 return cls({})
             mock = MockProvider()
-            return cls({role: mock for role in ROLES})
+            return cls(dict.fromkeys(ROLES, mock))
         cfg = json.loads(Path(path).read_text(encoding="utf-8"))
         providers = {p["name"]: build_provider(p) for p in cfg["providers"]}
         roles = {role: providers[cfg["roles"][role]] for role in ROLES if cfg["roles"].get(role)}

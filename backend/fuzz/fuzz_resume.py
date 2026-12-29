@@ -14,6 +14,7 @@ import os
 import sys
 import tempfile
 import zipfile
+from contextlib import suppress
 from pathlib import Path
 
 import atheris
@@ -75,10 +76,8 @@ def one_input(data: bytes) -> None:
     elif kind == b"t":
         check(body, "a.txt")
     elif kind == b"z":
-        try:
+        with suppress(zipupload.ZipError):
             zipupload.unpack_zip(body)
-        except zipupload.ZipError:
-            pass
 
 
 def seeds(folder: Path) -> None:

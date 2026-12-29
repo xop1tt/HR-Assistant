@@ -32,8 +32,8 @@ def ocr_available() -> bool:
     if not get_settings().ocr_enabled or shutil.which("tesseract") is None:
         return False
     try:
-        import pytesseract  # noqa: F401
         import pypdfium2  # noqa: F401
+        import pytesseract  # noqa: F401
     except ImportError:
         return False
     return True
@@ -82,7 +82,7 @@ def _from_docx(data: bytes) -> str:
         parts = [p.text for p in doc.paragraphs]
         for table in doc.tables:
             for row in table.rows:
-                parts.append(" | ".join(cell.text for cell in row.cells))
+                parts.append(" | ".join(cell.text for cell in row.cells))  # noqa: PERF401
     except Exception as exc:
         raise ExtractionError(f"Не удалось прочитать DOCX: {exc}") from exc
     return "\n".join(parts)

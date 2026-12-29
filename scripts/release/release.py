@@ -49,7 +49,7 @@ class Version:
     beta: int = 0
 
     @classmethod
-    def parse(cls, tag: str) -> "Version | None":
+    def parse(cls, tag: str) -> Version | None:
         m = TAG_RE.match(tag.strip())
         if not m:
             return None
@@ -57,10 +57,10 @@ class Version:
         return cls(int(a), int(b), int(c), n is None, int(n or 0))
 
     @property
-    def core(self) -> "Version":
+    def core(self) -> Version:
         return Version(self.major, self.minor, self.patch)
 
-    def bump(self, level: str) -> "Version":
+    def bump(self, level: str) -> Version:
         if level == "major" and self.major == 0:
             level = "minor"  # до 1.0.0 несовместимые изменения поднимают MINOR
         if level == "major":
@@ -71,7 +71,7 @@ class Version:
             return Version(self.major, self.minor, self.patch + 1)
         return self.core
 
-    def with_beta(self, n: int) -> "Version":
+    def with_beta(self, n: int) -> Version:
         return Version(self.major, self.minor, self.patch, False, n)
 
     def __str__(self) -> str:
@@ -96,7 +96,7 @@ class Commit:
     @property
     def breaking(self) -> bool:
         m = self.parsed
-        return bool(m and m["bang"]) or bool(re.search(r"^BREAKING[ -]CHANGE:", self.body, re.M))
+        return bool(m and m["bang"]) or bool(re.search(r"^BREAKING[ -]CHANGE:", self.body, re.MULTILINE))
 
     @property
     def kind(self) -> str | None:
@@ -116,7 +116,7 @@ class Commit:
 
 def git(*args: str) -> str:
     # Bandit B603, B607: git из PATH раннера, список аргументов без shell.
-    return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout  # nosec B603, B607
+    return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout  # nosec B603, B607  # noqa: S603, S607
 
 
 def all_tags() -> list[tuple[Version, str]]:
@@ -136,10 +136,10 @@ def commits(rev_range: str) -> list[Commit]:
     raw = git("log", "--no-merges", "--format=%H%x1f%s%x1f%b%x1e", rev_range)
     out = []
     for rec in raw.split("\x1e"):
-        rec = rec.strip("\n")
+        rec = rec.strip("\n")  # noqa: PLW2901
         if not rec:
             continue
-        sha, subject, body = (rec.split("\x1f") + ["", ""])[:3]
+        sha, subject, body = [*rec.split("\x1f"), "", ""][:3]
         out.append(Commit(sha.strip(), subject, body))
     return out
 
@@ -191,7 +191,7 @@ def plan(channel: str, ref: str = "HEAD", tags: list[tuple[Version, str]] | None
     return Plan(True, core.with_beta(n), prev_tag, f"{level} с {base_tag or 'начала истории'}", since_prev)
 
 
-def notes(p: Plan, repo: str, ref: str = "HEAD") -> str:
+def notes(p: Plan, repo: str) -> str:
     groups: dict[str, list[str]] = {k: [] for k, _ in SECTIONS}
     for c in p.commits:
         m = c.parsed
@@ -234,7 +234,7 @@ def main(argv: list[str] | None = None) -> int:
         pl = plan(a.channel, a.ref)
         print(f"{'release' if pl.release else 'skip'}: {pl.version or '-'} ({pl.reason})")
         if a.notes and pl.release:
-            Path(a.notes).write_text(notes(pl, a.repo, a.ref), encoding="utf-8")
+            Path(a.notes).write_text(notes(pl, a.repo), encoding="utf-8")
         if a.github_output:
             with open(a.github_output, "a", encoding="utf-8") as f:
                 f.write(f"release={'true' if pl.release else 'false'}\n")

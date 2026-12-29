@@ -30,14 +30,14 @@ def main() -> None:
            "HRA_SECRET_KEY": os.urandom(32).hex(), "HRA_STATIC_DIR": str(engine / "web"),
            "HRA_AI_DEMO": "true"}  # проверка без нейросети: демонстрационная модель
     # Свой собранный движок, список аргументов без shell (Bandit B603 и Semgrep — ложное срабатывание).
-    proc = subprocess.Popen([str(exe), "--port", str(port)], env=env, cwd=data, stdin=subprocess.PIPE)  # nosec B603  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
+    proc = subprocess.Popen([str(exe), "--port", str(port)], env=env, cwd=data, stdin=subprocess.PIPE)  # nosec B603  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args  # noqa: S603
     base = f"http://127.0.0.1:{port}"
     jar = http.cookiejar.CookieJar()
     web = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), urllib.request.ProxyHandler({}))
 
     def call(path: str, body=None, raw: bytes | None = None, ctype: str = "application/json"):
         data_ = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
-        req = urllib.request.Request(base + path, data=data_, headers={"X-Requested-With": "hra", "Content-Type": ctype})
+        req = urllib.request.Request(base + path, data=data_, headers={"X-Requested-With": "hra", "Content-Type": ctype})  # noqa: S310
         with web.open(req, timeout=10) as r:
             return r.read()
 

@@ -70,7 +70,8 @@ def test_internal_provider_urls_rejected(client, url):
 
 
 def test_org_provider_routes_roles_and_counts_tokens(client, fixture_bytes, monkeypatch, secret):
-    p = client.post("/api/ai/providers", json={"name": "Cloud", "base_url": "https://api.example.com/v1", "api_key": KEY, "region": "ru"}).json()
+    p = client.post("/api/ai/providers", json={"name": "Cloud", "base_url": "https://api.example.com/v1", "api_key": KEY,
+                                               "region": "ru"}).json()
     seen = []
 
     def fake_post(url, json=None, headers=None, timeout=None):
@@ -98,7 +99,7 @@ def test_org_provider_routes_roles_and_counts_tokens(client, fixture_bytes, monk
 
     # Пресет «экономия» отправляет и отчёт на быструю модель.
     client.put("/api/ai/settings", json={**r.json(), "preset": "economy",
-                                         "roles": {k: v for k, v in r.json()["roles"].items()}})
+                                         "roles": r.json()["roles"]})
     client.post(f"/api/candidates/{cand['id']}/reanalyze")
     assert seen[-1][1] == "small"
     # Назначенный на роль провайдер не удалить.
@@ -170,7 +171,8 @@ def test_settings_admin_only(client, app):
 
 
 def test_provider_test_reports_fixed_message(client, monkeypatch, secret):
-    p = client.post("/api/ai/providers", json={"name": "Cloud", "base_url": "https://api.example.com/v1", "api_key": KEY, "region": "ru"}).json()
+    p = client.post("/api/ai/providers", json={"name": "Cloud", "base_url": "https://api.example.com/v1", "api_key": KEY,
+                                               "region": "ru"}).json()
 
     def fake_post(url, json=None, headers=None, timeout=None):
         req = httpx.Request("POST", url)
