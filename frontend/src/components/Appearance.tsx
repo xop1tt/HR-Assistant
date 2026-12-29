@@ -275,10 +275,10 @@ export function AppearanceSettings() {
     <div className="appearance">
 
       <SetGroup title={tr('Тема и язык')}>
-        <SetRow title={tr('Тема')} info={HELP.theme}>
+        <SetRow anchor="theme" title={tr('Тема')} info={HELP.theme}>
           <ThemePicker value={a.theme} onChange={(theme) => setAppearance({ theme })} />
         </SetRow>
-        <SetRow title={tr('Язык')} info={HELP.language}>
+        <SetRow anchor="language" title={tr('Язык')} info={HELP.language}>
           <select aria-label={tr('Язык')} value={a.language ?? LANG} onChange={(e) => setAppearance({ language: e.target.value as Lang === LANG ? saved.language : e.target.value as Lang })}>
             {LANGS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
           </select>
@@ -286,19 +286,19 @@ export function AppearanceSettings() {
       </SetGroup>
 
       <SetGroup title={tr('Оформление')}>
-        <SetRow title={tr('Готовый набор')} info={HELP.preset} stack>
+        <SetRow anchor="preset" title={tr('Готовый набор')} info={HELP.preset} stack>
           <div className="chips-row">
             {PRESETS.map((p) => <button key={p.id} className="btn sm" onClick={() => setAppearance(p.patch)}>{p.label}</button>)}
           </div>
         </SetRow>
-        <SetRow title={tr('Цвет акцента')} info={HELP.accent}>
+        <SetRow anchor="accent" title={tr('Цвет акцента')} info={HELP.accent}>
           <div className="swatches">{ACCENTS.map((c) => <Swatch key={c} color={c} shown={accentFor(c, light)} on={a.accent.toLowerCase() === c.toLowerCase()} onPick={() => setAppearance({ accent: c })} />)}</div>
           <ColorField label={tr('Свой цвет')} value={a.accent} onChange={(v) => setAppearance({ accent: v })} />
         </SetRow>
       </SetGroup>
 
       <SetGroup title={tr('Фон')}>
-        <SetRow title={tr('Фон рабочего места')} info={HELP.background}>
+        <SetRow anchor="background" title={tr('Фон рабочего места')} info={HELP.background}>
           <div className="segmented" role="radiogroup" aria-label={tr('Тип фона')}>
             {modes.map(([m, l]) => (
               <button key={m} role="radio" aria-checked={a.bg_mode === m} className={a.bg_mode === m ? 'on' : ''}
@@ -366,35 +366,35 @@ export function AppearanceSettings() {
       </SetGroup>
 
       {a.bg_mode !== 'none' && <SetGroup title={tr('Читаемость поверх фона')}>
-        <SetRow title={dimLabel} info={HELP.dim}>
+        <SetRow anchor="dim" title={dimLabel} info={HELP.dim}>
           <Slider label={dimLabel} value={a.dim} min={0} max={90} step={5} unit="%" onChange={(v) => setAppearance({ dim: v })} />
         </SetRow>
-        <SetRow title={tr('Непрозрачность панелей')} info={HELP.panelOpacity}>
+        <SetRow anchor="opacity" title={tr('Непрозрачность панелей')} info={HELP.panelOpacity}>
           <Slider label={tr('Непрозрачность панелей')} value={a.panel_opacity} min={60} max={100} step={2} unit="%" onChange={(v) => setAppearance({ panel_opacity: v })} />
         </SetRow>
-        <SetRow title={tr('Размывать фон под меню и верхней панелью')} info={HELP.blur}>
+        <SetRow anchor="blur" title={tr('Размывать фон под меню и верхней панелью')} info={HELP.blur}>
           <Toggle label={tr('Размывать фон под меню и верхней панелью')} checked={a.blur} onChange={(v) => setAppearance({ blur: v })} />
         </SetRow>
       </SetGroup>}
 
       <SetGroup title={tr('Текст и движение')}>
-        <SetRow title={tr('Размер шрифта')}>
+        <SetRow anchor="font" title={tr('Размер шрифта')}>
           <div className="segmented" role="radiogroup" aria-label={tr('Размер шрифта')}>
             {[90, 100, 110, 120].map((n) => (
               <button key={n} role="radio" aria-checked={a.font_scale === n} className={a.font_scale === n ? 'on' : ''} onClick={() => setAppearance({ font_scale: n })}>{n}%</button>
             ))}
           </div>
         </SetRow>
-        <SetRow title={tr('Повышенный контраст')} info={HELP.contrast}>
+        <SetRow anchor="contrast" title={tr('Повышенный контраст')} info={HELP.contrast}>
           <Toggle label={tr('Повышенный контраст текста и границ')} checked={a.contrast === 'high'} onChange={(v) => setAppearance({ contrast: v ? 'high' : 'normal' })} />
         </SetRow>
-        <SetRow title={tr('Без анимаций')} info={HELP.motion}>
+        <SetRow anchor="motion" title={tr('Без анимаций')} info={HELP.motion}>
           <Toggle label={tr('Без анимаций')} checked={a.motion === 'reduce'} onChange={(v) => setAppearance({ motion: v ? 'reduce' : 'system' })} />
         </SetRow>
       </SetGroup>
 
       <SetGroup title={tr('Сброс')}>
-        <SetRow title={tr('Сбросить внешний вид')} hint={tr('Всё на этой странице, кроме темы и языка, вернётся к исходному виду.')}>
+        <SetRow anchor="look-reset" title={tr('Сбросить внешний вид')} hint={tr('Всё на этой странице, кроме темы и языка, вернётся к исходному виду.')}>
           <button className="btn" onClick={() => setAppearance({ ...DEFAULT_LOOK, theme: 'dark' })}>{tr('Вернуть по умолчанию')}</button>
         </SetRow>
       </SetGroup>

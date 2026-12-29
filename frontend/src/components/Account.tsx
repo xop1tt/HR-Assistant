@@ -361,18 +361,18 @@ export function AccountSettings({ user, onUser, onChangePassword, onSignedOut }:
 
     <form onSubmit={(e) => { e.preventDefault(); saveAll() }}>
       <SetGroup title={tr('Профиль')}>
-        <SetRow title={tr('Фото')} hint={tr('JPG, PNG или WebP. Обрежется до квадрата.')}>
+        <SetRow anchor="photo" title={tr('Фото')} hint={tr('JPG, PNG или WebP. Обрежется до квадрата.')}>
           <AvatarPicker user={user} onUser={onUser} buttonsOnly />
         </SetRow>
-        <SetRow title={tr('Имя')} labelFor="acc-name">
+        <SetRow anchor="name" title={tr('Имя')} labelFor="acc-name">
           <input id="acc-name" className="srow-input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={255} />
         </SetRow>
         {local
-          ? <SetRow title={tr('Логин')} hint={LOGIN_HINT} labelFor="acc-login">
+          ? <SetRow anchor="login" title={tr('Логин')} hint={LOGIN_HINT} labelFor="acc-login">
             <input id="acc-login" className="srow-input" required value={login} onChange={(e) => setLogin(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} minLength={3} maxLength={64} />
           </SetRow>
           : <>
-            <SetRow title="Email" hint={tr('Email меняет владелец организации в «Настройки → Пользователи».')}><span className="srow-value">{user.email}</span></SetRow>
+            <SetRow title="Email" hint={tr('Это ваш логин. Изменить его в программе нельзя.')}><span className="srow-value">{user.email}</span></SetRow>
             <SetRow title={tr('Организация')}><span className="srow-value">{user.organization_name}</span></SetRow>
             <SetRow title={tr('Роль')}><span className="srow-value">{user.role === 'admin' ? tr('Владелец') : tr('Рекрутер')}</span></SetRow>
           </>}
@@ -384,13 +384,13 @@ export function AccountSettings({ user, onUser, onChangePassword, onSignedOut }:
     </form>
 
     <SetGroup title={tr('Вход и безопасность')}>
-      <SetRow title={tr('Пароль')}>
+      <SetRow anchor="password" title={tr('Пароль')}>
         <button className="btn" onClick={onChangePassword}><Icon name="lock" />{tr('Сменить пароль')}</button>
       </SetRow>
-      {!local && <SetRow title={tr('Выйти на всех устройствах')} info={HELP.logoutAll}>
+      {!local && <SetRow anchor="logout-all" title={tr('Выйти на всех устройствах')} info={HELP.logoutAll}>
         <button className="btn danger" onClick={everywhere}><Icon name="logout" />{tr('Выйти везде')}</button>
       </SetRow>}
-      {local && <SetRow title={tr('Код восстановления')} hint={tr('Нужен, если забудете пароль.')} info={HELP.recovery} stack>
+      {local && <SetRow anchor="recovery" title={tr('Код восстановления')} hint={tr('Нужен, если забудете пароль.')} info={HELP.recovery} stack>
         {newCode
           ? <RecoveryCode code={newCode} login={user.email} doneLabel={tr('Готово')} onDone={() => setNewCode('')} />
           : <form className="row" onSubmit={regenerate}>

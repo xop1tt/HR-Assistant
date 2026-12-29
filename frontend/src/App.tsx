@@ -389,7 +389,7 @@ function Workspace({ user, onUser, onLogout, onChangePassword }: {
           </div>
         </div>
       </div>
-      {settings && <SettingsModal user={user} section={settings.section} go={go} onClose={closeSettings}
+      {settings && <SettingsModal user={user} section={settings.section} focus={settings.focus} go={go} onClose={closeSettings}
         onChangePassword={onChangePassword} onSignedOut={onLogout} onUser={onUser} />}
       <input ref={fileInput} type="file" multiple accept=".pdf,.docx,.doc,.rtf,.odt,.txt,.zip" hidden
         onChange={(e) => { upload(e.target.files); e.target.value = '' }} />
