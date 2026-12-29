@@ -64,7 +64,7 @@ export function Users({ me, onClose }: { me: User; onClose: () => void }) {
 
   const ask = useConfirm()
   const [roles, setRoles] = useState<Record<string, Role>>({})
-  const dropRole = (id: string) => setRoles(({ [id]: _, ...rest }) => rest)
+  const dropRole = (id: string) => setRoles((x) => Object.fromEntries(Object.entries(x).filter(([k]) => k !== id)))
   const pickRole = (u: User, r: Role) => { if (r === u.role) dropRole(u.id); else setRoles((x) => ({ ...x, [u.id]: r })) }
   const endSessions = async (u: User) => {
     if (!await ask({ title: tr`Завершить сеансы ${u.name || u.email}?`, ok: tr('Завершить'), danger: true,
@@ -90,7 +90,10 @@ export function Users({ me, onClose }: { me: User; onClose: () => void }) {
   // Роли меняются черновиком и применяются плашкой «Сохранить»; остальные кнопки действуют сразу.
   useUnsaved(Object.keys(roles).length > 0, async () => {
     try {
-      for (const [id, r] of Object.entries(roles)) { await api.updateUser(id, { role: r }); dropRole(id) }
+      for (const [id, r] of Object.entries(roles)) {
+      // oxlint-disable-next-line no-await-in-loop -- по очереди: при ошибке уже сохранённые роли не повторяются
+      await api.updateUser(id, { role: r }); dropRole(id)
+    }
     } finally { setUsers(await api.users()) }
   }, () => setRoles({}))
   const requests = users.filter((u) => u.signup_pending)

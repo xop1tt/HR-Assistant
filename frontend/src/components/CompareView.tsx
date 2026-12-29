@@ -90,7 +90,7 @@ export function CompareView({ ids, requirements, vacancyTitle, xlsxUrl, onOpen, 
                   {checks.map((x, i) => {
                     const st = x?.status
                     return (
-                      <div key={cands[i].id} role="cell" className="cmp-cell">
+                      <div key={cands[i]?.id ?? i} role="cell" className="cmp-cell">
                         {st ? <span className={`st ${STATUS_CLS[st]}`}><StatusIcon status={st} />{STATUS_LABEL[st]}</span>
                           : <span className="muted small">{STATUS_LABEL.pending}</span>}
                         {x?.evidence && st !== 'unknown' && <div className="quote clamp" title={x.evidence}>«{x.evidence}»</div>}

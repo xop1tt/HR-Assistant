@@ -138,9 +138,10 @@ function Body({ id, user, stems, go, onJump, onArticle }: {
     if (ext) return <a key={key} className="help-link" href={ext} target="_blank" rel="noreferrer">{text}<Icon name="external" /></a>
     let run: () => void
     if (to.startsWith('?')) run = () => onArticle(to.slice(1) as AnswerId)
-    else if (to.startsWith('page:')) run = () => go(PAGES[to.slice(5)])
+    else if (to.startsWith('page:')) run = () => { const r = PAGES[to.slice(5)]; if (r) go(r) }
     else {
       const t = TARGETS[to]
+      if (!t) return <b key={key}>{text}</b>
       const need = missing(user, t.section, t.needs)
       if (need) { why.add(WHY[need]); return <b key={key}>{text}</b> }
       run = () => { onJump(id); go({ page: 'settings', section: t.section, focus: to }) }
@@ -150,7 +151,7 @@ function Body({ id, user, stems, go, onJump, onArticle }: {
   const inline = (s: string) => s.split(/(\*\*.+?\*\*|\[\[.+?\]\])/).filter(Boolean).map((part, i) => {
     if (part.startsWith('**')) return <b key={i}><Marked text={part.slice(2, -2)} stems={stems} /></b>
     const m = /^\[\[(.+?)\|(.+)\]\]$/.exec(part)
-    return m ? link(m[1], m[2], i) : <Marked key={i} text={part} stems={stems} />
+    return m?.[1] && m[2] ? link(m[1], m[2], i) : <Marked key={i} text={part} stems={stems} />
   })
   // Подряд идущие шаги и пункты — один список.
   const out: { tag: 'p' | 'ol' | 'ul'; rows: string[] }[] = []
@@ -162,7 +163,7 @@ function Body({ id, user, stems, go, onJump, onArticle }: {
     else out.push({ tag, rows: [row] })
   }
   const body = out.map(({ tag: Tag, rows }, i) => (Tag === 'p'
-    ? <p key={i} className={/^\*\*[^*]+\*\*$/.test(rows[0]) ? 'help-sub' : undefined}>{inline(rows[0])}</p>
+    ? <p key={i} className={/^\*\*[^*]+\*\*$/.test(rows[0] ?? '') ? 'help-sub' : undefined}>{inline(rows[0] ?? '')}</p>
     : <Tag key={i}>{rows.map((r, n) => <li key={n}>{inline(r)}</li>)}</Tag>))
   return <div className="help-a">{body}{[...why].map((w) => <p key={w} className="help-why"><Icon name="lock" />{w}</p>)}</div>
 }

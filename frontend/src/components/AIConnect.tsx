@@ -52,7 +52,7 @@ export function ConnectFlow({ catalog, onConnected, onCancel, cancelLabel = tr('
 function Picker({ catalog, onPick, onCancel, cancelLabel }: {
   catalog: AICatalog; onPick: (t: AITemplate) => void; onCancel?: () => void; cancelLabel: string
 }) {
-  const list = [...catalog.templates].sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id))
+  const list = catalog.templates.toSorted((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id))
   return (
     <div className="stack-s connect">
       <p className="muted" style={{ margin: 0 }}>{tr('Не знаете, что выбрать? Начните с GigaChat или YandexGPT: оба работают в России.')}<Info about={tr('Провайдер и ключ')} text={HELP.provider} /></p>
@@ -263,7 +263,7 @@ export function ModelSelect({ value, models, onChange, label, disabled }: {
       <div className="row" style={{ gap: 8 }}>
         <input className="grow mono" aria-label={label} value={value} disabled={disabled} placeholder={tr('название модели')}
           onChange={(e) => onChange(e.target.value)} />
-        {models.length > 0 && <button type="button" className="btn-link small" onClick={() => { setManual(false); if (!known) onChange(models[0]) }}>{tr('Выбрать из списка')}</button>}
+        {models.length > 0 && <button type="button" className="btn-link small" onClick={() => { setManual(false); if (!known) onChange(models[0] ?? '') }}>{tr('Выбрать из списка')}</button>}
       </div>
     )
   }
@@ -294,6 +294,7 @@ function Connected({ result, onDone }: { result: AIQuickConnectOut; onDone: () =
     try {
       const id = result.provider.id
       for (const m of new Set([fast.trim(), strong.trim()])) {
+        // oxlint-disable-next-line no-await-in-loop -- модели проверяем по очереди: после первой ошибки остальные не нужны
         const t = await api.testAiProvider(id, m)
         if (!t.ok) { setError(tr`Модель ${m} не ответила: ${t.message}`); return }
       }

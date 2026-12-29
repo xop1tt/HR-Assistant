@@ -77,7 +77,9 @@ export function UnsavedArea({ content, children }: { content: RefObject<HTMLElem
     saving.current = true
     setBusy(true); setError('')
     try {
-      for (const d of [...drafts.current.values()]) await d.current.save()
+      // Копия списка: сохранённый черновик может убрать себя из него.
+      // oxlint-disable-next-line no-await-in-loop -- по очереди: ошибка останавливает остальные
+      for (const d of Array.from(drafts.current.values())) await d.current.save()
       setDone(true)
       content.current?.focus()
     } catch (e) {
@@ -85,7 +87,7 @@ export function UnsavedArea({ content, children }: { content: RefObject<HTMLElem
     } finally { saving.current = false; setBusy(false) }
   }, [content])
   const resetAll = () => {
-    for (const d of [...drafts.current.values()]) d.current.reset()
+    for (const d of Array.from(drafts.current.values())) d.current.reset()
     content.current?.focus()
   }
 

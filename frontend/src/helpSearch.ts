@@ -63,7 +63,7 @@ export function search(docs: Doc[], q: string): Found {
     // Сначала ответы, где есть все слова запроса; если таких нет — где есть большая часть.
     const best = Math.max(0, ...rows.map((r) => r.found))
     if (!best || best < stems.length / 2) return []
-    return rows.filter((r) => r.found === best).sort((a, b) => b.score - a.score).map((r) => r.id)
+    return rows.filter((r) => r.found === best).toSorted((a, b) => b.score - a.score).map((r) => r.id)
   }
   for (const text of [q, swap(q)]) {
     const stems = queryStems(text)

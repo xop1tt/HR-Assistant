@@ -95,7 +95,8 @@ export function Triage({ vacancy, candidates, filters, detail, candId, go, onCha
   }, [rejecting, moveTo, idx, decide, toggleEv, exit, help, finished])
 
   if (!queue) return <div className="empty">{tr('Собираем очередь…')}</div>
-  const counts = Object.values(done).reduce<Record<string, number>>((a, d) => ({ ...a, [d]: (a[d] ?? 0) + 1 }), {})
+  const counts: Record<string, number> = {}
+  for (const d of Object.values(done)) counts[d] = (counts[d] ?? 0) + 1
   const SHORT = { invite: tr('интервью'), reserve: tr('резерв'), reject: tr('отказ') } as const
   const summary = (['invite', 'reserve', 'reject'] as const).map((d) => `${SHORT[d]} ${counts[d] ?? 0}`).join(', ')
 
@@ -125,6 +126,7 @@ export function Triage({ vacancy, candidates, filters, detail, candId, go, onCha
   }
 
   const cur = queue[idx]
+  const doneNow = cur ? done[cur] : undefined
   return (
     <div className="triage">
       <div className="triage-bar no-print">
@@ -143,7 +145,7 @@ export function Triage({ vacancy, candidates, filters, detail, candId, go, onCha
         {KEYS.map(([k, v]) => <span key={k}><kbd>{k}</kbd> {v}</span>)}
       </div>}
       {error && <div className="error-box">{error}</div>}
-      {done[cur] && <div className="triage-note small">{tr`Решение принято: ${DECISION[done[cur]]}. Нажмите 1, 2 или 3, чтобы изменить.`}</div>}
+      {doneNow && <div className="triage-note small">{tr`Решение принято: ${DECISION[doneNow]}. Нажмите 1, 2 или 3, чтобы изменить.`}</div>}
       {detail && detail.id === cur
         ? <Report key={detail.id} cand={detail} requirements={vacancy.requirements} onChanged={onChanged}
             active={active} onActivate={onActivate} tab={tab} onTabChange={setTab}

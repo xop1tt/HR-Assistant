@@ -35,7 +35,7 @@ export function tr(s: string | TemplateStringsArray, ...args: unknown[]): string
 /** Число и слово: plural(3, 'кандидат', 'кандидата', 'кандидатов') → «кандидата». В словаре — «candidate|candidates». */
 export function plural(n: number, one: string, few: string, many: string): string {
   if (LANG === 'en') {
-    const [single, multi] = (EN[`${one}|${few}|${many}`] ?? `${one}|${many}`).split('|')
+    const [single = one, multi = many] = (EN[`${one}|${few}|${many}`] ?? `${one}|${many}`).split('|')
     return Math.abs(n) === 1 ? single : multi
   }
   const m10 = n % 10, m100 = n % 100

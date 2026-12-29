@@ -77,7 +77,7 @@ CHECKS_MAIN='[
   {"context": "analyze (rust)"}, {"context": "Python (Bandit, pip-audit)"}, {"context": "Semgrep"},
   {"context": "npm (подписи пакетов) (frontend)"}, {"context": "npm (подписи пакетов) (desktop)"},
   {"context": "Rust (cargo deny, cargo audit)"}, {"context": "Docker (Trivy)"}, {"context": "GitHub Actions (zizmor, actionlint)"},
-  {"context": "fuzz"}, {"context": "python-lint"}, {"context": "python-coverage"}, {"context": "rust-format"}, {"context": "shell-lint"}
+  {"context": "fuzz"}, {"context": "python-lint"}, {"context": "python-coverage"}, {"context": "rust-format"}, {"context": "shell-lint"}, {"context": "web-lint"}
 ]'
 CHECKS_BETA='[
   {"context": "backend"}, {"context": "frontend"}, {"context": "gitleaks"}, {"context": "conventional-title"}

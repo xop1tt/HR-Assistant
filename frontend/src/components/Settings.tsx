@@ -66,7 +66,7 @@ export function SettingsModal({ user, section, focus, go, onClose, onChangePassw
   onChangePassword: () => void; onSignedOut: () => void; onUser: (u: User) => void
 }) {
   const secs = sectionsFor(user)
-  const item = secs.find((x) => x.id === section || x.subs?.some((s) => s.id === section)) ?? secs[0]
+  const item = secs.find((x) => x.id === section || x.subs?.some((s) => s.id === section)) ?? secs[0]!
   // Открытая страница: подраздел, если они есть, иначе сам раздел.
   const cur = item.subs?.find((x) => x.id === section) ?? item
   const ref = useRef<HTMLDivElement>(null)

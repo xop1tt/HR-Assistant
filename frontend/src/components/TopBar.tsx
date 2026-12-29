@@ -173,10 +173,11 @@ function CommandPalette({ user, vacancies, go, onNewVacancy, onChangePassword, o
               else if (e.key === 'Enter') { e.preventDefault(); run(list[cur]) }
             }} />
         </div>
+        {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-to-interactive-role -- список результатов поиска, пункты с role="option" внутри */}
         <ul className="cmdk-list" id="cmdk-list" role="listbox">
           {list.length === 0 && <li className="panel-empty">{cands === null && needle ? tr('Ищу…') : tr('Ничего не найдено.')}</li>}
           {list.map((c, i) => <li key={c.id} role="presentation">
-            {(i === 0 || list[i - 1].group !== c.group) && <div className="cmdk-group" role="presentation">{c.group}</div>}
+            {(i === 0 || list[i - 1]?.group !== c.group) && <div className="cmdk-group" role="presentation">{c.group}</div>}
             <div id={`cmd-${c.id}`} className="cmdk-item" role="option" aria-selected={i === cur}
               onMouseMove={() => setSel(i)} onClick={() => run(c)}>
               <Icon name={c.icon} /><span>{c.label}</span>{c.hint && <span className="hint">{c.hint}</span>}
