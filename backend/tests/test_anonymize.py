@@ -59,6 +59,19 @@ def test_wide_spacing_is_still_removed():
         assert leaked not in res.text, leaked
 
 
+def test_birth_year_after_very_wide_gap_is_removed():
+    assert "1992" not in anonymize("Родился:" + "\u00a0" * 200 + "12.05.1992").text
+
+
+def test_long_name_line_is_fast():
+    """Тысячи слов после «ФИО:» не превращаются в тысячи проходов по тексту."""
+    words = " ".join(f"Имя{i}" for i in range(20_000))
+    start = time.perf_counter()
+    res = anonymize(f"ФИО: {words}\n{words}")
+    assert time.perf_counter() - start < 3
+    assert "Имя1 " not in res.text
+
+
 @pytest.mark.parametrize("text", [
     "a" * 30_000, "www." * 7_500, "родился" + " " * 30_000 + "!", "возраст" + " " * 30_000 + "!",
     "\n" * 30_000, "+7" + " " * 30_000, "ФИО:" + " " * 30_000, "ул. " * 7_500,

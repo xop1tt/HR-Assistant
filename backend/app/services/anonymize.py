@@ -22,7 +22,7 @@ URL = re.compile(r"(?:https?://|www\.)\S+|\b(?:t\.me|vk\.com|github\.com|linkedi
 TELEGRAM = re.compile(r"(?<![\w.])@[A-Za-z][\w]{3,}")
 PHONE = re.compile(r"(?:\+7|\b8)[\s\-()]*\d{3}[\s\-()]*\d{3}[\s\-]*\d{2}[\s\-]*\d{2}\b|\+\d{1,3}[\s\-()]*\d[\d\s\-()]{7,}\d")
 BIRTH = re.compile(
-    r"(?:дата\s+рождения|родил(?:ся|ась)|д\.?\s?р\.?|date\s+of\s+birth|born)[\w\s.,:/-]{0,45}?\d{4}(?:\s*г(?:ода|\.)?)?",
+    r"(?:дата\s+рождения|родил(?:ся|ась)|д\.?\s?р\.?|date\s+of\s+birth|born)[\s:]*[\w\s.,/-]{0,40}?\d{4}(?:\s*г(?:ода|\.)?)?",
     re.IGNORECASE,
 )
 AGE = re.compile(r"\b(?:возраст|age)[\s:]*\d{1,3}(?:\s*(?:год|года|лет|years?))?", re.IGNORECASE)
@@ -41,6 +41,8 @@ STREET = re.compile(
 GENDER_LINE = re.compile(r"^.*\b(?:мужчина|женщина|male|female)\b.*$", re.IGNORECASE | re.MULTILINE)
 NAME_LINE = re.compile(r"^\s*([А-ЯЁA-Z][а-яёa-z\-]+(?:\s+[А-ЯЁA-Z][а-яёa-z\-]+){1,2})\s*$")
 NAME_LABEL = re.compile(r"^[^\S\n]*(?:ФИО|Имя|Name)\s*:\s*(.+)$", re.IGNORECASE | re.MULTILINE)
+
+MAX_NAME_PARTS = 10
 
 # Слова, с которых часто начинаются заголовки — это не имя.
 NOT_NAMES = {
@@ -83,7 +85,8 @@ def anonymize(text: str) -> AnonymizedText:
     out = text
     out = sub(NAME_LABEL, "[ФИО]", out, "name")
     if name:
-        parts = [p for p in re.split(r"\s+", name) if len(p) > 1]
+        # Каждая часть имени ищется по всему тексту, поэтому их число ограничено: в строке «ФИО:» может стоять что угодно.
+        parts = list(dict.fromkeys(p for p in name.split() if len(p) > 1))[:MAX_NAME_PARTS]
         full = re.compile(r"\s+".join(map(re.escape, parts)), re.IGNORECASE)
         out = sub(full, "[ФИО]", out, "name")
         for part in parts:
