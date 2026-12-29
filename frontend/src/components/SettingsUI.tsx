@@ -1,27 +1,28 @@
 import { useId, type ReactNode } from 'react'
+import { Info } from './Info'
 
 // Строительные блоки страниц настроек в стиле Customers: группа с заголовком и строки
 // «название и пояснение слева — элемент управления справа», разделённые тонкой линией.
 
-export function SetGroup({ title, note, children }: { title: ReactNode; note?: ReactNode; children: ReactNode }) {
+export function SetGroup({ title, note, info, children }: { title: string; note?: ReactNode; info?: string; children: ReactNode }) {
   const id = useId()
   return (
     <section className="sgroup" aria-labelledby={id}>
-      <h2 id={id} className="sgroup-title">{title}</h2>
+      <h2 id={id} className="sgroup-title">{title}{info && <Info about={title} text={info} />}</h2>
       <div className="sgroup-body">{children}</div>
       {note && <p className="sgroup-note">{note}</p>}
     </section>
   )
 }
 
-/** Строка настройки. stack — элемент управления под текстом (широкие наборы кнопок, плитки, формы). */
-export function SetRow({ title, hint, children, stack, labelFor }: {
-  title: ReactNode; hint?: ReactNode; children?: ReactNode; stack?: boolean; labelFor?: string
+/** Строка настройки. hint — коротко, что произойдёт; info — подробности под значком «i» (help.ts). stack — элемент управления под текстом (широкие наборы кнопок, плитки, формы). */
+export function SetRow({ title, hint, info, children, stack, labelFor }: {
+  title: string; hint?: ReactNode; info?: string; children?: ReactNode; stack?: boolean; labelFor?: string
 }) {
   return (
     <div className={stack ? 'srow stack' : 'srow'}>
       <div className="srow-text">
-        {labelFor ? <label className="srow-title" htmlFor={labelFor}>{title}</label> : <div className="srow-title">{title}</div>}
+        <div className="srow-title">{labelFor ? <label htmlFor={labelFor}>{title}</label> : title}{info && <Info about={title} text={info} />}</div>
         {hint && <div className="srow-hint">{hint}</div>}
       </div>
       {children !== undefined && <div className="srow-ctl">{children}</div>}

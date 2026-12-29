@@ -1,3 +1,4 @@
+import { tr } from './i18n'
 import type { AuthConfig, SecurityPolicy, AIBudget, AICatalog, AIModels, AIQuickConnectIn, AIQuickConnectOut, Analytics, AIProvider, AIProviderIn, AISettings, AIUsage, AnalysisVersion, AuditEvent, Candidate, CandidateDetail, ChatMessage, CandidateListItem, Decision, HistoryEvent, Invite, InviteInfo, Matrix, Metrics, Prefs, QueueItem, RecoveryResult, RejectReason, RequirementIn, Today, TransferProgress, VacancyPoolSummary, UploadResult, User, Vacancy, VacancySummary, ResumeSource, ResumeSourceIn, SourceBrief, SourceCatalog, SourceContact, SourceSearchIn, SourceSearchPage } from './types'
 import { addCrash } from './crash'
 
@@ -21,7 +22,7 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
   headers.set('X-Requested-With', 'hra') // защита от CSRF, сервер отклоняет запросы без него
   headers.set('X-HRA-Idle', String(Math.max(0, Math.floor((Date.now() - lastActivity) / 1000))))
   const r = await fetch(`/api${path}`, { ...init, headers, credentials: 'same-origin' })
-  let msg = `Ошибка ${r.status}`
+  let msg = tr`Ошибка ${r.status}`
   if (!r.ok) {
     try {
       const body = await r.json()

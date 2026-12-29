@@ -1,3 +1,6 @@
+import { LOCALE, tr } from './i18n'
+import { Info } from './components/Info'
+import { HELP } from './help'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, setUnauthorizedHandler } from './api'
 import { AuthScreen, ChangePassword, InviteScreen } from './components/Auth'
@@ -18,7 +21,8 @@ import { DEFAULT_FILTERS, type Filters } from './listing'
 import { Report } from './components/Report'
 import { Wizard } from './components/Wizard'
 import { Rail } from './components/Rail'
-import { TopBar, type Crumb } from './components/TopBar'
+import { SearchBox, TopBar, type Crumb } from './components/TopBar'
+import { AppFrame, TitleBar } from './components/TitleBar'
 import { EvidencePane } from './components/EvidencePane'
 import { VacancyOverview } from './components/VacancyOverview'
 import { Icon } from './components/Icon'
@@ -27,10 +31,10 @@ import { CrashPrompt } from './components/Crash'
 import { Backdrop, PrefsProvider, usePrefs } from './components/Appearance'
 import { MenuButton, OverlayProvider, useConfirm, useToast } from './components/Overlay'
 import type { Candidate, CandidateDetail, Matrix, User, Vacancy, VacancySummary } from './types'
-import { onDesktopOpen } from './desktop'
+import { isDesktop, onDesktopOpen } from './desktop'
 
 import { MAX_COMPARE, canLeave, parseRoute, useRoute, type Route } from './router'
-import { LocalContext, OwnerContext } from './ui'
+import { LocalContext, OwnerContext, candName } from './ui'
 
 
 export default function App() {
@@ -44,18 +48,18 @@ export default function App() {
     api.me().then(setUser).catch(() => setUser(null))
   }, [])
 
-  if (user === undefined) return <div className="empty">Загрузка…</div>
+  if (user === undefined) return <AppFrame><div className="empty">{tr('Загрузка…')}</div></AppFrame>
   const inviteToken = /^#\/invite\/([\w-]+)/.exec(location.hash)?.[1]
-  if (user === null && inviteToken) return <InviteScreen token={inviteToken} onSignedIn={setUser} />
-  if (user === null) return <AuthScreen notice={notice} onSignedIn={(u) => { setNotice(''); setUser(u) }} />
+  if (user === null && inviteToken) return <AppFrame><InviteScreen token={inviteToken} onSignedIn={setUser} /></AppFrame>
+  if (user === null) return <AppFrame><AuthScreen notice={notice} onSignedIn={(u) => { setNotice(''); setUser(u) }} /></AppFrame>
   // Первый запуск программы на этом компьютере (или обновление со старой версии без входа).
   if (user.setup_required) {
-    return <FirstRun user={user} onDone={(u, openAi) => { if (openAi) location.hash = '#/settings/ai'; setUser(u) }} />
+    return <AppFrame><FirstRun user={user} onDone={(u, openAi) => { if (openAi) location.hash = '#/settings/ai'; setUser(u) }} /></AppFrame>
   }
   if (user.must_change_password || changing) {
-    return <ChangePassword forced={user.must_change_password} expired={user.password_expired} rules={user.password_rules}
+    return <AppFrame><ChangePassword forced={user.must_change_password} expired={user.password_expired} rules={user.password_rules}
       onCancel={user.must_change_password ? undefined : () => setChanging(false)}
-      onDone={async () => { setChanging(false); setUser(await api.me()) }} />
+      onDone={async () => { setChanging(false); setUser(await api.me()) }} /></AppFrame>
   }
   // Настройки внешнего вида хранятся на сервере у пользователя, поэтому подключаем их после входа.
   return (
@@ -82,6 +86,15 @@ function Workspace({ user, onUser, onLogout, onChangePassword }: {
   const closeSettings = useCallback(() => go(lastPage.current), [go])
   // Меню программы «Настройки…» и «Проверить обновления» открывают нужный раздел.
   useEffect(() => onDesktopOpen((section) => go(parseRoute(`#/settings/${section}`))), [go])
+  // Ctrl+запятая открывает настройки программы (раньше сочетание было у системного меню окна).
+  useEffect(() => {
+    if (!isDesktop()) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey && !e.altKey && e.code === 'Comma') { e.preventDefault(); go({ page: 'settings' }) }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [go])
   const { prefs, setUI } = usePrefs()
   const ask = useConfirm()
   const toast = useToast()
@@ -107,7 +120,7 @@ function Workspace({ user, onUser, onLogout, onChangePassword }: {
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS)
   const [selected, setSelected] = useState<string[]>([])
   const evOpen = prefs.ui.evidence_open
-  const fail = useCallback((e: unknown) => toast((e as Error).message || 'Не удалось выполнить действие', 'error'), [toast])
+  const fail = useCallback((e: unknown) => toast((e as Error).message || tr('Не удалось выполнить действие'), 'error'), [toast])
   // Возврат с hh.ru или SuperJob после входа работодателя.
   useSourceLoginReturn(go)
   useEffect(() => { setSourcing(false) }, [vacancyId])
@@ -180,8 +193,8 @@ function Workspace({ user, onUser, onLogout, onChangePassword }: {
     try {
       const r = await api.upload(vacancyId, Array.from(files))
       const ok = files.length - r.errors.length
-      if (r.errors.length) toast('Не загружены: ' + r.errors.map((e) => `${e.file_name} (${e.error})`).join('; '), 'error')
-      if (ok > 0) toast(`Загружено резюме: ${ok}. Анализ начался.`)
+      if (r.errors.length) toast(tr('Не загружены: ') + r.errors.map((e) => `${e.file_name} (${e.error})`).join('; '), 'error')
+      if (ok > 0) toast(tr`Загружено резюме: ${ok}. Анализ начался.`)
       await loadVacancy(vacancyId)
     } catch (e) { fail(e) } finally { setUploading(false) }
   }
@@ -191,44 +204,44 @@ function Workspace({ user, onUser, onLogout, onChangePassword }: {
   const openCandidate = (id: string) => vacancyId && go({ page: 'vacancies', vacancyId, candidateId: id })
   const reanalyzeStale = async () => {
     if (!vacancyId) return
-    try { await api.reanalyzeVacancy(vacancyId); await refresh(); toast('Пересчёт запущен') } catch (e) { fail(e) }
+    try { await api.reanalyzeVacancy(vacancyId); await refresh(); toast(tr('Пересчёт запущен')) } catch (e) { fail(e) }
   }
   const duplicate = async (id: string) => {
     try {
       const v = await api.duplicateVacancy(id)
       await loadVacancies(); openVacancy(v.id); setEditOpen(true)
-      toast('Копия вакансии создана, проверьте требования')
+      toast(tr('Копия вакансии создана, проверьте требования'))
     } catch (e) { fail(e) }
   }
   const removeVacancy = async (id: string, title: string) => {
     const yes = await ask({
-      title: `Удалить вакансию «${title}»?`,
-      text: 'Вместе с ней удалятся все загруженные резюме и отчёты. Отменить это нельзя.',
-      ok: 'Удалить вакансию', danger: true,
+      title: tr`Удалить вакансию «${title}»?`,
+      text: tr('Вместе с ней удалятся все загруженные резюме и отчёты. Отменить это нельзя.'),
+      ok: tr('Удалить вакансию'), danger: true,
     })
     if (!yes) return
     try {
       await api.deleteVacancy(id)
       if (vacancyId === id) go({ page: 'vacancies' }, true)
       await loadVacancies()
-      toast('Вакансия удалена')
+      toast(tr('Вакансия удалена'))
     } catch (e) { fail(e) }
   }
 
   // ---------- Хлебные крошки ----------
-  const vacCrumbs: Crumb[] = [{ label: 'Вакансии', to: { page: 'vacancies' } }]
+  const vacCrumbs: Crumb[] = [{ label: tr('Вакансии'), to: { page: 'vacancies' } }]
   if (vacancyId) vacCrumbs.push({ label: vacancy?.title ?? '…', to: { page: 'vacancies', vacancyId } })
   const crumbs: Crumb[] = (() => {
     switch (route.page) {
-      case 'today': return [{ label: 'Сегодня' }]
-      case 'candidates': return [{ label: 'Кандидаты' }]
-      case 'reports': return [{ label: 'Отчёты' }]
-      case 'settings': return [{ label: 'Настройки' }]
-      case 'triage': return [...vacCrumbs, { label: 'Разбор по одному' }]
-      case 'compare': return [...vacCrumbs, { label: compareIds ? 'Сравнение' : 'Матрица' }]
+      case 'today': return [{ label: tr('Сегодня') }]
+      case 'candidates': return [{ label: tr('Кандидаты') }]
+      case 'reports': return [{ label: tr('Отчёты') }]
+      case 'settings': return [{ label: tr('Настройки') }]
+      case 'triage': return [...vacCrumbs, { label: tr('Разбор по одному') }]
+      case 'compare': return [...vacCrumbs, { label: compareIds ? tr('Сравнение') : tr('Матрица') }]
       case 'vacancies':
-        if (!vacancyId) return [{ label: 'Вакансии' }]
-        if (candId) return [...vacCrumbs, { label: detail?.display_name || detail?.file_name || '…' }]
+        if (!vacancyId) return [{ label: tr('Вакансии') }]
+        if (candId) return [...vacCrumbs, { label: detail ? candName(detail) : '…' }]
         return [vacCrumbs[0], { label: vacancy?.title ?? '…' }]
     }
   })()
@@ -241,39 +254,39 @@ function Workspace({ user, onUser, onLogout, onChangePassword }: {
     <div className="page">
       <div className="page-title">
         <div>
-          <h1>{vacancy.title}</h1>
-          <div className="sub">{candidates.length} резюме · создана {new Date(vacancy.created_at).toLocaleDateString('ru-RU')}
-            {pending && ' · идёт анализ'}</div>
+          <h1>{vacancy.title}<Info about={tr('Работа с вакансией')} text={HELP.vacancy} /></h1>
+          <div className="sub">{tr`${candidates.length} резюме · создана ${new Date(vacancy.created_at).toLocaleDateString(LOCALE)}`}
+            {pending && tr(' · идёт анализ')}</div>
         </div>
         <div className="page-actions">
-          <button className="btn" onClick={() => go({ page: 'triage', vacancyId: vacancy.id })}><Icon name="check" />Разбор по одному</button>
-          <button className="btn" onClick={() => go({ page: 'compare', vacancyId: vacancy.id })}>Матрица</button>
-          <button className="btn primary" disabled={uploading} onClick={pickFiles}>{uploading ? 'Загружаем…' : 'Загрузить резюме'}</button>
+          <button className="btn" onClick={() => go({ page: 'triage', vacancyId: vacancy.id })}><Icon name="check" />{tr('Разбор по одному')}</button>
+          <button className="btn" onClick={() => go({ page: 'compare', vacancyId: vacancy.id })}>{tr('Матрица')}</button>
+          <button className="btn primary" disabled={uploading} onClick={pickFiles}>{uploading ? tr('Загружаем…') : tr('Загрузить резюме')}</button>
           {/* Редкие действия — в меню «…», чтобы в шапке оставались ежедневные: загрузка и разбор. */}
-          <MenuButton label="Действия с вакансией" listClassName="right">
+          <MenuButton label={tr('Действия с вакансией')} listClassName="right">
             {(close) => <>
-              <button className="menu-item" role="menuitem" onClick={() => { close(); setSourcing(true) }}><Icon name="search" />Найти на площадках</button>
-              <a className="menu-item" role="menuitem" href={api.matrixXlsxUrl(vacancy.id)} onClick={close}><Icon name="download" />Скачать в Excel</a>
+              <button className="menu-item" role="menuitem" onClick={() => { close(); setSourcing(true) }}><Icon name="search" />{tr('Найти на площадках')}</button>
+              <a className="menu-item" role="menuitem" href={api.matrixXlsxUrl(vacancy.id)} onClick={close}><Icon name="download" />{tr('Скачать в Excel')}</a>
               <div className="menu-sep" role="separator" />
-              <button className="menu-item" role="menuitem" onClick={() => { close(); setEditOpen(true) }}><Icon name="edit" />Изменить требования</button>
-              <button className="menu-item" role="menuitem" onClick={() => { close(); duplicate(vacancy.id) }}><Icon name="copy" />Создать копию</button>
-              {stale > 0 && <button className="menu-item" role="menuitem" onClick={() => { close(); reanalyzeStale() }}><Icon name="refresh" />Пересчитать устаревшие ({stale})</button>}
+              <button className="menu-item" role="menuitem" onClick={() => { close(); setEditOpen(true) }}><Icon name="edit" />{tr('Изменить требования')}</button>
+              <button className="menu-item" role="menuitem" onClick={() => { close(); duplicate(vacancy.id) }}><Icon name="copy" />{tr('Создать копию')}</button>
+              {stale > 0 && <button className="menu-item" role="menuitem" onClick={() => { close(); reanalyzeStale() }}><Icon name="refresh" />{tr`Пересчитать устаревшие (${stale})`}</button>}
               {admin && <><div className="menu-sep" role="separator" />
-                <button className="menu-item danger" role="menuitem" onClick={() => { close(); removeVacancy(vacancy.id, vacancy.title) }}><Icon name="trash" />Удалить вакансию…</button></>}
+                <button className="menu-item danger" role="menuitem" onClick={() => { close(); removeVacancy(vacancy.id, vacancy.title) }}><Icon name="trash" />{tr('Удалить вакансию…')}</button></>}
             </>}
           </MenuButton>
         </div>
       </div>
-      <div className="tabs" role="tablist" aria-label="Разделы вакансии">
+      <div className="tabs" role="tablist" aria-label={tr('Разделы вакансии')}>
         <button role="tab" aria-selected={tab === 'candidates'} className={tab === 'candidates' ? 'tab on' : 'tab'}
-          onClick={() => go({ page: 'vacancies', vacancyId: vacancy.id })}>Кандидаты<span className="cnt">{candidates.length}</span></button>
+          onClick={() => go({ page: 'vacancies', vacancyId: vacancy.id })}>{tr('Кандидаты')}<span className="cnt">{candidates.length}</span></button>
         <button role="tab" aria-selected={tab === 'overview'} className={tab === 'overview' ? 'tab on' : 'tab'}
-          onClick={() => go({ page: 'vacancies', vacancyId: vacancy.id, tab: 'overview' })}>Обзор и требования<span className="cnt">{vacancy.requirements.length}</span></button>
+          onClick={() => go({ page: 'vacancies', vacancyId: vacancy.id, tab: 'overview' })}>{tr('Обзор и требования')}<span className="cnt">{vacancy.requirements.length}</span></button>
       </div>
       {tab === 'candidates' ? <>
         {stale > 0 && <div className="stale-box" style={{ borderRadius: 'var(--r-sm)' }}>
-          <Icon name="alert" />У {stale} кандидатов анализ сделан по старым требованиям.
-          <button className="btn-link" onClick={reanalyzeStale}>Пересчитать</button>
+          <Icon name="alert" />{tr`У ${stale} кандидатов анализ сделан по старым требованиям.`}
+          <button className="btn-link" onClick={reanalyzeStale}>{tr('Пересчитать')}</button>
         </div>}
         <CandidateTable candidates={candidates} requirements={vacancy.requirements} matrix={matrix}
           filters={filters} onFilters={setFilters} selected={selected} onSelected={setSelected}
@@ -286,10 +299,12 @@ function Workspace({ user, onUser, onLogout, onChangePassword }: {
     </div>
   )
 
-  const loading = <div className="empty">Загрузка…</div>
+  const loading = <div className="empty">{tr('Загрузка…')}</div>
   const toggleRail = () => setUI({ rail_collapsed: !prefs.ui.rail_collapsed })
-  const topbar = <TopBar user={user} crumbs={crumbs} vacancies={vacancies} go={go}
-    onNewVacancy={() => setWizard(true)} onChangePassword={onChangePassword} />
+  const topbar = <TopBar user={user} crumbs={crumbs} go={go} />
+  const titlebar = <TitleBar rail={{ hidden: prefs.ui.rail_collapsed, toggle: toggleRail }}>
+    <SearchBox user={user} vacancies={vacancies} go={go} onNewVacancy={() => setWizard(true)} onChangePassword={onChangePassword} />
+  </TitleBar>
 
   const body = (() => {
     switch (route.page) {
@@ -317,11 +332,11 @@ function Workspace({ user, onUser, onLogout, onChangePassword }: {
         return (
           <div className="page">
             <div className="page-title">
-              <div><h1>Матрица требований</h1><div className="sub">{vacancy.title} · отметьте от 2 до {MAX_COMPARE} кандидатов, чтобы сравнить их рядом</div></div>
+              <div><h1>{tr('Матрица требований')}</h1><div className="sub">{vacancy.title}</div></div>
               <div className="page-actions no-print">
                 <button className="btn primary" disabled={selected.length < 2} onClick={compareSelected}>
-                  Сравнить отмеченных{selected.length ? ` · ${selected.length}` : ''}</button>
-                <button className="btn" onClick={() => window.print()}>Печать или PDF</button>
+                  {tr`Сравнить отмеченных${selected.length ? ` · ${selected.length}` : ''}`}</button>
+                <button className="btn" onClick={() => window.print()}>{tr('Печать или PDF')}</button>
                 <a className="btn" href={api.matrixXlsxUrl(vacancyId)}><Icon name="download" />Excel</a>
               </div>
             </div>
@@ -337,7 +352,7 @@ function Workspace({ user, onUser, onLogout, onChangePassword }: {
         if (candId) {
           return detail && vacancy && detail.id === candId ? <>
             {!evOpen && <div className="row no-print" style={{ justifyContent: 'flex-end', marginBottom: 8 }}>
-              <button className="btn ghost sm" onClick={toggleEv}><Icon name="panel" />Показать резюме</button>
+              <button className="btn ghost sm" onClick={toggleEv}><Icon name="panel" />{tr('Показать резюме')}</button>
             </div>}
             <Report key={detail.id} cand={detail} requirements={vacancy.requirements} onChanged={refresh}
               active={activeReq} onActivate={activate}
@@ -352,11 +367,12 @@ function Workspace({ user, onUser, onLogout, onChangePassword }: {
   return (
     <OwnerContext.Provider value={admin}>
     <LocalContext.Provider value={!!user.local_mode}>
+    <AppFrame bar={titlebar}>
     <div className={prefs.ui.rail_collapsed ? 'shell rail-collapsed' : 'shell'}>
       <div className="shell-row">
         <Rail user={user} route={route} vacancyId={vacancyId} go={go}
           counts={{ vacancies: vacancies.length, candidates: totalCandidates }}
-          collapsed={prefs.ui.rail_collapsed} onToggle={toggleRail}
+          collapsed={prefs.ui.rail_collapsed}
           onLogout={onLogout} />
         <div className="frame">
           {topbar}
@@ -379,13 +395,14 @@ function Workspace({ user, onUser, onLogout, onChangePassword }: {
         onChange={(e) => { upload(e.target.files); e.target.value = '' }} />
 
       {editOpen && vacancy && vacancy.id === vacancyId && <RequirementsEditor vacancy={vacancy} onClose={() => setEditOpen(false)}
-        onSaved={async () => { setEditOpen(false); await refresh(); await loadVacancies(); toast('Требования сохранены') }} />}
+        onSaved={async () => { setEditOpen(false); await refresh(); await loadVacancies(); toast(tr('Требования сохранены')) }} />}
       {sourcing && vacancy && vacancy.id === vacancyId && <SourceSearch vacancy={vacancy} admin={admin} onClose={() => setSourcing(false)}
         onImported={() => { loadVacancy(vacancy.id).catch(fail) }} />}
       {wizard && <Wizard onCancel={() => setWizard(false)} onDone={async (id) => {
         setWizard(false); await loadVacancies(); openVacancy(id)
       }} />}
     </div>
+    </AppFrame>
     </LocalContext.Provider>
     </OwnerContext.Provider>
   )

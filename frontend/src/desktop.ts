@@ -1,3 +1,4 @@
+import { tr } from './i18n'
 import { useEffect, useState } from 'react'
 
 // Интерфейс внутри настольной программы. Программа помечает своё окно до загрузки страницы
@@ -7,6 +8,10 @@ import { useEffect, useState } from 'react'
 declare global {
   interface Window {
     __HRA_DESKTOP__?: boolean
+    // Окно программы без системной рамки: заголовок с кнопками рисует интерфейс (TitleBar.tsx).
+    __HRA_TITLEBAR__?: boolean
+    // Ответ программе: у этого интерфейса свой заголовок. У интерфейса старой версии его нет, и программа вернёт рамку.
+    __hraTitlebar?: boolean
     __hraDesktopState?: (msg: DesktopMessage) => void
     __hraDesktopOpen?: (section: string) => void
     // Окно ключа провайдера ИИ: программа передаёт то, что человек там скопировал.
@@ -17,7 +22,7 @@ declare global {
 export type Channel = 'stable' | 'beta'
 export type UpdatePhase = 'idle' | 'checking' | 'downloading' | 'ready' | 'installing'
 
-export interface DesktopSettings { server_url: string; channel: Channel; auto_download: boolean; auto_install: boolean; check_on_start?: boolean }
+export interface DesktopSettings { server_url: string; channel: Channel; auto_download: boolean; auto_install: boolean; check_on_start?: boolean; language?: string; theme?: string }
 
 export interface DesktopState {
   app_version: string
@@ -34,6 +39,7 @@ export interface DesktopState {
   server_error: string
   connecting: boolean
   mode: 'local' | 'server'
+  maximized?: boolean
   local_available: boolean
   // Поля появились в версии с политикой администратора; у старых версий программы их нет.
   // auto — обновляется сама; notify — только сообщает (программу поставил администратор); off — выключены.
@@ -52,11 +58,13 @@ export interface DesktopLocked {
 const NO_LOCKS: DesktopLocked = { server_url: false, channel: false, updates: false, auto_download: false, auto_install: false, proxy: false }
 /** Какие настройки задал администратор (политика): их нельзя изменить. */
 export const lockedOf = (s: DesktopState): DesktopLocked => s.locked ?? NO_LOCKS
-export const MANAGED_HINT = 'Задано администратором компании'
+export const MANAGED_HINT = tr('Задано администратором компании')
 
 interface DesktopMessage { type: 'state'; state: DesktopState; reply?: { id: string; error: string } }
 
 export const isDesktop = () => window.__HRA_DESKTOP__ === true
+export const hasOwnTitleBar = () => isDesktop() && window.__HRA_TITLEBAR__ === true
+window.__hraTitlebar = true
 
 let state: DesktopState | null = null
 const listeners = new Set<(s: DesktopState) => void>()
@@ -78,16 +86,16 @@ if (isDesktop()) {
 }
 
 /** Команда программе. Возвращает текст ошибки (пусто — выполнено). */
-export function desktopCommand(cmd: 'state' | 'save' | 'check' | 'install' | 'retry' | 'logs' | 'browse' | 'browse-close' | 'crashes' | 'crashes-clear',
+export function desktopCommand(cmd: 'state' | 'save' | 'check' | 'install' | 'retry' | 'logs' | 'browse' | 'browse-close' | 'crashes' | 'crashes-clear' | 'win' | 'look',
   params: Record<string, string | boolean> = {}): Promise<string> {
-  if (!isDesktop()) return Promise.resolve('Доступно только в настольной программе')
+  if (!isDesktop()) return Promise.resolve(tr('Доступно только в настольной программе'))
   const run = () => new Promise<string>((resolve) => {
     const id = `${Date.now().toString(36)}-${++seq}`
     const q = new URLSearchParams({ id })
     Object.entries(params).forEach(([k, v]) => q.set(k, typeof v === 'boolean' ? (v ? '1' : '0') : v))
     const timer = setTimeout(() => {
       waiting.delete(id)
-      resolve('Программа не ответила. Если это повторится, перезапустите её.')
+      resolve(tr('Программа не ответила. Если это повторится, перезапустите её.'))
     }, 8000)
     waiting.set(id, (error) => { clearTimeout(timer); resolve(error) })
     window.location.assign(`/__desktop/${cmd}?${q}`)

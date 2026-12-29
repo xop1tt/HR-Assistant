@@ -8,6 +8,7 @@
   "permissions": [
     "core:event:default",
     "allow-get-state",
+    "allow-window-control",
     "allow-save-settings",
     "allow-check-now",
     "allow-install-update",

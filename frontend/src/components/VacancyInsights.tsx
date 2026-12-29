@@ -1,7 +1,10 @@
+import { LOCALE, tr } from '../i18n'
+import { HELP } from '../help'
+import { Info } from './Info'
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import type { Candidate, Matrix, QueueItem, Vacancy, VacancyPoolSummary } from '../types'
-import { plural, STATUS_LABEL } from '../ui'
+import { candName, plural, STATUS_LABEL } from '../ui'
 
 const SEG = ['yes', 'claimed', 'unknown', 'no'] as const
 
@@ -21,21 +24,20 @@ export function PoolSummaryCard({ vacancy, candidates, onOpen }: { vacancy: Vaca
   return (
     <section className="card stack-s" aria-labelledby="pool-h">
       <div className="row between">
-        <h3 id="pool-h">Сводка ИИ по кандидатам</h3>
+        <h3 id="pool-h">{tr('Сводка ИИ по кандидатам')}<Info about={tr('Сводка ИИ')} text={HELP.pool} /></h3>
         <button className="btn" disabled={busy || s.pool < 2} onClick={make}>
-          {busy ? 'Составляю…' : x ? 'Обновить' : 'Составить сводку'}</button>
+          {busy ? tr('Составляю…') : x ? tr('Обновить') : tr('Составить сводку')}</button>
       </div>
-      {!x && <p className="muted small" style={{ margin: 0 }}>Модель посмотрит на всех проанализированных ({s.pool}) и коротко скажет, кто сильнее, чего не хватает пулу и что делать дальше. В модель уходят только баллы и итоги анализов, без имён.</p>}
       {x && <>
-        {s.stale && <p className="stale-box small" style={{ borderRadius: 8, margin: 0 }}>С момента сводки появились новые анализы или изменились требования.</p>}
+        {s.stale && <p className="stale-box small" style={{ borderRadius: 8, margin: 0 }}>{tr('С момента сводки появились новые анализы или изменились требования.')}</p>}
         <p style={{ margin: 0 }}>{x.summary}</p>
         {x.leaders.length > 0 && <ol className="pool-leaders">{x.leaders.map((l) => {
           const c = candidates.find((y) => y.id === l.candidate_id)
-          return <li key={l.candidate_id}><button className="btn-link" onClick={() => onOpen(l.candidate_id)}>{c?.display_name ?? l.label}</button>: {l.why}</li>
+          return <li key={l.candidate_id}><button className="btn-link" onClick={() => onOpen(l.candidate_id)}>{c ? candName(c) : l.label}</button>: {l.why}</li>
         })}</ol>}
-        {x.gaps.length > 0 && <div className="small"><b>Пробелы пула:</b><ul className="pool-leaders">{x.gaps.map((g, i) => <li key={i}>{g}</li>)}</ul></div>}
-        {x.advice && <p className="small" style={{ margin: 0 }}><b>Совет:</b> {x.advice}</p>}
-        <p className="muted small" style={{ margin: 0 }}>{x.provider} / {x.model} · по {x.count} {plural(x.count, 'кандидату', 'кандидатам', 'кандидатам')} · {new Date(x.created_at).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' })}</p>
+        {x.gaps.length > 0 && <div className="small"><b>{tr('Пробелы пула:')}</b><ul className="pool-leaders">{x.gaps.map((g, i) => <li key={i}>{g}</li>)}</ul></div>}
+        {x.advice && <p className="small" style={{ margin: 0 }}><b>{tr('Совет:')}</b> {x.advice}</p>}
+        <p className="muted small" style={{ margin: 0 }}>{tr`${x.provider} / ${x.model} · по ${x.count} ${plural(x.count, 'кандидату', 'кандидатам', 'кандидатам')} · ${new Date(x.created_at).toLocaleString(LOCALE, { dateStyle: 'short', timeStyle: 'short' })}`}</p>
       </>}
       {error && <p className="error-box" role="alert">{error}</p>}
     </section>
@@ -59,15 +61,15 @@ export function Coverage({ vacancy, candidates }: { vacancy: Vacancy; candidates
   return (
     <section className="card stack-s" aria-labelledby="cov-h">
       <div className="row between">
-        <h3 id="cov-h">Покрытие требований</h3>
-        <span className="muted small">по {rows.length} проанализированным</span>
+        <h3 id="cov-h">{tr('Покрытие требований')}<Info about={tr('Покрытие требований')} text={HELP.coverageAll} /></h3>
+        <span className="muted small">{tr`по ${rows.length} проанализированным`}</span>
       </div>
       <ul className="coverage">
         {stats.map(({ r, n }) => (
           <li key={r.id}>
             <div className="row between small" style={{ flexWrap: 'nowrap' }}>
-              <span className="cov-text">{r.text} <span className="muted">· {r.kind === 'must' ? 'обяз.' : 'жел.'}</span></span>
-              <span className="muted" style={{ whiteSpace: 'nowrap' }}>подтверждено у {n.yes} из {rows.length}</span>
+              <span className="cov-text">{r.text} <span className="muted">· {r.kind === 'must' ? tr('обяз.') : tr('жел.')}</span></span>
+              <span className="muted" style={{ whiteSpace: 'nowrap' }}>{tr`подтверждено у ${n.yes} из ${rows.length}`}</span>
             </div>
             <div className="cov-bar" role="img" aria-label={SEG.map((s) => `${STATUS_LABEL[s]}: ${n[s]}`).join(', ')}>
               {SEG.map((s) => n[s] > 0 && <span key={s} className={`seg s-${s}`} style={{ flexGrow: n[s] }} title={`${STATUS_LABEL[s]}: ${n[s]}`} />)}
@@ -77,17 +79,16 @@ export function Coverage({ vacancy, candidates }: { vacancy: Vacancy; candidates
       </ul>
       {rare && rows.length >= 3 && rare.n.yes / rows.length < 0.34 && (
         <p className="muted small" style={{ margin: 0 }}>
-          Реже всего подтверждается обязательное требование «{rare.r.text}»: у {rare.n.yes} из {rows.length}.
-          {rare.n.unknown > 0 && <> Ещё у {rare.n.unknown} {plural(rare.n.unknown, 'кандидата', 'кандидатов', 'кандидатов')} по нему
-          нет данных в резюме: это стоит уточнить, а не считать отсутствием навыка.</>}
-          {rare.n.claimed > 0 && <> У {rare.n.claimed} навык только заявлен.</>}
+          {tr`Реже всего подтверждается обязательное требование «${rare.r.text}»: у ${rare.n.yes} из ${rows.length}.`}
+          {rare.n.unknown > 0 && <> {tr`Ещё у ${rare.n.unknown} ${plural(rare.n.unknown, 'кандидата', 'кандидатов', 'кандидатов')} по нему нет данных в резюме: это стоит уточнить, а не считать отсутствием навыка.`}</>}
+          {rare.n.claimed > 0 && <> {tr`У ${rare.n.claimed} навык только заявлен.`}</>}
         </p>
       )}
     </section>
   )
 }
 
-const STAGES = ['Загружено', 'Текст и обезличивание', 'Анализ моделью', 'Отчёт'] as const
+const STAGES = [tr('Загружено'), tr('Текст и обезличивание'), tr('Анализ моделью'), tr('Отчёт')] as const
 const STAGE_AT: Record<QueueItem['stage'], number> = { queued: 2, retry: 2, running: 2, failed: 2 }
 
 // Очередь обработки: на каком этапе каждое резюме, позиция в очереди, повторы и ошибки.
@@ -96,20 +97,20 @@ export function ProcessingQueue({ vacancyId, candidates, onOpen }: { vacancyId: 
   const key = candidates.filter((c) => c.status !== 'done').map((c) => c.id + c.status).join(',')
   useEffect(() => { if (key) api.queue(vacancyId).then(setItems).catch(() => setItems([])); else setItems([]) }, [vacancyId, key])
   if (!items.length) return null
-  const label = (q: QueueItem) => q.stage === 'queued' ? (q.position ? `в очереди, ${q.position}-й` : 'в очереди')
-    : q.stage === 'running' ? 'анализ идёт' : q.stage === 'retry' ? 'ждёт повтора' : 'ошибка'
+  const label = (q: QueueItem) => q.stage === 'queued' ? (q.position ? tr`в очереди, ${q.position}-й` : tr('в очереди'))
+    : q.stage === 'running' ? tr('анализ идёт') : q.stage === 'retry' ? tr('ждёт повтора') : tr('ошибка')
 
   return (
     <section className="card stack-s" aria-labelledby="q-h">
-      <h3 id="q-h">Обработка · {items.length}</h3>
+      <h3 id="q-h">{tr`Обработка · ${items.length}`}</h3>
       <ul className="pq">
         {items.map((q) => (
           <li key={q.candidate_id} className={`pq-row pq-${q.stage}`}>
             <div className="stack-s" style={{ gap: 2, minWidth: 0 }}>
-              <button className="btn-link b" style={{ padding: 0 }} onClick={() => onOpen(q.candidate_id)}>{q.display_name || q.file_name}</button>
+              <button className="btn-link b" style={{ padding: 0 }} onClick={() => onOpen(q.candidate_id)}>{candName(q)}</button>
               <span className="muted small">{q.message}</span>
             </div>
-            <ol className="pq-steps" aria-label={`Этап: ${label(q)}`}>
+            <ol className="pq-steps" aria-label={tr`Этап: ${label(q)}`}>
               {STAGES.map((s, i) => {
                 const at = STAGE_AT[q.stage]
                 const st = i < at ? 'done' : i === at ? (q.stage === 'failed' ? 'fail' : 'now') : 'todo'

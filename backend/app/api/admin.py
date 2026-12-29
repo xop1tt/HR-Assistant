@@ -12,6 +12,7 @@ from sqlalchemy import select
 
 from ..audit import audit
 from ..config import get_settings
+from ..i18n import tr
 from ..models import Analysis, AuditEvent, Candidate, Organization, User
 from ..security import (SECURITY_LIMITS, SECURITY_ZERO_OFF, SIGNUP_DOMAINS_MAX, SIGNUP_MODES, normalize_domain,
                         security_policy, signup_policy)
@@ -138,7 +139,7 @@ def list_audit(limit: int = 100, before: datetime | None = None, c: Ctx = Depend
         q = q.where(AuditEvent.created_at < before)
     rows = c.db.scalars(q.order_by(AuditEvent.created_at.desc()).limit(limit)).all()
     emails = {u.id: u.email for u in c.db.scalars(select(User).where(User.organization_id == c.org))}
-    return [AuditOut(id=r.id, created_at=r.created_at, user_email=emails.get(r.user_id or "", "система"),
+    return [AuditOut(id=r.id, created_at=r.created_at, user_email=emails.get(r.user_id or "", tr("система")),
                      action=r.action, object_type=r.object_type, object_id=r.object_id, details=r.details)
             for r in rows]
 
@@ -170,12 +171,12 @@ def export_audit(date_from: date | None = None, date_to: date | None = None, c: 
     emails = {u.id: u.email for u in c.db.scalars(select(User).where(User.organization_id == c.org))}
     buf = io.StringIO()
     w = csv.writer(buf, delimiter=";", lineterminator="\r\n")
-    w.writerow(["Время (UTC)", "Пользователь", "Действие", "Объект", "ID объекта", "Подробности"])
+    w.writerow([tr(x) for x in ("Время (UTC)", "Пользователь", "Действие", "Объект", "ID объекта", "Подробности")])
     for r in rows:
         when = r.created_at if r.created_at.tzinfo else r.created_at.replace(tzinfo=timezone.utc)
         details = "; ".join(f"{k}={v}" for k, v in sorted((r.details or {}).items()))
         w.writerow([_cell(x) for x in (when.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
-                                       emails.get(r.user_id or "", "система"), r.action, r.object_type,
+                                       emails.get(r.user_id or "", tr("система")), r.action, r.object_type,
                                        r.object_id, details)])
     audit(c.db, c.org, c.user.id, "audit.export", "organization", c.org, rows=len(rows),
           date_from=date_from.isoformat() if date_from else "", date_to=date_to.isoformat() if date_to else "")

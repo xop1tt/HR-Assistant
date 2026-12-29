@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy import select
 
+from ..i18n import tr
 from ..models import AuditEvent, Candidate, Job, User, Vacancy
 from ..services import analysis as analysis_service
 from .deps import Ctx, ctx
@@ -172,10 +173,10 @@ def candidate_history(candidate_id: str, c: Ctx = Depends(ctx)):
     rows = c.db.scalars(select(AuditEvent).where(AuditEvent.organization_id == c.org,
                                                  AuditEvent.object_type == "candidate",
                                                  AuditEvent.object_id == cand.id)).all()
-    events = [HistoryEvent(at=r.created_at, action=r.action, user=names.get(r.user_id or "", "система"),
+    events = [HistoryEvent(at=r.created_at, action=r.action, user=names.get(r.user_id or "", tr("система")),
                            details=r.details or {}) for r in rows]
     events.append(HistoryEvent(at=cand.created_at, action="candidate.upload", user="", details={"file": cand.file_name}))
     for a in cand.analyses:
-        events.append(HistoryEvent(at=a.created_at, action="analysis.done", user="ИИ",
+        events.append(HistoryEvent(at=a.created_at, action="analysis.done", user=tr("ИИ"),
                                    details={"score": a.score, "recommendation": a.recommendation, "model": a.model}))
     return sorted(events, key=lambda e: _aware(e.at), reverse=True)

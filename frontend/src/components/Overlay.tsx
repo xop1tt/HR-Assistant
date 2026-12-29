@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 
 // Общие слои интерфейса: окно поверх страницы (Sheet), подтверждения и короткие уведомления.
@@ -32,7 +33,7 @@ export function useDialogFocus(ref: React.RefObject<HTMLElement | null>, onEscap
   }, [ref])
 }
 
-export function Sheet({ title, onClose, closeLabel = 'Закрыть', size, children, foot, head }: {
+export function Sheet({ title, onClose, closeLabel = tr('Закрыть'), size, children, foot, head }: {
   title: ReactNode; onClose: () => void; closeLabel?: string; size?: 'wide' | 'narrow'
   children: ReactNode; foot?: ReactNode; head?: ReactNode
 }) {
@@ -110,7 +111,7 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
           {toasts.map((t) => (
             <div key={t.id} className={`toast t-${t.kind}`} role={t.kind === 'error' ? 'alert' : undefined}>
               <span className="grow">{t.text}</span>
-              <button className="toast-x" aria-label="Закрыть уведомление" onClick={() => drop(t.id)}>×</button>
+              <button className="toast-x" aria-label={tr('Закрыть уведомление')} onClick={() => drop(t.id)}>×</button>
             </div>
           ))}
         </div>
@@ -119,7 +120,7 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
   )
 }
 
-function ConfirmDialog({ title, text, ok, cancel = 'Отмена', danger, onAnswer }: ConfirmOpts & { onAnswer: (v: boolean) => void }) {
+function ConfirmDialog({ title, text, ok, cancel = tr('Отмена'), danger, onAnswer }: ConfirmOpts & { onAnswer: (v: boolean) => void }) {
   const ref = useRef<HTMLDivElement>(null)
   const id = useId()
   useDialogFocus(ref, () => onAnswer(false))

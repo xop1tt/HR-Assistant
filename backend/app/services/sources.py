@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from .. import jobs, keystore
 from ..db import is_postgres
+from ..i18n import tr
 from ..models import Candidate, ResumeSource, Vacancy
 from ..sources import SourceError, connector
 from ..sources.base import Connector, ResumeDoc, web_url
@@ -196,7 +197,7 @@ def add_candidate(db: Session, v: Vacancy, src: ResumeSource, doc: ResumeDoc, us
     key = f"{v.organization_id}/{v.id}/{uuid.uuid4().hex}"
     get_storage().put(key, data, "text/plain; charset=utf-8")
     # ФИО берётся из полей площадки, в текст для модели оно не попадает.
-    name = doc.name or f"Кандидат {src.name} {ref[:8]}"
+    name = doc.name or tr(f"Кандидат {src.name} {ref[:8]}")
     cand = Candidate(organization_id=v.organization_id, vacancy_id=v.id, file_name=f"{src.kind}-{ref}.txt"[:255],
                      content_type="text/plain", storage_key=key, display_name=name[:255], raw_text=doc.text,
                      anonymized_text=anon.text, text_hash=fp, status="uploaded", source=src.kind,

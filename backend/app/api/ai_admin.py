@@ -15,6 +15,7 @@ from ..ai.base import LLMRequest, ProviderError
 from ..ai.router import ROLES
 from ..audit import audit
 from ..config import get_settings
+from ..i18n import tr
 from ..models import AIProvider, AIUsage, User
 from ..services import ai_settings as svc
 from ..services import analysis as analysis_service
@@ -440,7 +441,7 @@ def quick_connect(body: QuickConnectIn, c: Ctx = Depends(admin_ctx)):
             return {"ok": False, "field": "folder_id", "message": "Укажите код каталога: он начинается с b1g."}
         options["folder_id"] = folder
 
-    p = AIProvider(organization_id=c.org, name=_unique_name(c, body.name.strip() or tpl["title"]), base_url=url,
+    p = AIProvider(organization_id=c.org, name=_unique_name(c, body.name.strip() or tr(tpl["title"])), base_url=url,
                    api_key_enc="", key_hint="", kind=tpl["kind"], template=tpl["id"], options=options,
                    region=tpl.get("region") or svc.guess_region(url), max_concurrency=4,
                    json_mode=bool(tpl.get("json_mode")), status="unknown")
@@ -550,6 +551,6 @@ def get_usage(month: str | None = None, c: Ctx = Depends(admin_ctx)):
                   "tokens_out": sum(r.tokens_out for r in rows), "cost": round(sum(r.cost for r in rows), 2)},
         "by_model": agg(lambda r: f"{r.provider} · {r.model}"),
         "by_task": agg(lambda r: r.task),
-        "by_user": agg(lambda r: names.get(r.user_id or "", "фоновые задачи")),
+        "by_user": agg(lambda r: names.get(r.user_id or "", tr("фоновые задачи"))),
         "by_day": sorted(agg(lambda r: r.created_at.strftime("%Y-%m-%d")), key=lambda x: x["key"]),
     }

@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 
+from ..i18n import tr
 from ..models import AIUsage, AuditEvent, Candidate, Organization, User, Vacancy
 from ..services import ai_settings
 from .deps import Ctx, _aware, ctx
@@ -75,7 +76,7 @@ def analytics(days: int = 30, vacancy_id: str | None = None, c: Ctx = Depends(ct
     recruiters = []
     for uid, items in by_user.items():
         n, r = _agreement(items)
-        recruiters.append({"name": users.get(uid, "удалённый пользователь"), "decided": len(items),
+        recruiters.append({"name": users.get(uid, tr("удалённый пользователь")), "decided": len(items),
                            "agreement_rate": r, "median_hours": _median_hours(items)})
     recruiters.sort(key=lambda x: -x["decided"])
 

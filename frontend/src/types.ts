@@ -219,12 +219,15 @@ export interface TransferProgress {
 export type BgMode = 'none' | 'image' | 'color' | 'gradient'
 export type Density = 'compact' | 'normal' | 'comfortable'
 export type Column = 'score' | 'coverage' | 'recommendation' | 'decision' | 'uploaded' | 'consent'
+export type ThemeChoice = 'light' | 'dark' | 'system'
+export type Lang = 'ru' | 'en'
 export interface Appearance {
   bg_mode: BgMode; bg_image: string; bg_color: string; gradient: string[]; gradient_angle: number
   dim: number; panel_opacity: number; blur: boolean; accent: string; density: Density; font_scale: number
   motion: 'system' | 'reduce'; contrast: 'normal' | 'high'
+  theme: ThemeChoice; language: Lang | null
 }
-export interface UIState { rail_collapsed: boolean; evidence_open: boolean; crash_reports: boolean; columns: Column[] }
+export interface UIState { rail_collapsed: boolean; evidence_open: boolean; crash_reports: boolean; columns: Column[]; seen_notes: Record<string, number> }
 export interface Prefs { appearance: Appearance; ui: UIState; background_version: number }
 export interface CandidateListItem extends Candidate { vacancy_title: string }
 

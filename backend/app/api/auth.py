@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from ..audit import audit
 from ..config import get_settings
 from ..db import set_org
+from ..i18n import tr
 from ..models import AuthSession, Invite, Organization, User
 from ..security import (hash_password, login_limiter, new_token, normalize_domain, password_problem, password_rules,
                         security_policy, signup_policy, token_hash, verify_password)
@@ -189,11 +190,11 @@ def _local_owner(db: Session) -> User:
                          .order_by(User.created_at))
     if user is not None:
         return user
-    org = Organization(name="Мой компьютер")
+    org = Organization(name=tr("Мой компьютер"))
     db.add(org)
     db.flush()
     # Пароль не нужен: вход только по токену программы. Случайный хэш, чтобы им нельзя было войти.
-    user = User(organization_id=org.id, email=LOCAL_EMAIL, name="Владелец",
+    user = User(organization_id=org.id, email=LOCAL_EMAIL, name=tr("Владелец"),
                 password_hash=hash_password(new_token()[0]), role="admin")
     db.add(user)
     db.flush()
