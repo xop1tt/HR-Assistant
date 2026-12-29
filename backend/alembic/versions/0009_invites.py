@@ -6,6 +6,7 @@ Revises: 0008
 import os
 
 import sqlalchemy as sa
+
 from alembic import op
 
 revision = "0009"

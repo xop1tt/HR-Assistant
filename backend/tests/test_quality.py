@@ -1,8 +1,8 @@
 """Тест качества (этап 9): метрики считаются правильно, конвейер проходит на моке, набор корректен."""
 from app import quality
 from app.ai.router import AIRouter
-from app.quality import Run, failures, metrics, spearman
 from app.config import get_settings
+from app.quality import Run, failures, metrics, spearman
 
 
 def test_dataset_is_consistent():
@@ -30,8 +30,8 @@ def _case():
 
 def test_metrics_and_thresholds():
     c = _case()
-    good = dict(case="c", variant="", score=83, recommendation="good", statuses={"a": "yes", "b": "unknown"},
-                evidence={"a": "опыт B"}, text="Был опыт A с 2019", first_try=True)
+    good = {"case": "c", "variant": "", "score": 83, "recommendation": "good", "statuses": {"a": "yes", "b": "unknown"},
+            "evidence": {"a": "опыт B"}, "text": "Был опыт A с 2019", "first_try": True}
     runs = [Run(**good), Run(**{**good, "score": 90}), Run(**{**good, "variant": "пол", "recommendation": "mid"})]
     m = metrics([c], runs)
     assert m["status_accuracy"] == 1 and m["missing_data"] == 1 and m["recommendation_agreement"] == 1

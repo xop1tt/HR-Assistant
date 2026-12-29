@@ -1,6 +1,6 @@
 module hr-assistant/caddy
 
-go 1.26.0
+go 1.26.12
 
 require github.com/caddyserver/caddy/v2 v2.11.9
 

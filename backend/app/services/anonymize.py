@@ -10,33 +10,34 @@ import logging
 import re
 import threading
 from dataclasses import dataclass, field
+from typing import Any
 
 log = logging.getLogger(__name__)
 
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
-URL = re.compile(r"(?:https?://|www\.)\S+|\b(?:t\.me|vk\.com|github\.com|linkedin\.com|hh\.ru)/\S+", re.I)
+URL = re.compile(r"(?:https?://|www\.)\S+|\b(?:t\.me|vk\.com|github\.com|linkedin\.com|hh\.ru)/\S+", re.IGNORECASE)
 TELEGRAM = re.compile(r"(?<![\w.])@[A-Za-z][\w]{3,}")
 PHONE = re.compile(r"(?:\+7|\b8)[\s\-()]*\d{3}[\s\-()]*\d{3}[\s\-]*\d{2}[\s\-]*\d{2}\b|\+\d{1,3}[\s\-()]*\d[\d\s\-()]{7,}\d")
 BIRTH = re.compile(
     r"(?:дата\s+рождения|родил(?:ся|ась)|д\.?\s?р\.?|date\s+of\s+birth|born)\s*:?\s*[\w\s.,/-]{0,40}?\d{4}(?:\s*г(?:ода|\.)?)?",
-    re.I,
+    re.IGNORECASE,
 )
-AGE = re.compile(r"\b(?:возраст|age)\s*:?\s*\d{1,3}(?:\s*(?:год|года|лет|years?))?", re.I)
+AGE = re.compile(r"\b(?:возраст|age)\s*:?\s*\d{1,3}(?:\s*(?:год|года|лет|years?))?", re.IGNORECASE)
 SENSITIVE_LINE = re.compile(
     r"^.*\b(?:пол|gender|sex|семейное\s+положение|marital\s+status|дети|children|гражданство|citizenship|"
     r"национальность|nationality|вероисповедание|religion|женат|замужем|холост|не\s+замужем|разведен[а]?)\b.*$",
-    re.I | re.M,
+    re.IGNORECASE | re.MULTILINE,
 )
-ADDRESS_LINE = re.compile(r"^\s*(?:адрес|address|место\s+жительства|проживает)\s*:.*$", re.I | re.M)
+ADDRESS_LINE = re.compile(r"^\s*(?:адрес|address|место\s+жительства|проживает)\s*:.*$", re.IGNORECASE | re.MULTILINE)
 STREET = re.compile(
     r"\b(?:ул\.|улица|пр-т|проспект|пер\.|переулок|ш\.|шоссе|наб\.|набережная|бульвар|б-р)\s+[^,\n]{2,40}"
     r"(?:,\s*(?:д\.|дом)\s*\d+[\w/-]*)?(?:,\s*(?:корп\.|к\.|стр\.)\s*\w+)?(?:,\s*(?:кв\.|квартира)\s*\d+)?",
-    re.I,
+    re.IGNORECASE,
 )
 # Строка вида «Мужчина, 34 года, родился …» (формат hh.ru) скрывается целиком.
-GENDER_LINE = re.compile(r"^.*\b(?:мужчина|женщина|male|female)\b.*$", re.I | re.M)
+GENDER_LINE = re.compile(r"^.*\b(?:мужчина|женщина|male|female)\b.*$", re.IGNORECASE | re.MULTILINE)
 NAME_LINE = re.compile(r"^\s*([А-ЯЁA-Z][а-яёa-z\-]+(?:\s+[А-ЯЁA-Z][а-яёa-z\-]+){1,2})\s*$")
-NAME_LABEL = re.compile(r"^\s*(?:ФИО|Имя|Name)\s*:\s*(.+)$", re.I | re.M)
+NAME_LABEL = re.compile(r"^\s*(?:ФИО|Имя|Name)\s*:\s*(.+)$", re.IGNORECASE | re.MULTILINE)
 
 # Слова, с которых часто начинаются заголовки — это не имя.
 NOT_NAMES = {
@@ -80,7 +81,7 @@ def anonymize(text: str) -> AnonymizedText:
     out = sub(NAME_LABEL, "[ФИО]", out, "name")
     if name:
         parts = [p for p in re.split(r"\s+", name) if len(p) > 1]
-        full = re.compile(r"\s+".join(map(re.escape, parts)), re.I)
+        full = re.compile(r"\s+".join(map(re.escape, parts)), re.IGNORECASE)
         out = sub(full, "[ФИО]", out, "name")
         for part in parts:
             out = sub(re.compile(rf"\b{re.escape(part)}\b"), "[ФИО]", out, "name")
@@ -98,13 +99,13 @@ def anonymize(text: str) -> AnonymizedText:
     return AnonymizedText(text=out, name=name, removed=removed)
 
 
-_ner = None
+_ner: Any = None  # None — ещё не загружали, False — недоступна
 _ner_lock = threading.Lock()
 
 
 def _ner_models():
     """NER Natasha, если пакет установлен и не выключен (HRA_NER_ENABLED=false). Загружается один раз."""
-    global _ner
+    global _ner  # noqa: PLW0603
     from ..config import get_settings
 
     if not get_settings().ner_enabled:
@@ -115,7 +116,7 @@ def _ner_models():
                 from natasha import NewsEmbedding, NewsNERTagger, Segmenter
 
                 _ner = (Segmenter(), NewsNERTagger(NewsEmbedding()))
-            except Exception as exc:  # не установлен или не загрузился — остаются регулярные выражения
+            except Exception as exc:  # noqa: BLE001 — не установлен или не загрузился — остаются регулярные выражения
                 log.info("NER Natasha недоступна: %s", exc)
                 _ner = False
     return _ner or None

@@ -136,7 +136,7 @@ def pick_models(tpl: dict, available: list[str]) -> dict[str, str]:
     for role in ("fast", "strong"):
         chosen = ""
         for want in prefs.get(role, []):
-            want = want.lower()
+            want = want.lower()  # noqa: PLW2901
             # Точное совпадение важнее вхождения: «gigachat-2» не должен выбрать «gigachat-2-max».
             exact = [m for m in usable if m.lower() == want or m.lower().endswith("/" + want)]
             part = [m for m in usable if want in m.lower()]

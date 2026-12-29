@@ -6,7 +6,7 @@
 """
 import io
 import logging
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import Response
@@ -111,18 +111,18 @@ def _stored(c: Ctx) -> dict:
 def _out(raw: dict) -> PrefsOut:
     try:
         base = Prefs.model_validate({k: raw[k] for k in ("appearance", "ui") if k in raw})
-    except Exception:  # старые или повреждённые настройки не должны ломать вход
+    except Exception:  # noqa: BLE001 — старые или повреждённые настройки не должны ломать вход
         base = Prefs()
     return PrefsOut(**base.model_dump(), background_version=int(raw.get("background_version", 0) or 0))
 
 
 @router.get("/prefs", response_model=PrefsOut)
-def get_prefs(c: Ctx = Depends(ctx)):
+def get_prefs(c: Annotated[Ctx, Depends(ctx)]):
     return _out(_stored(c))
 
 
 @router.put("/prefs", response_model=PrefsOut)
-def put_prefs(body: Prefs, c: Ctx = Depends(ctx)):
+def put_prefs(body: Prefs, c: Annotated[Ctx, Depends(ctx)]):
     raw = _stored(c)
     if body.appearance.bg_mode == "image" and body.appearance.bg_image == "upload" and not raw.get("background_version"):
         raise HTTPException(400, "Сначала загрузите картинку")
@@ -144,9 +144,8 @@ def _normalize_image(data: bytes, square: int = 0) -> bytes:
             probe.verify()
         if fmt not in ("JPEG", "PNG", "WEBP"):
             raise HTTPException(400, "Подойдёт картинка JPG, PNG или WebP")
-        with Image.open(io.BytesIO(data)) as img:
-            img = ImageOps.exif_transpose(img)
-            img = img.convert("RGB")
+        with Image.open(io.BytesIO(data)) as src:
+            img = ImageOps.exif_transpose(src).convert("RGB")
             if square:
                 img = ImageOps.fit(img, (square, square))
             else:
@@ -155,11 +154,11 @@ def _normalize_image(data: bytes, square: int = 0) -> bytes:
             img.save(out, "WEBP", quality=82, method=4)
             return out.getvalue()
     except (UnidentifiedImageError, Image.DecompressionBombError, OSError, SyntaxError):
-        raise HTTPException(400, "Не удалось прочитать картинку")
+        raise HTTPException(400, "Не удалось прочитать картинку") from None
 
 
 @router.put("/background", response_model=PrefsOut)
-async def upload_background(file: UploadFile = File(...), c: Ctx = Depends(ctx)):
+async def upload_background(file: Annotated[UploadFile, File()], c: Annotated[Ctx, Depends(ctx)]):
     data = await file.read(MAX_BG_BYTES + 1)
     if len(data) > MAX_BG_BYTES:
         raise HTTPException(413, "Картинка больше 15 МБ")
@@ -177,19 +176,19 @@ async def upload_background(file: UploadFile = File(...), c: Ctx = Depends(ctx))
 
 
 @router.get("/background")
-def get_background(c: Ctx = Depends(ctx)):
+def get_background(c: Annotated[Ctx, Depends(ctx)]):
     if not _stored(c).get("background_version"):
         raise HTTPException(404, "Картинка не загружена")
     try:
         data = get_storage().get(_bg_key(c))
-    except Exception:
-        raise HTTPException(404, "Картинка не найдена")
+    except Exception:  # noqa: BLE001 — у каждого хранилища (папка, S3) свои исключения
+        raise HTTPException(404, "Картинка не найдена") from None
     # Своя картинка видна только её владельцу: кешируем в браузере, но не в общих прокси.
     return Response(data, media_type="image/webp", headers={"Cache-Control": "private, max-age=31536000"})
 
 
 @router.delete("/background", response_model=PrefsOut)
-def delete_background(c: Ctx = Depends(ctx)):
+def delete_background(c: Annotated[Ctx, Depends(ctx)]):
     try:
         get_storage().delete(_bg_key(c))
     except Exception:
@@ -218,7 +217,7 @@ def _avatar_key(c: Ctx) -> str:
 
 
 @router.put("/avatar", response_model=AvatarOut)
-async def upload_avatar(file: UploadFile = File(...), c: Ctx = Depends(ctx)):
+async def upload_avatar(file: Annotated[UploadFile, File()], c: Annotated[Ctx, Depends(ctx)]):
     data = await file.read(MAX_BG_BYTES + 1)
     if len(data) > MAX_BG_BYTES:
         raise HTTPException(413, "Картинка больше 15 МБ")
@@ -233,18 +232,18 @@ async def upload_avatar(file: UploadFile = File(...), c: Ctx = Depends(ctx)):
 
 
 @router.get("/avatar")
-def get_avatar(c: Ctx = Depends(ctx)):
+def get_avatar(c: Annotated[Ctx, Depends(ctx)]):
     if not _stored(c).get("avatar_version"):
         raise HTTPException(404, "Фото не загружено")
     try:
         data = get_storage().get(_avatar_key(c))
-    except Exception:
-        raise HTTPException(404, "Фото не найдено")
+    except Exception:  # noqa: BLE001 — у каждого хранилища (папка, S3) свои исключения
+        raise HTTPException(404, "Фото не найдено") from None
     return Response(data, media_type="image/webp", headers={"Cache-Control": "private, max-age=31536000"})
 
 
 @router.delete("/avatar", response_model=AvatarOut)
-def delete_avatar(c: Ctx = Depends(ctx)):
+def delete_avatar(c: Annotated[Ctx, Depends(ctx)]):
     try:
         get_storage().delete(_avatar_key(c))
     except Exception:

@@ -164,7 +164,7 @@ def test_revoked_token_disconnects(client, fake, fixture_text):
     fake.hh_access = "revoked-elsewhere"
     r = client.post(f"/api/vacancies/{v['id']}/sources/{src['id']}/search", json={"text": "python"})
     assert r.status_code == 409 and "заново" in r.json()["detail"]
-    s = [x for x in client.get("/api/sources").json() if x["id"] == src["id"]][0]
+    s = next(x for x in client.get("/api/sources").json() if x["id"] == src["id"])
     assert not s["connected"] and s["status"] == "error" and "заново" in s["status_error"]
 
 
@@ -185,7 +185,7 @@ def test_applicant_account_rejected(client, fake):
 
 
 def test_bad_code_and_tampered_state(client, fake):
-    src, url, done = _connect(client, code="wrong")
+    _, url, done = _connect(client, code="wrong")
     assert done.status_code == 409
     state = parse_qs(urlparse(url).query)["state"][0]
     bad = client.post("/api/sources/oauth/complete", json={"code": "good-code", "state": state[:-4] + "AAAA"})
@@ -195,7 +195,7 @@ def test_bad_code_and_tampered_state(client, fake):
 
 
 def test_state_bound_to_user_and_org(client, new_client, fake):
-    src, url, _ = _connect(client, code="wrong")
+    _, url, _ = _connect(client, code="wrong")
     state = parse_qs(urlparse(url).query)["state"][0]
     other = new_client()
     r = other.post("/api/sources/oauth/complete", json={"code": "good-code", "state": state})

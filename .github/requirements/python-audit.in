@@ -1,0 +1,4 @@
+# Прямые зависимости; python-audit.txt со всеми версиями и SHA-256 собирает из них pip-compile (и Dependabot):
+#   uv pip compile python-audit.in --python-version 3.13 --python-platform linux --generate-hashes -o python-audit.txt
+bandit[sarif]==1.9.4
+pip-audit==2.10.1

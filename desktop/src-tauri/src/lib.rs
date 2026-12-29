@@ -62,7 +62,8 @@ use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     webview::{Color, DownloadEvent, NewWindowResponse, PageLoadEvent},
-    AppHandle, Emitter, Manager, State, Theme, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent, Wry,
+    AppHandle, Emitter, Manager, State, Theme, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+    Wry,
 };
 use tauri_plugin_opener::OpenerExt;
 
@@ -311,7 +312,7 @@ fn mode_of(st: &AppState) -> UpdateMode {
 /// Подставить в настройки значения из политики.
 pub fn enforce(s: &mut Settings, p: &policy::Policy) {
     if let Some(u) = &p.server_url {
-        s.server_url = u.clone();
+        s.server_url.clone_from(u);
     }
     if let Some(c) = p.update_channel {
         s.channel = c;
@@ -338,7 +339,10 @@ pub fn check_locked(requested: Settings, p: &policy::Policy) -> Result<Settings,
 
 /// Можно ли записывать туда, где лежит программа: иначе обновление поставить нельзя.
 fn install_location_writable() -> bool {
-    let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) else {
+    let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(Path::to_path_buf))
+    else {
         return true;
     };
     let probe = dir.join(format!(".hra-write-test-{}", std::process::id()));
@@ -352,7 +356,10 @@ fn install_location_writable() -> bool {
 }
 
 /// Прокси из политики для запросов программы (обновления, проверка сервера).
-fn with_proxy(b: reqwest::ClientBuilder, app: &AppHandle) -> Result<reqwest::ClientBuilder, String> {
+fn with_proxy(
+    b: reqwest::ClientBuilder,
+    app: &AppHandle,
+) -> Result<reqwest::ClientBuilder, String> {
     match &app.state::<AppState>().policy.proxy_url {
         Some(p) => Ok(b.proxy(reqwest::Proxy::all(p).map_err(|e| format!("прокси {p}: {e}"))?)),
         None => Ok(b),
@@ -411,7 +418,9 @@ fn manifest_url(channel: Channel) -> String {
 }
 
 fn now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 /// Адрес сервера: https, либо http только для localhost (разработка).
@@ -421,7 +430,7 @@ pub fn validate_server_url(raw: &str) -> Result<String, String> {
         return Ok(String::new());
     }
     let url = Url::parse(raw).map_err(|_| "Неверный адрес сервера".to_string())?;
-    let local = matches!(url.host_str(), Some("localhost") | Some("127.0.0.1"));
+    let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1"));
     match url.scheme() {
         "https" => {}
         "http" if local => {}
@@ -437,12 +446,18 @@ pub fn validate_server_url(raw: &str) -> Result<String, String> {
 }
 
 fn same_origin(a: &Url, b: &Url) -> bool {
-    a.scheme() == b.scheme() && a.host_str() == b.host_str() && a.port_or_known_default() == b.port_or_known_default()
+    a.scheme() == b.scheme()
+        && a.host_str() == b.host_str()
+        && a.port_or_known_default() == b.port_or_known_default()
 }
 
 /// Пускать ли обновление в выбранном канале: только новее текущей версии, а в
 /// стабильном канале — только стабильные версии.
-pub fn accept_update(channel: Channel, current: &semver_like::Version, update: &semver_like::Version) -> bool {
+pub fn accept_update(
+    channel: Channel,
+    current: &semver_like::Version,
+    update: &semver_like::Version,
+) -> bool {
     update > current && (channel == Channel::Beta || update.pre.is_empty())
 }
 
@@ -457,28 +472,35 @@ pub fn check_asset(asset: &Asset, prefix: &str) -> Result<String, String> {
     let Some(rest) = asset.url.strip_prefix(prefix) else {
         return bad("файл не из релизов GitHub этого репозитория");
     };
-    if Url::parse(&asset.url).is_err() || rest.contains("..") || rest.contains('?') || rest.contains('#') {
+    if Url::parse(&asset.url).is_err()
+        || rest.contains("..")
+        || rest.contains('?')
+        || rest.contains('#')
+    {
         return bad("неверный адрес файла");
     }
     let name = rest.rsplit('/').next().unwrap_or("");
     let name_ok = !name.is_empty()
         && name.len() <= 128
         && !name.starts_with('.')
-        && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
     if !name_ok || rest.matches('/').count() != 1 {
         return bad("неверное имя файла");
     }
-    if asset.sha256.len() != 64 || !asset.sha256.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')) {
+    if asset.sha256.len() != 64
+        || !asset
+            .sha256
+            .chars()
+            .all(|c| matches!(c, '0'..='9' | 'a'..='f'))
+    {
         return bad("нет контрольной суммы SHA-256");
     }
     if asset.size == 0 || asset.size > MAX_INSTALLER {
         return bad("неверный размер файла");
     }
     Ok(name.to_string())
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 pub(crate) fn ensure_crypto() {
@@ -507,7 +529,10 @@ fn describe(e: &reqwest::Error) -> String {
 async fn probe_server(app: &AppHandle, url: &str) -> Result<(), String> {
     ensure_crypto();
     let client = with_proxy(reqwest::Client::builder(), app)?
-        .user_agent(format!("HR-Assistant-Desktop/{}", app.package_info().version))
+        .user_agent(format!(
+            "HR-Assistant-Desktop/{}",
+            app.package_info().version
+        ))
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(20))
         .build()
@@ -558,11 +583,17 @@ async fn start_local(app: &AppHandle) -> Result<(), String> {
     let st = app.state::<AppState>();
     let running = {
         let mut eng = st.engine.lock().unwrap();
-        let alive = eng.as_mut().map(|r| matches!(r.child.try_wait(), Ok(None))).unwrap_or(false);
+        let alive = eng
+            .as_mut()
+            .is_some_and(|r| matches!(r.child.try_wait(), Ok(None)));
         if !alive {
-            *eng = Some(engine::spawn(app).map_err(|e| format!("Не удалось запустить программу: {e}"))?);
+            *eng = Some(
+                engine::spawn(app).map_err(|e| format!("Не удалось запустить программу: {e}"))?,
+            );
         }
-        eng.as_ref().map(|r| (r.base.clone(), r.login_url())).unwrap()
+        eng.as_ref()
+            .map(|r| (r.base.clone(), r.login_url()))
+            .unwrap()
     };
     let (base, login) = running;
     let ready = engine::wait_ready(&base, || {
@@ -578,12 +609,23 @@ async fn start_local(app: &AppHandle) -> Result<(), String> {
         stop_local(&st);
         let log = engine::log_path(app);
         let tail = engine::log_tail(&log);
-        let detail = if tail.is_empty() { String::new() } else { format!("\n\n{tail}") };
-        return Err(format!("Не удалось запустить программу: {e}. Журнал: {}{detail}", log.display()));
+        let detail = if tail.is_empty() {
+            String::new()
+        } else {
+            format!("\n\n{tail}")
+        };
+        return Err(format!(
+            "Не удалось запустить программу: {e}. Журнал: {}{detail}",
+            log.display()
+        ));
     }
-    let origin: Url = base.parse().map_err(|_| "неверный адрес движка".to_string())?;
+    let origin: Url = base
+        .parse()
+        .map_err(|_| "неверный адрес движка".to_string())?;
     *st.allowed.lock().unwrap() = Some(origin);
-    let url: Url = login.parse().map_err(|_| "неверный адрес движка".to_string())?;
+    let url: Url = login
+        .parse()
+        .map_err(|_| "неверный адрес движка".to_string())?;
     navigate_main(app, url).map_err(|e| e.to_string())
 }
 
@@ -598,7 +640,10 @@ fn http_client(app: &AppHandle) -> Result<reqwest::Client, String> {
     let https_only = !cfg!(debug_assertions);
     ensure_crypto();
     with_proxy(reqwest::Client::builder(), app)?
-        .user_agent(format!("HR-Assistant-Desktop/{}", app.package_info().version))
+        .user_agent(format!(
+            "HR-Assistant-Desktop/{}",
+            app.package_info().version
+        ))
         .https_only(https_only)
         .redirect(reqwest::redirect::Policy::custom(move |a| {
             if a.previous().len() >= 5 {
@@ -616,7 +661,12 @@ fn http_client(app: &AppHandle) -> Result<reqwest::Client, String> {
 }
 
 async fn fetch_manifest(client: &reqwest::Client, url: &str) -> Result<Manifest, String> {
-    let mut resp = client.get(url).send().await.and_then(|r| r.error_for_status()).map_err(|e| e.to_string())?;
+    let mut resp = client
+        .get(url)
+        .send()
+        .await
+        .and_then(reqwest::Response::error_for_status)
+        .map_err(|e| e.to_string())?;
     let mut body = Vec::new();
     while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
         body.extend_from_slice(&chunk);
@@ -640,8 +690,12 @@ async fn download_verified(
     let part = dir.join(format!("{name}.part"));
     let dest = dir.join(name);
     let result = async {
-        let mut resp =
-            client.get(&asset.url).send().await.and_then(|r| r.error_for_status()).map_err(|e| e.to_string())?;
+        let mut resp = client
+            .get(&asset.url)
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(|e| e.to_string())?;
         if resp.content_length().is_some_and(|n| n != asset.size) {
             return Err("размер файла не совпадает с манифестом".to_string());
         }
@@ -661,7 +715,7 @@ async fn download_verified(
         if done != asset.size {
             return Err("файл скачан не полностью".to_string());
         }
-        if hex(&hasher.finalize()) != asset.sha256 {
+        if engine::hex(&hasher.finalize()) != asset.sha256 {
             return Err("контрольная сумма SHA-256 не совпала".to_string());
         }
         fs::rename(&part, &dest).map_err(|e| e.to_string())
@@ -675,7 +729,10 @@ async fn download_verified(
 }
 
 fn load_settings(path: &PathBuf) -> Settings {
-    fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    fs::read(path)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
 }
 
 fn save_settings_file(path: &PathBuf, s: &Settings) -> Result<(), String> {
@@ -704,8 +761,12 @@ fn snapshot(app: &AppHandle, st: &AppState) -> StateOut {
         server_error: settings.tr(&st.server_error.lock().unwrap()),
         connecting: st.connecting.load(Ordering::SeqCst),
         maximized: st.maximized.load(Ordering::SeqCst),
-        mode: if settings.server_url.is_empty() { "local" } else { "server" },
-        local_available: engine::engine_dir(app).map(|d| d.join("web").is_dir()).unwrap_or(false),
+        mode: if settings.server_url.is_empty() {
+            "local"
+        } else {
+            "server"
+        },
+        local_available: engine::engine_dir(app).is_ok_and(|d| d.join("web").is_dir()),
         update_mode: mode_of(st),
         locked: st.policy.locked(),
         managed: !st.policy.is_empty(),
@@ -724,7 +785,7 @@ fn emit_state(app: &AppHandle) {
     // Пункты берём копией: их методы ждут главный поток, а он сам может ждать эту блокировку.
     let settings_items = st.settings_items.lock().unwrap().clone();
     let install_item = st.install_item.lock().unwrap().clone();
-    for item in settings_items.iter() {
+    for item in &settings_items {
         let _ = item.set_enabled(started);
     }
     if let Some(item) = install_item.as_ref() {
@@ -735,8 +796,14 @@ fn emit_state(app: &AppHandle) {
         }));
     }
     #[cfg(debug_assertions)]
-    eprintln!("update-state: {:?} available={:?} ready={:?} error={:?} server_error={:?}", out.phase,
-              out.available.as_ref().map(|a| &a.version), out.ready_version, out.error, out.server_error);
+    eprintln!(
+        "update-state: {:?} available={:?} ready={:?} error={:?} server_error={:?}",
+        out.phase,
+        out.available.as_ref().map(|a| &a.version),
+        out.ready_version,
+        out.error,
+        out.server_error
+    );
     push_to_page(app, &out, None);
     let _ = app.emit("update-state", out);
 }
@@ -744,7 +811,9 @@ fn emit_state(app: &AppHandle) {
 /// Передать состояние интерфейсу рабочего места (страница движка или сервера команд Tauri не получает).
 /// reply — ответ на команду страницы: номер запроса и ошибка (пусто — выполнено).
 fn push_to_page(app: &AppHandle, out: &StateOut, reply: Option<(&str, &str)>) {
-    let Some(w) = app.get_webview_window(MAIN) else { return };
+    let Some(w) = app.get_webview_window(MAIN) else {
+        return;
+    };
     if app.state::<AppState>().allowed.lock().unwrap().is_none() {
         return;
     }
@@ -752,7 +821,9 @@ fn push_to_page(app: &AppHandle, out: &StateOut, reply: Option<(&str, &str)>) {
     if let Some((id, error)) = reply {
         msg["reply"] = serde_json::json!({ "id": id, "error": error });
     }
-    let _ = w.eval(format!("window.__hraDesktopState && window.__hraDesktopState({msg})"));
+    let _ = w.eval(format!(
+        "window.__hraDesktopState && window.__hraDesktopState({msg})"
+    ));
 }
 
 /// Команда интерфейса рабочего места: переход на /__desktop/<команда>?id=…&… (страница остаётся на месте).
@@ -789,15 +860,22 @@ fn bridge(app: &AppHandle, u: &Url) {
                 s.check_on_start = v;
             }
             if let Some(url) = q.get("server_url") {
-                s.server_url = url.clone();
+                s.server_url.clone_from(url);
             }
             apply_settings(app, &st, s).map(|_| ())
         }
         // Кнопки заголовка окна: рамку Windows программа не показывает.
-        "win" => window_op(app, q.get("op").map(String::as_str).unwrap_or("")),
+        "win" => window_op(app, q.get("op").map_or("", String::as_str)),
         "look" => {
-            let value = |k: &str| q.get(k).map(|v| serde_json::Value::String(v.clone())).unwrap_or_default();
-            match (serde_json::from_value(value("language")), serde_json::from_value(value("theme"))) {
+            let value = |k: &str| {
+                q.get(k)
+                    .map(|v| serde_json::Value::String(v.clone()))
+                    .unwrap_or_default()
+            };
+            match (
+                serde_json::from_value(value("language")),
+                serde_json::from_value(value("theme")),
+            ) {
                 (Ok(language), Ok(theme)) => set_look(app, &st, language, theme),
                 _ => Err("Неизвестная команда программы".into()),
             }
@@ -841,7 +919,7 @@ fn bridge(app: &AppHandle, u: &Url) {
         }
         #[cfg(debug_assertions)]
         "debug-log" => {
-            eprintln!("page: {}", q.get("msg").map(String::as_str).unwrap_or(""));
+            eprintln!("page: {}", q.get("msg").map_or("", String::as_str));
             Ok(())
         }
         _ => Err("Неизвестная команда программы".into()),
@@ -857,7 +935,9 @@ fn reply(app: &AppHandle, id: &str, error: &str) {
 
 /// Кнопки заголовка окна: свернуть, развернуть или восстановить, закрыть (спрятать в трей, как крестик рамки).
 fn window_op(app: &AppHandle, op: &str) -> Result<(), String> {
-    let Some(w) = app.get_webview_window(MAIN) else { return Ok(()) };
+    let Some(w) = app.get_webview_window(MAIN) else {
+        return Ok(());
+    };
     match op {
         "minimize" => w.minimize(),
         "maximize" if w.is_maximized().unwrap_or(false) => w.unmaximize(),
@@ -887,7 +967,8 @@ fn set_look(app: &AppHandle, st: &AppState, language: Language, theme: Look) -> 
         s.theme = theme;
         s.clone()
     };
-    save_settings_file(&st.config_path, &new).map_err(|e| format!("Не удалось сохранить настройки: {e}"))?;
+    save_settings_file(&st.config_path, &new)
+        .map_err(|e| format!("Не удалось сохранить настройки: {e}"))?;
     for w in app.webview_windows().values() {
         let _ = w.set_theme(new.window_theme());
     }
@@ -925,14 +1006,21 @@ async fn check(app: AppHandle, force_download: bool) {
     }
     if let Err(e) = result {
         set_phase(&app, |u| {
-            u.phase = if u.pending.is_some() { Phase::Ready } else { Phase::Idle };
+            u.phase = if u.pending.is_some() {
+                Phase::Ready
+            } else {
+                Phase::Idle
+            };
             u.error = e;
             u.last_check = Some(now());
         });
     }
-    app.state::<AppState>().checking.store(false, Ordering::SeqCst);
+    app.state::<AppState>()
+        .checking
+        .store(false, Ordering::SeqCst);
 }
 
+#[allow(clippy::too_many_lines)] // один сценарий: проверить, скачать, сверить, поставить
 async fn check_inner(app: &AppHandle, force_download: bool) -> Result<(), String> {
     let (channel, auto) = {
         let s = app.state::<AppState>().settings.lock().unwrap().clone();
@@ -941,7 +1029,11 @@ async fn check_inner(app: &AppHandle, force_download: bool) -> Result<(), String
     // Программу поставил администратор: обновление скачивать незачем, поставить его можно только с правами
     // администратора. Программа лишь сообщает о новой версии.
     let notify_only = mode_of(&app.state::<AppState>()) == UpdateMode::Notify;
-    let (auto, force_download) = if notify_only { (false, false) } else { (auto, force_download) };
+    let (auto, force_download) = if notify_only {
+        (false, false)
+    } else {
+        (auto, force_download)
+    };
     set_phase(app, |u| {
         u.phase = Phase::Checking;
         u.error.clear();
@@ -964,7 +1056,11 @@ async fn check_inner(app: &AppHandle, force_download: bool) -> Result<(), String
         set_phase(app, |u| {
             u.available = None;
             u.last_check = Some(now());
-            u.phase = if u.pending.is_some() { Phase::Ready } else { Phase::Idle };
+            u.phase = if u.pending.is_some() {
+                Phase::Ready
+            } else {
+                Phase::Idle
+            };
         });
         return Ok(());
     }
@@ -975,18 +1071,29 @@ async fn check_inner(app: &AppHandle, force_download: bool) -> Result<(), String
         .ok_or_else(|| format!("В версии {remote} нет файла для этой системы"))?;
     let name = check_asset(&asset, &download_prefix())?;
     let version = remote.to_string();
-    applog::info!("Обновления: в канале {} доступна версия {version}", channel.as_str());
-    let info = UpdateInfo { version: version.clone(), notes: manifest.notes.clone(), date: manifest.pub_date.clone() };
+    applog::info!(
+        "Обновления: в канале {} доступна версия {version}",
+        channel.as_str()
+    );
+    let info = UpdateInfo {
+        version: version.clone(),
+        notes: manifest.notes.clone(),
+        date: manifest.pub_date.clone(),
+    };
     let already = {
         let st = app.state::<AppState>();
         let u = st.upd.lock().unwrap();
-        u.pending.as_ref().map(|p| p.version == version).unwrap_or(false)
+        u.pending.as_ref().is_some_and(|p| p.version == version)
     };
     if already || !(auto || force_download) {
         set_phase(app, |u| {
             u.available = Some(info);
             u.last_check = Some(now());
-            u.phase = if u.pending.is_some() { Phase::Ready } else { Phase::Idle };
+            u.phase = if u.pending.is_some() {
+                Phase::Ready
+            } else {
+                Phase::Idle
+            };
         });
         return Ok(());
     }
@@ -999,7 +1106,11 @@ async fn check_inner(app: &AppHandle, force_download: bool) -> Result<(), String
         u.downloaded = 0;
         u.total = Some(asset.size);
     });
-    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("updates");
+    let dir = app
+        .path()
+        .app_cache_dir()
+        .map_err(|e| e.to_string())?
+        .join("updates");
     let progress_app = app.clone();
     let mut last_emit = 0u64;
     let path = download_verified(&client, &asset, &dir, &name, move |done, total| {
@@ -1032,7 +1143,9 @@ fn is_app_page(u: &Url) -> bool {
 }
 
 fn show_in_main(app: &AppHandle, server_url: &str) -> tauri::Result<()> {
-    let url: Url = server_url.parse().map_err(|_| tauri::Error::InvalidWebviewUrl("server_url"))?;
+    let url: Url = server_url
+        .parse()
+        .map_err(|_| tauri::Error::InvalidWebviewUrl("server_url"))?;
     *app.state::<AppState>().allowed.lock().unwrap() = Some(url.clone());
     navigate_main(app, url)
 }
@@ -1072,7 +1185,7 @@ fn show_start_page(app: &AppHandle) -> tauri::Result<()> {
     let Some(w) = app.get_webview_window(MAIN) else {
         return create_main(app).map(|_| ());
     };
-    if !w.url().map(|u| is_app_page(&u)).unwrap_or(false) {
+    if !w.url().is_ok_and(|u| is_app_page(&u)) {
         if let Some(url) = app_page(app, "start.html") {
             w.navigate(url)?;
         }
@@ -1103,7 +1216,12 @@ fn create_main(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
             "window.__HRA_DESKTOP__ = true; window.__HRA_TITLEBAR__ = true; window.__HRA_LOOK__ = {look};"
         ));
     // Прокси из политики администратора.
-    let proxy = app.state::<AppState>().policy.proxy_url.as_deref().and_then(|p| Url::parse(p).ok());
+    let proxy = app
+        .state::<AppState>()
+        .policy
+        .proxy_url
+        .as_deref()
+        .and_then(|p| Url::parse(p).ok());
     let builder = match proxy {
         Some(p) => builder.proxy_url(p),
         None => builder,
@@ -1138,13 +1256,15 @@ fn create_main(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
                 if is_app_page(page.url()) {
                     native_frame(w.app_handle(), false);
                 } else {
-                    let _ = w.eval(format!("window.__hraTitlebar || location.assign('{BRIDGE_PREFIX}frame')"));
+                    let _ = w.eval(format!(
+                        "window.__hraTitlebar || location.assign('{BRIDGE_PREFIX}frame')"
+                    ));
                 }
             }
         })
         .on_new_window(move |u, _features| {
             let allowed = nw.state::<AppState>().allowed.lock().unwrap().clone();
-            let inside = allowed.map(|b| same_origin(&u, &b)).unwrap_or(false);
+            let inside = allowed.is_some_and(|b| same_origin(&u, &b));
             if !inside && matches!(u.scheme(), "http" | "https" | "mailto") {
                 let _ = opener_nw.opener().open_url(u.as_str(), None::<&str>);
             }
@@ -1155,8 +1275,12 @@ fn create_main(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
                 if let Some(dir) = &downloads {
                     let name = destination
                         .file_name()
-                        .map(|n| n.to_owned())
-                        .or_else(|| url.path_segments().and_then(|mut s| s.next_back()).map(|n| n.into()))
+                        .map(std::borrow::ToOwned::to_owned)
+                        .or_else(|| {
+                            url.path_segments()
+                                .and_then(|mut s| s.next_back())
+                                .map(std::convert::Into::into)
+                        })
                         .unwrap_or_else(|| "download".into());
                     *destination = dir.join(name);
                 }
@@ -1175,7 +1299,9 @@ fn open_settings(app: &AppHandle, section: &str) -> tauri::Result<()> {
         show_main(app);
         return Ok(());
     };
-    let fallback = app_page(app, "settings.html").map(|u| u.to_string()).unwrap_or_default();
+    let fallback = app_page(app, "settings.html")
+        .map(|u| u.to_string())
+        .unwrap_or_default();
     let section = serde_json::to_string(section).unwrap_or_default();
     let fallback = serde_json::to_string(&fallback).unwrap_or_default();
     w.eval(format!(
@@ -1211,9 +1337,14 @@ fn localized<T>(state: &AppState, r: Result<T, String>) -> Result<T, String> {
 }
 
 #[tauri::command]
-fn save_settings(app: AppHandle, state: State<'_, AppState>, settings: serde_json::Value) -> Result<StateOut, String> {
+fn save_settings(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    settings: serde_json::Value,
+) -> Result<StateOut, String> {
     let current = state.settings.lock().unwrap().clone();
-    let result = settings_from_page(settings, &current).and_then(|s| apply_settings(&app, &state, s));
+    let result =
+        settings_from_page(settings, &current).and_then(|s| apply_settings(&app, &state, s));
     localized(&state, result)
 }
 
@@ -1229,7 +1360,10 @@ fn settings_from_page(mut v: serde_json::Value, current: &Settings) -> Result<Se
     if let Some(o) = v.as_object_mut() {
         for k in ["check_on_start", "language", "theme"] {
             if !o.contains_key(k) {
-                o.insert(k.into(), serde_json::to_value(current).unwrap_or_default()[k].clone());
+                o.insert(
+                    k.into(),
+                    serde_json::to_value(current).unwrap_or_default()[k].clone(),
+                );
             }
         }
     }
@@ -1242,11 +1376,22 @@ fn skip_update(state: State<'_, AppState>) {
     state.skip_startup.store(true, Ordering::SeqCst);
 }
 
-fn apply_settings(app: &AppHandle, state: &AppState, settings: Settings) -> Result<StateOut, String> {
+fn apply_settings(
+    app: &AppHandle,
+    state: &AppState,
+    settings: Settings,
+) -> Result<StateOut, String> {
     let server_url = validate_server_url(&settings.server_url)?;
-    let new = check_locked(Settings { server_url, ..settings }, &state.policy)?;
+    let new = check_locked(
+        Settings {
+            server_url,
+            ..settings
+        },
+        &state.policy,
+    )?;
     let old = state.settings.lock().unwrap().clone();
-    save_settings_file(&state.config_path, &new).map_err(|e| format!("Не удалось сохранить настройки: {e}"))?;
+    save_settings_file(&state.config_path, &new)
+        .map_err(|e| format!("Не удалось сохранить настройки: {e}"))?;
     *state.settings.lock().unwrap() = new.clone();
 
     if new.channel != old.channel {
@@ -1281,7 +1426,10 @@ fn retry_open(app: AppHandle) {
 /// Адрес сервера потом меняют в настройках запущенной программы («Настройки → Программа»).
 #[tauri::command]
 fn use_local(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
-    let s = Settings { server_url: String::new(), ..state.settings.lock().unwrap().clone() };
+    let s = Settings {
+        server_url: String::new(),
+        ..state.settings.lock().unwrap().clone()
+    };
     localized(&state, apply_settings(&app, &state, s).map(|_| ()))
 }
 
@@ -1289,7 +1437,9 @@ fn use_local(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
 fn open_logs(app: &AppHandle) -> Result<(), String> {
     let dir = app.state::<AppState>().log_dir.clone();
     let _ = fs::create_dir_all(&dir);
-    app.opener().open_path(dir.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
+    app.opener()
+        .open_path(dir.to_string_lossy(), None::<&str>)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1397,7 +1547,9 @@ async fn update_before_start(app: &AppHandle) -> bool {
             }
             // Ответа нет слишком долго: не держать человека, проверка продолжится в фоне.
             // Если обновление уже скачивается, ждём его (на странице есть «Открыть без обновления»).
-            if started.elapsed() > STARTUP_CHECK_TIMEOUT && st.upd.lock().unwrap().phase != Phase::Downloading {
+            if started.elapsed() > STARTUP_CHECK_TIMEOUT
+                && st.upd.lock().unwrap().phase != Phase::Downloading
+            {
                 return false;
             }
             tokio::time::sleep(Duration::from_millis(200)).await;
@@ -1445,30 +1597,41 @@ fn install_if_idle(app: &AppHandle, idle: Duration) {
         return;
     }
     // Окно спрятано в трей — новая версия тоже запустится в трее.
-    let hidden = app.get_webview_window(MAIN).map(|w| !w.is_visible().unwrap_or(true)).unwrap_or(true);
+    let hidden = app
+        .get_webview_window(MAIN)
+        .map_or(true, |w| !w.is_visible().unwrap_or(true));
     if hidden {
         let _ = fs::create_dir_all(st.start_hidden_mark.parent().unwrap_or(Path::new(".")));
         let _ = fs::write(&st.start_hidden_mark, now().to_string());
     }
-    if !try_install_pending(app, &format!("в простое ({} мин без действий)", idle.as_secs() / 60)) && hidden {
+    if !try_install_pending(
+        app,
+        &format!("в простое ({} мин без действий)", idle.as_secs() / 60),
+    ) && hidden
+    {
         let _ = fs::remove_file(&st.start_hidden_mark);
     }
 }
 
 /// Метка «запуститься в трее» свежая: записана не раньше START_HIDDEN_FOR назад.
 pub fn start_hidden_fresh(mark: &str, now: u64) -> bool {
-    mark.trim().parse::<u64>().map(|t| t <= now && now - t <= START_HIDDEN_FOR).unwrap_or(false)
+    mark.trim()
+        .parse::<u64>()
+        .is_ok_and(|t| t <= now && now - t <= START_HIDDEN_FOR)
 }
 
 /// Прочитать и удалить метку «запуститься в трее».
 fn take_start_hidden(path: &Path) -> bool {
-    let Ok(mark) = fs::read_to_string(path) else { return false };
+    let Ok(mark) = fs::read_to_string(path) else {
+        return false;
+    };
     let _ = fs::remove_file(path);
     start_hidden_fresh(&mark, now())
 }
 
 /// Сколько секунд компьютером не пользуются (мышь, клавиатура). Только Windows.
 #[cfg(windows)]
+#[allow(unsafe_code)] // единственные вызовы Windows API напрямую
 fn idle_seconds() -> Option<u64> {
     #[repr(C)]
     struct LastInputInfo {
@@ -1483,7 +1646,10 @@ fn idle_seconds() -> Option<u64> {
     extern "system" {
         fn GetTickCount() -> u32;
     }
-    let mut info = LastInputInfo { cb_size: std::mem::size_of::<LastInputInfo>() as u32, dw_time: 0 };
+    let mut info = LastInputInfo {
+        cb_size: u32::try_from(std::mem::size_of::<LastInputInfo>()).ok()?,
+        dw_time: 0,
+    };
     // SAFETY: структура нужного размера, функции только читают системные счётчики.
     let (ok, tick) = unsafe { (GetLastInputInfo(&mut info), GetTickCount()) };
     (ok != 0).then(|| u64::from(tick.wrapping_sub(info.dw_time)) / 1000)
@@ -1500,7 +1666,11 @@ fn idle_seconds() -> Option<u64> {
 pub fn key_site(u: &Url) -> bool {
     u.scheme() == "https"
         && u.username().is_empty()
-        && u.host_str().is_some_and(|h| KEY_SITES.iter().any(|s| h == *s || h.ends_with(&format!(".{s}"))))
+        && u.host_str().is_some_and(|h| {
+            KEY_SITES
+                .iter()
+                .any(|s| h == *s || h.ends_with(&format!(".{s}")))
+        })
 }
 
 /// Скопированный текст из служебного адреса окна ключа: https://hra-key.invalid/?k=…
@@ -1508,14 +1678,18 @@ pub fn key_capture(u: &Url) -> Option<String> {
     if u.host_str() != Some(KEY_CAPTURE_HOST) {
         return None;
     }
-    let text = u.query_pairs().find(|(k, _)| k == "k").map(|(_, v)| v.trim().to_string())?;
-    (!text.is_empty() && text.len() <= 4096 && !text.chars().any(char::is_whitespace)).then_some(text)
+    let text = u
+        .query_pairs()
+        .find(|(k, _)| k == "k")
+        .map(|(_, v)| v.trim().to_string())?;
+    (!text.is_empty() && text.len() <= 4096 && !text.chars().any(char::is_whitespace))
+        .then_some(text)
 }
 
 /// Скрипт окна ключа: только на сайтах провайдеров, только в главном фрейме. Замечает, что человек
 /// скопировал (кнопкой «Копировать» на странице или Ctrl+C), и переходит на служебный адрес
 /// (переход отменяется, страница остаётся на месте).
-const KEY_SCRIPT: &str = r#"(() => {
+const KEY_SCRIPT: &str = r"(() => {
   if (window.top !== window || window.__hraKeyHook) return;
   if (!/(^|\.)(sber\.ru|yandex\.cloud|cloud\.ru)$/.test(location.hostname)) return;
   window.__hraKeyHook = true;
@@ -1537,7 +1711,7 @@ const KEY_SCRIPT: &str = r#"(() => {
     if (!t) t = String(window.getSelection() || '');
     setTimeout(() => { send(pending || t); pending = ''; }, 0);
   });
-})();"#;
+})();";
 
 /// Открыть страницу ключа в окне программы (или в уже открытом окне ключа).
 fn open_key_window(app: &AppHandle, url: Url) -> tauri::Result<()> {
@@ -1549,7 +1723,12 @@ fn open_key_window(app: &AppHandle, url: Url) -> tauri::Result<()> {
     }
     let nav = app.clone();
     let nw = app.clone();
-    let proxy = app.state::<AppState>().policy.proxy_url.as_deref().and_then(|p| Url::parse(p).ok());
+    let proxy = app
+        .state::<AppState>()
+        .policy
+        .proxy_url
+        .as_deref()
+        .and_then(|p| Url::parse(p).ok());
     let settings = app.state::<AppState>().settings.lock().unwrap().clone();
     let builder = WebviewWindowBuilder::new(app, KEYS, WebviewUrl::External(url))
         .title(settings.tr("Ключ провайдера ИИ — скопируйте его, и он появится в программе"))
@@ -1565,7 +1744,10 @@ fn open_key_window(app: &AppHandle, url: Url) -> tauri::Result<()> {
         .on_navigation(move |u| {
             if let Some(text) = key_capture(u) {
                 // Только со страницы провайдера, открытой в этом окне.
-                let from_site = nav.get_webview_window(KEYS).and_then(|w| w.url().ok()).is_some_and(|c| key_site(&c));
+                let from_site = nav
+                    .get_webview_window(KEYS)
+                    .and_then(|w| w.url().ok())
+                    .is_some_and(|c| key_site(&c));
                 if from_site {
                     let app = nav.clone();
                     tauri::async_runtime::spawn(async move { deliver_key(&app, &text) });
@@ -1594,16 +1776,22 @@ fn deliver_key(app: &AppHandle, text: &str) {
     if app.state::<AppState>().allowed.lock().unwrap().is_none() {
         return;
     }
-    let Some(w) = app.get_webview_window(MAIN) else { return };
+    let Some(w) = app.get_webview_window(MAIN) else {
+        return;
+    };
     let arg = serde_json::to_string(text).unwrap_or_default();
-    let _ = w.eval(format!("window.__hraDesktopKey && window.__hraDesktopKey({arg})"));
+    let _ = w.eval(format!(
+        "window.__hraDesktopKey && window.__hraDesktopKey({arg})"
+    ));
     applog::info!("Окно ключа: скопированный текст передан форме");
 }
 
 /// Показать главное окно: из трея или при повторном запуске программы. Окно разворачивается,
 /// если было свёрнуто, и выходит вперёд.
 fn show_main(app: &AppHandle) {
-    app.state::<AppState>().start_hidden.store(false, Ordering::SeqCst);
+    app.state::<AppState>()
+        .start_hidden
+        .store(false, Ordering::SeqCst);
     let w = match app.get_webview_window(MAIN) {
         Some(w) => w,
         None => match create_main(app) {
@@ -1630,7 +1818,8 @@ fn quit(app: &AppHandle) {
 /// Меню значка у часов: всё, что раньше было в строке меню окна. «Настройки…» и «Проверить обновления»
 /// доступны, только когда рабочее место открыто, «Установить обновление» — когда оно скачано (emit_state).
 fn tray_menu(app: &AppHandle, st: &AppState, s: &Settings) -> tauri::Result<Menu<Wry>> {
-    let item = |id: &str, text: &str, on: bool| MenuItem::with_id(app, id, s.tr(text), on, None::<&str>);
+    let item =
+        |id: &str, text: &str, on: bool| MenuItem::with_id(app, id, s.tr(text), on, None::<&str>);
     let started = st.allowed.lock().unwrap().is_some();
     let settings = item("settings", "Настройки…", started)?;
     let check = item("check", "Проверить обновления", started)?;
@@ -1651,7 +1840,10 @@ fn tray_menu(app: &AppHandle, st: &AppState, s: &Settings) -> tauri::Result<Menu
         ],
     )?;
     let old = (
-        std::mem::replace(&mut *st.settings_items.lock().unwrap(), vec![settings, check]),
+        std::mem::replace(
+            &mut *st.settings_items.lock().unwrap(),
+            vec![settings, check],
+        ),
         st.install_item.lock().unwrap().replace(install),
     );
     drop(old); // уже без блокировок
@@ -1668,8 +1860,15 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| match event {
-            TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. }
-            | TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } => show_main(tray.app_handle()),
+            TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            }
+            | TrayIconEvent::DoubleClick {
+                button: MouseButton::Left,
+                ..
+            } => show_main(tray.app_handle()),
             _ => {}
         });
     if let Some(icon) = app.default_window_icon() {
@@ -1681,6 +1880,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+#[allow(clippy::too_many_lines)] // сборка программы Tauri: плагины, команды, обработчики окна
 pub fn run() {
     tauri::Builder::default()
         // Первым: вторая копия программы передаёт управление первой и сразу закрывается,
@@ -1704,9 +1904,15 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
             let config_path = app.path().app_config_dir()?.join("settings.json");
-            let log_dir = app.path().app_log_dir().unwrap_or_else(|_| std::env::temp_dir());
+            let log_dir = app
+                .path()
+                .app_log_dir()
+                .unwrap_or_else(|_| std::env::temp_dir());
             applog::init(&log_dir);
-            crashes::install_hook(crashes::dir(&log_dir), handle.package_info().version.to_string());
+            crashes::install_hook(
+                crashes::dir(&log_dir),
+                handle.package_info().version.to_string(),
+            );
             let (policy, sources, problems) = policy::load();
             let install_writable = install_location_writable();
             applog::info!(
@@ -1714,8 +1920,16 @@ pub fn run() {
                 handle.package_info().version,
                 std::env::consts::OS,
                 std::env::consts::ARCH,
-                if sources.is_empty() { "нет".to_string() } else { sources.join(", ") },
-                if install_writable { "да" } else { "нет (обновления ставит администратор)" }
+                if sources.is_empty() {
+                    "нет".to_string()
+                } else {
+                    sources.join(", ")
+                },
+                if install_writable {
+                    "да"
+                } else {
+                    "нет (обновления ставит администратор)"
+                }
             );
             for p in &problems {
                 applog::warn!("Политика: {p}");
@@ -1800,14 +2014,21 @@ pub fn run() {
         })
         // Крестик прячет окно в трей: программа и движок работают дальше.
         .on_window_event(|w, event| match event {
-            WindowEvent::CloseRequested { api, .. } if w.label() == MAIN && !QUITTING.load(Ordering::SeqCst) => {
+            WindowEvent::CloseRequested { api, .. }
+                if w.label() == MAIN && !QUITTING.load(Ordering::SeqCst) =>
+            {
                 api.prevent_close();
                 let _ = w.hide();
             }
             WindowEvent::Resized(_) if w.label() == MAIN => {
                 let max = w.is_maximized().unwrap_or(false);
                 let app = w.app_handle().clone();
-                if app.state::<AppState>().maximized.swap(max, Ordering::SeqCst) != max {
+                if app
+                    .state::<AppState>()
+                    .maximized
+                    .swap(max, Ordering::SeqCst)
+                    != max
+                {
                     tauri::async_runtime::spawn(async move { emit_state(&app) });
                 }
             }
@@ -1828,7 +2049,13 @@ pub fn run() {
                 let _ = install(app, &st, true);
             }
             "browser" => {
-                let url = app.state::<AppState>().settings.lock().unwrap().server_url.clone();
+                let url = app
+                    .state::<AppState>()
+                    .settings
+                    .lock()
+                    .unwrap()
+                    .server_url
+                    .clone();
                 if url.is_empty() {
                     let _ = open_settings(app, "app");
                 } else {
@@ -1863,17 +2090,37 @@ mod tests {
     #[test]
     fn stable_channel_never_takes_beta() {
         assert!(accept_update(Channel::Stable, &v("0.2.0"), &v("0.2.1")));
-        assert!(!accept_update(Channel::Stable, &v("0.2.0"), &v("0.3.0-beta.1")));
+        assert!(!accept_update(
+            Channel::Stable,
+            &v("0.2.0"),
+            &v("0.3.0-beta.1")
+        ));
         assert!(!accept_update(Channel::Stable, &v("0.2.0"), &v("0.2.0")));
         assert!(!accept_update(Channel::Stable, &v("0.2.0"), &v("0.1.9")));
     }
 
     #[test]
     fn beta_channel_takes_newer_beta_and_stable() {
-        assert!(accept_update(Channel::Beta, &v("0.2.0"), &v("0.3.0-beta.1")));
-        assert!(accept_update(Channel::Beta, &v("0.3.0-beta.1"), &v("0.3.0-beta.2")));
-        assert!(accept_update(Channel::Beta, &v("0.3.0-beta.2"), &v("0.3.0")));
-        assert!(!accept_update(Channel::Beta, &v("0.3.0"), &v("0.3.0-beta.9")));
+        assert!(accept_update(
+            Channel::Beta,
+            &v("0.2.0"),
+            &v("0.3.0-beta.1")
+        ));
+        assert!(accept_update(
+            Channel::Beta,
+            &v("0.3.0-beta.1"),
+            &v("0.3.0-beta.2")
+        ));
+        assert!(accept_update(
+            Channel::Beta,
+            &v("0.3.0-beta.2"),
+            &v("0.3.0")
+        ));
+        assert!(!accept_update(
+            Channel::Beta,
+            &v("0.3.0"),
+            &v("0.3.0-beta.9")
+        ));
     }
 
     #[test]
@@ -1886,9 +2133,18 @@ mod tests {
 
     #[test]
     fn server_url_validation() {
-        assert_eq!(validate_server_url("https://hr.example.ru/").unwrap(), "https://hr.example.ru");
-        assert_eq!(validate_server_url(" https://hr.example.ru:8443/app/ ").unwrap(), "https://hr.example.ru:8443/app");
-        assert_eq!(validate_server_url("http://localhost:5173").unwrap(), "http://localhost:5173");
+        assert_eq!(
+            validate_server_url("https://hr.example.ru/").unwrap(),
+            "https://hr.example.ru"
+        );
+        assert_eq!(
+            validate_server_url(" https://hr.example.ru:8443/app/ ").unwrap(),
+            "https://hr.example.ru:8443/app"
+        );
+        assert_eq!(
+            validate_server_url("http://localhost:5173").unwrap(),
+            "http://localhost:5173"
+        );
         assert!(validate_server_url("http://hr.example.ru").is_err());
         assert!(validate_server_url("https://user:pw@hr.example.ru").is_err());
         assert!(validate_server_url("file:///etc/passwd").is_err());
@@ -1896,25 +2152,37 @@ mod tests {
     }
 
     fn asset(url: &str, sha: &str, size: u64) -> Asset {
-        Asset { url: url.into(), sha256: sha.into(), size }
+        Asset {
+            url: url.into(),
+            sha256: sha.into(),
+            size,
+        }
     }
 
     #[test]
     fn assets_only_from_this_repo_releases() {
         let sha = "a".repeat(64);
-        let ok = format!("{DOWNLOAD_PREFIX}v0.2.0-beta.1/HR-Assistant_0.2.0-beta.1_windows_x86_64-setup.exe");
-        assert_eq!(check_asset(&asset(&ok, &sha, 10), DOWNLOAD_PREFIX).unwrap(),
-                   "HR-Assistant_0.2.0-beta.1_windows_x86_64-setup.exe");
+        let ok = format!(
+            "{DOWNLOAD_PREFIX}v0.2.0-beta.1/HR-Assistant_0.2.0-beta.1_windows_x86_64-setup.exe"
+        );
+        assert_eq!(
+            check_asset(&asset(&ok, &sha, 10), DOWNLOAD_PREFIX).unwrap(),
+            "HR-Assistant_0.2.0-beta.1_windows_x86_64-setup.exe"
+        );
         for url in [
             "https://github.com/someone/HR-Assistant/releases/download/v1.0.0/x.exe".to_string(),
             "http://github.com/xop1tt/HR-Assistant/releases/download/v1.0.0/x.exe".to_string(),
-            "https://github.com.evil.ru/xop1tt/HR-Assistant/releases/download/v1.0.0/x.exe".to_string(),
+            "https://github.com.evil.ru/xop1tt/HR-Assistant/releases/download/v1.0.0/x.exe"
+                .to_string(),
             format!("{DOWNLOAD_PREFIX}v1.0.0/../../x.exe"),
             format!("{DOWNLOAD_PREFIX}v1.0.0/x.exe?y=1"),
             format!("{DOWNLOAD_PREFIX}x.exe"),
             format!("{DOWNLOAD_PREFIX}v1.0.0/a b.exe"),
         ] {
-            assert!(check_asset(&asset(&url, &sha, 10), DOWNLOAD_PREFIX).is_err(), "{url}");
+            assert!(
+                check_asset(&asset(&url, &sha, 10), DOWNLOAD_PREFIX).is_err(),
+                "{url}"
+            );
         }
     }
 
@@ -1925,13 +2193,20 @@ mod tests {
         assert!(check_asset(&asset(&url, &"A".repeat(64), 10), DOWNLOAD_PREFIX).is_err());
         assert!(check_asset(&asset(&url, &"a".repeat(63), 10), DOWNLOAD_PREFIX).is_err());
         assert!(check_asset(&asset(&url, &"a".repeat(64), 0), DOWNLOAD_PREFIX).is_err());
-        assert!(check_asset(&asset(&url, &"a".repeat(64), MAX_INSTALLER + 1), DOWNLOAD_PREFIX).is_err());
+        assert!(check_asset(
+            &asset(&url, &"a".repeat(64), MAX_INSTALLER + 1),
+            DOWNLOAD_PREFIX
+        )
+        .is_err());
     }
 
     #[test]
     fn manifest_parses_release_format() {
-        let m: Manifest = serde_json::from_str(r#"{"version":"0.2.0-beta.1","notes":"n","pub_date":"2026-12-09T00:00:00Z",
-            "platforms":{"windows-x86_64":{"url":"u","sha256":"s","size":1}}}"#).unwrap();
+        let m: Manifest = serde_json::from_str(
+            r#"{"version":"0.2.0-beta.1","notes":"n","pub_date":"2026-12-09T00:00:00Z",
+            "platforms":{"windows-x86_64":{"url":"u","sha256":"s","size":1}}}"#,
+        )
+        .unwrap();
         assert_eq!(m.version, "0.2.0-beta.1");
         assert_eq!(m.platforms["windows-x86_64"].size, 1);
         let empty: Manifest = serde_json::from_str(r#"{"version":"0.0.0"}"#).unwrap();
@@ -1943,9 +2218,15 @@ mod tests {
         let none = policy::Policy::default();
         assert_eq!(update_mode(&none, true), UpdateMode::Auto);
         assert_eq!(update_mode(&none, false), UpdateMode::Notify);
-        let off = policy::Policy { updates_enabled: Some(false), ..Default::default() };
+        let off = policy::Policy {
+            updates_enabled: Some(false),
+            ..Default::default()
+        };
         assert_eq!(update_mode(&off, true), UpdateMode::Off);
-        let on = policy::Policy { updates_enabled: Some(true), ..Default::default() };
+        let on = policy::Policy {
+            updates_enabled: Some(true),
+            ..Default::default()
+        };
         assert_eq!(update_mode(&on, false), UpdateMode::Notify);
     }
 
@@ -1957,16 +2238,46 @@ mod tests {
             auto_install: Some(false),
             ..Default::default()
         };
-        let mut s = Settings { channel: Channel::Beta, ..Settings::default() };
+        let mut s = Settings {
+            channel: Channel::Beta,
+            ..Settings::default()
+        };
         enforce(&mut s, &p);
         assert_eq!(s.server_url, "https://hr.corp.ru");
         assert_eq!(s.channel, Channel::Stable);
         assert!(!s.auto_install);
-        assert!(s.auto_download, "не заданное политикой остаётся у пользователя");
+        assert!(
+            s.auto_download,
+            "не заданное политикой остаётся у пользователя"
+        );
         // Менять незаблокированное можно, заблокированное — нет.
-        assert!(check_locked(Settings { auto_download: false, ..s.clone() }, &p).is_ok());
-        assert_eq!(check_locked(Settings { channel: Channel::Beta, ..s.clone() }, &p).unwrap_err(), LOCKED_MSG);
-        assert!(check_locked(Settings { server_url: String::new(), ..s.clone() }, &p).is_err());
+        assert!(check_locked(
+            Settings {
+                auto_download: false,
+                ..s.clone()
+            },
+            &p
+        )
+        .is_ok());
+        assert_eq!(
+            check_locked(
+                Settings {
+                    channel: Channel::Beta,
+                    ..s.clone()
+                },
+                &p
+            )
+            .unwrap_err(),
+            LOCKED_MSG
+        );
+        assert!(check_locked(
+            Settings {
+                server_url: String::new(),
+                ..s.clone()
+            },
+            &p
+        )
+        .is_err());
     }
 
     #[test]
@@ -1974,7 +2285,8 @@ mod tests {
         let s: Settings = serde_json::from_str("{}").unwrap();
         assert_eq!((s.language, s.theme), (Language::Ru, Look::Dark));
         assert_eq!(s.window_theme(), Some(Theme::Dark));
-        let current: Settings = serde_json::from_str(r#"{"language":"en","theme":"system"}"#).unwrap();
+        let current: Settings =
+            serde_json::from_str(r#"{"language":"en","theme":"system"}"#).unwrap();
         assert_eq!(current.window_theme(), None);
         assert_eq!(current.tr(APP_TITLE), "AI Recruiting Assistant");
         // Локальная страница настроек о языке и теме не знает.
@@ -1987,7 +2299,10 @@ mod tests {
     fn check_on_start_defaults_on_and_old_settings_page_keeps_it() {
         let s: Settings = serde_json::from_str(r#"{"channel":"beta"}"#).unwrap();
         assert!(s.check_on_start);
-        let current = Settings { check_on_start: false, ..Settings::default() };
+        let current = Settings {
+            check_on_start: false,
+            ..Settings::default()
+        };
         // Старая страница настроек не присылает check_on_start — значение не сбрасывается.
         let page = serde_json::json!({"server_url": "", "channel": "stable", "auto_download": true, "auto_install": false});
         let got = settings_from_page(page, &current).unwrap();
@@ -2002,8 +2317,14 @@ mod tests {
         let m = |x: u64| Duration::from_secs(x * 60);
         assert!(idle_install_due(m(20), true, true, false));
         assert!(!idle_install_due(m(19), true, true, false));
-        assert!(!idle_install_due(m(60), false, true, false), "без автоустановки не ставим");
-        assert!(!idle_install_due(m(60), true, false, false), "нечего ставить");
+        assert!(
+            !idle_install_due(m(60), false, true, false),
+            "без автоустановки не ставим"
+        );
+        assert!(
+            !idle_install_due(m(60), true, false, false),
+            "нечего ставить"
+        );
         assert!(!idle_install_due(m(60), true, true, true), "идёт запуск");
     }
 
@@ -2018,12 +2339,21 @@ mod tests {
 
     #[test]
     fn key_window_opens_only_provider_sites() {
-        for ok in ["https://developers.sber.ru/studio/workspaces/my-space/get/gigachat-api",
-                   "https://aistudio.yandex.cloud/platform/", "https://console.cloud.ru/"] {
+        for ok in [
+            "https://developers.sber.ru/studio/workspaces/my-space/get/gigachat-api",
+            "https://aistudio.yandex.cloud/platform/",
+            "https://console.cloud.ru/",
+        ] {
             assert!(key_site(&Url::parse(ok).unwrap()), "{ok}");
         }
-        for bad in ["http://developers.sber.ru/", "https://evilsber.ru/", "https://sber.ru.evil.com/",
-                    "https://user@console.cloud.ru/", "https://example.com/", "file:///c:/x"] {
+        for bad in [
+            "http://developers.sber.ru/",
+            "https://evilsber.ru/",
+            "https://sber.ru.evil.com/",
+            "https://user@console.cloud.ru/",
+            "https://example.com/",
+            "file:///c:/x",
+        ] {
             assert!(!key_site(&Url::parse(bad).unwrap()), "{bad}");
         }
     }
@@ -2032,13 +2362,25 @@ mod tests {
     fn key_capture_reads_only_service_address() {
         let u = Url::parse("https://hra-key.invalid/?k=AQVN%2Babc_123").unwrap();
         assert_eq!(key_capture(&u).as_deref(), Some("AQVN+abc_123"));
-        assert_eq!(key_capture(&Url::parse("https://hra-key.invalid/?k=a%20b").unwrap()), None);
-        assert_eq!(key_capture(&Url::parse("https://hra-key.invalid/").unwrap()), None);
-        assert_eq!(key_capture(&Url::parse("https://example.com/?k=abc").unwrap()), None);
+        assert_eq!(
+            key_capture(&Url::parse("https://hra-key.invalid/?k=a%20b").unwrap()),
+            None
+        );
+        assert_eq!(
+            key_capture(&Url::parse("https://hra-key.invalid/").unwrap()),
+            None
+        );
+        assert_eq!(
+            key_capture(&Url::parse("https://example.com/?k=abc").unwrap()),
+            None
+        );
     }
 
     #[test]
     fn sha256_hex() {
-        assert_eq!(hex(&Sha256::digest(b"abc")), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert_eq!(
+            engine::hex(&Sha256::digest(b"abc")),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
     }
 }

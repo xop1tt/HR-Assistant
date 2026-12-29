@@ -1,6 +1,6 @@
 """Сроки хранения резюме и удаление по истечении срока (152-ФЗ, ст. 5 ч. 7)."""
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 
@@ -23,7 +23,7 @@ def delete_candidate_data(db, cand: Candidate, user_id: str | None, reason: str)
 
 
 def purge_expired(now: datetime | None = None) -> int:
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     with SessionLocal() as db:
         orgs = [(o.id, o.retention_days) for o in db.scalars(select(Organization))]
     total = 0

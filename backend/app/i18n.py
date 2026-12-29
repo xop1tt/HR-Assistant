@@ -26,7 +26,7 @@ _CYRILLIC = re.compile("[а-яёА-ЯЁ]")
 
 
 def _pattern(template: str) -> re.Pattern:
-    return re.compile("(.+?)".join(re.escape(x) for x in template.split("{}")), re.S)
+    return re.compile("(.+?)".join(re.escape(x) for x in template.split("{}")), re.DOTALL)
 
 
 # Сначала самые подробные образцы: «Это резюме уже загружено ({})» важнее, чем «Это резюме {}».
@@ -57,7 +57,7 @@ def translate(text: str) -> str:
         m = pattern.fullmatch(text)
         if m:
             args = iter(m.groups())
-            return re.sub(r"\{\}", lambda _: translate(next(args)), en)
+            return re.sub(r"\{\}", lambda _: translate(next(args)), en)  # noqa: B023 — вызывается сразу, до следующего шага цикла
     if text.startswith("Value error, "):  # так pydantic оформляет ошибки наших проверок
         return translate(text.removeprefix("Value error, "))
     return text
@@ -115,8 +115,8 @@ class LanguageMiddleware:
                 if _CYRILLIC.search(body.decode("utf-8", "ignore")):
                     body = json.dumps(_walk(json.loads(body), everything), ensure_ascii=False,
                                       separators=(",", ":")).encode()
-                headers = [(k, v) for k, v in start["headers"] if k != b"content-length"]
-                await send({**start, "headers": [*headers, (b"content-length", str(len(body)).encode())]})
+                kept = [(k, v) for k, v in start["headers"] if k != b"content-length"]
+                await send({**start, "headers": [*kept, (b"content-length", str(len(body)).encode())]})
                 start = None
                 await send({"type": "http.response.body", "body": body})
                 return

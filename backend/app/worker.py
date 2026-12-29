@@ -14,8 +14,8 @@ log = logging.getLogger("worker")
 _stop = False
 
 
-def _handle(signum, frame):
-    global _stop
+def _handle(signum, frame):  # noqa: ARG001
+    global _stop  # noqa: PLW0603
     _stop = True
 
 

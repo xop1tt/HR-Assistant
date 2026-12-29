@@ -6,6 +6,7 @@
 """
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 
 from app.db import SessionLocal, engine, set_org
 
@@ -35,13 +36,13 @@ def test_rls_hides_and_blocks_other_org(client, new_client):
         assert db.execute(text("select count(*) from vacancies where id = :id"), {"id": v["id"]}).scalar() == 0
         assert db.execute(text("update vacancies set title = 'взлом' where id = :id"), {"id": v["id"]}).rowcount == 0
         # Вставить строку в чужую организацию нельзя.
-        with pytest.raises(Exception):
+        with pytest.raises(DBAPIError):
             db.execute(text("insert into vacancies (id, organization_id, title, description, created_at) "
                             "values ('x1', :org, 't', '', now())"), {"org": org_a})
         db.rollback()
         # Журнал действий только дополняется.
         set_org(db, org_a)
-        with pytest.raises(Exception):
+        with pytest.raises(DBAPIError):
             db.execute(text("delete from audit_events"))
         db.rollback()
         set_org(db, org_a)

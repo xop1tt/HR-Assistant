@@ -96,7 +96,12 @@ pub fn validate_proxy(raw: &str) -> Result<String, String> {
     if !url.username().is_empty() || url.password().is_some() {
         return Err("логин и пароль прокси в адресе не поддерживаются".into());
     }
-    Ok(format!("{}://{}:{}", url.scheme(), url.host_str().unwrap_or_default(), url.port().unwrap_or_default()))
+    Ok(format!(
+        "{}://{}:{}",
+        url.scheme(),
+        url.host_str().unwrap_or_default(),
+        url.port().unwrap_or_default()
+    ))
 }
 
 /// Разбор policy.json. Ключи — как в реестре, в snake_case: server_url, update_channel, updates_enabled,
@@ -145,13 +150,16 @@ pub fn parse_json(bytes: &[u8]) -> Result<(Policy, Vec<String>), String> {
 }
 
 pub fn file_path() -> PathBuf {
-    let base = std::env::var_os("ProgramData").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
+    let base = std::env::var_os("ProgramData")
+        .map_or_else(|| PathBuf::from(r"C:\ProgramData"), PathBuf::from);
     base.join("HR Assistant").join("policy.json")
 }
 
 #[cfg(windows)]
 fn from_registry(root: &windows_registry::Key) -> Policy {
-    let Ok(k) = root.open(r"SOFTWARE\Policies\HR Assistant") else { return Policy::default() };
+    let Ok(k) = root.open(r"SOFTWARE\Policies\HR Assistant") else {
+        return Policy::default();
+    };
     let s = |name: &str| k.get_string(name).ok().map(|v| v.trim().to_string());
     let b = |name: &str| k.get_u32(name).ok().map(|v| v != 0);
     Policy {
@@ -175,8 +183,14 @@ pub fn load() -> (Policy, Vec<String>, Vec<String>) {
     let mut problems = Vec::new();
     #[cfg(windows)]
     for (name, root) in [
-        (r"HKLM\SOFTWARE\Policies\HR Assistant", windows_registry::LOCAL_MACHINE),
-        (r"HKCU\SOFTWARE\Policies\HR Assistant", windows_registry::CURRENT_USER),
+        (
+            r"HKLM\SOFTWARE\Policies\HR Assistant",
+            windows_registry::LOCAL_MACHINE,
+        ),
+        (
+            r"HKCU\SOFTWARE\Policies\HR Assistant",
+            windows_registry::CURRENT_USER,
+        ),
     ] {
         let p = from_registry(root);
         if !p.is_empty() {
@@ -219,22 +233,37 @@ mod tests {
         assert_eq!(p.updates_enabled, Some(false));
         assert_eq!(p.proxy_url.as_deref(), Some("http://proxy.corp.ru:3128"));
         let l = p.locked();
-        assert!(l.server_url && l.channel && l.updates && l.proxy && !l.auto_download && !l.auto_install);
+        assert!(
+            l.server_url
+                && l.channel
+                && l.updates
+                && l.proxy
+                && !l.auto_download
+                && !l.auto_install
+        );
     }
 
     #[test]
     fn example_policy_from_docs_is_valid() {
-        let (p, bad) = parse_json(include_bytes!("../../../deploy/desktop-policy/policy.example.json")).unwrap();
+        let (p, bad) = parse_json(include_bytes!(
+            "../../../deploy/desktop-policy/policy.example.json"
+        ))
+        .unwrap();
         let (p, problems) = p.validated();
-        assert!(bad.is_empty() && problems.is_empty(), "{bad:?} {problems:?}");
+        assert!(
+            bad.is_empty() && problems.is_empty(),
+            "{bad:?} {problems:?}"
+        );
         let l = p.locked();
-        assert!(l.server_url && l.channel && l.updates && l.auto_download && l.auto_install && l.proxy);
+        assert!(
+            l.server_url && l.channel && l.updates && l.auto_download && l.auto_install && l.proxy
+        );
     }
 
     #[test]
     fn empty_server_url_means_local_only() {
         let (p, problems) = parse_json(br#"{"server_url":""}"#).unwrap().0.validated();
-        assert!(problems.is_empty());
+        assert_eq!(problems, [] as [std::string::String; 0]);
         assert_eq!(p.server_url.as_deref(), Some(""));
         assert!(p.locked().server_url);
     }
@@ -242,11 +271,16 @@ mod tests {
     #[test]
     fn bad_values_are_dropped() {
         let (p, problems) =
-            parse_json(br#"{"server_url":"http://hr.corp.ru","proxy_url":"ftp://x:1"}"#).unwrap().0.validated();
+            parse_json(br#"{"server_url":"http://hr.corp.ru","proxy_url":"ftp://x:1"}"#)
+                .unwrap()
+                .0
+                .validated();
         assert_eq!(problems.len(), 2);
         assert!(p.is_empty());
         // Неверный тип одного параметра не отменяет остальные.
-        let (p, bad) = parse_json(br#"{"auto_install":"no","update_channel":"Beta","updates_enabled":1}"#).unwrap();
+        let (p, bad) =
+            parse_json(br#"{"auto_install":"no","update_channel":"Beta","updates_enabled":1}"#)
+                .unwrap();
         assert_eq!(bad.len(), 2, "{bad:?}");
         assert_eq!(p.update_channel, Some(Channel::Beta));
         assert_eq!(p.auto_install, None);
@@ -255,7 +289,10 @@ mod tests {
 
     #[test]
     fn proxy_validation() {
-        assert_eq!(validate_proxy("socks5://10.0.0.1:1080/").unwrap(), "socks5://10.0.0.1:1080");
+        assert_eq!(
+            validate_proxy("socks5://10.0.0.1:1080/").unwrap(),
+            "socks5://10.0.0.1:1080"
+        );
         assert!(validate_proxy("http://proxy").is_err());
         assert!(validate_proxy("http://u:p@proxy:3128").is_err());
         assert!(validate_proxy("https://proxy:3128").is_err());
@@ -263,8 +300,15 @@ mod tests {
 
     #[test]
     fn first_source_wins() {
-        let mut a = Policy { update_channel: Some(Channel::Stable), ..Default::default() };
-        a.fill_from(Policy { update_channel: Some(Channel::Beta), auto_install: Some(false), ..Default::default() });
+        let mut a = Policy {
+            update_channel: Some(Channel::Stable),
+            ..Default::default()
+        };
+        a.fill_from(Policy {
+            update_channel: Some(Channel::Beta),
+            auto_install: Some(false),
+            ..Default::default()
+        });
         assert_eq!(a.update_channel, Some(Channel::Stable));
         assert_eq!(a.auto_install, Some(false));
     }

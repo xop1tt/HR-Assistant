@@ -18,7 +18,7 @@ from .version import current_version
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(app: FastAPI):  # noqa: ARG001
     if get_settings().auto_migrate:
         upgrade_db()
     yield

@@ -41,7 +41,7 @@ def resolve(host: str, port: int | None = None) -> list[ipaddress.IPv4Address | 
     infos = socket.getaddrinfo(host, port or 443, type=socket.SOCK_STREAM)
     out = []
     for info in infos:
-        addr = info[4][0].split("%", 1)[0]  # fe80::1%eth0
+        addr = str(info[4][0]).split("%", 1)[0]  # fe80::1%eth0
         out.append(ipaddress.ip_address(addr))
     return out
 

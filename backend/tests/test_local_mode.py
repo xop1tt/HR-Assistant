@@ -1,4 +1,6 @@
 """Локальный режим настольной программы: первый вход по токену программы, затем по логину и паролю."""
+from datetime import UTC
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -79,7 +81,7 @@ def test_transfer_starts_in_local_mode(local, monkeypatch):
 
 def test_local_mode_ignores_idle_timeout(local):
     """Настольная программа: один человек на своём компьютере, выход при бездействии не применяется."""
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
     from app.db import SessionLocal
     from app.models import AuthSession, Organization
@@ -90,7 +92,7 @@ def test_local_mode_ignores_idle_timeout(local):
     db = SessionLocal()
     db.get(Organization, me["organization_id"]).security = {"idle_minutes": 5}
     db.get(AuthSession, token_hash(local.cookies.get("hra_session"))).last_seen_at = \
-        datetime.now(timezone.utc) - timedelta(hours=3)
+        datetime.now(UTC) - timedelta(hours=3)
     db.commit()
     db.close()
     assert local.get("/api/auth/me").status_code == 200

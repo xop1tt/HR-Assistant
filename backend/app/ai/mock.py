@@ -14,12 +14,12 @@ STOP = {
     "как", "что", "это", "with", "and", "the", "of", "experience", "years", "knowledge",
     "понимание", "хорошее", "хорошие", "уверенное", "отличное", "коммерческой", "коммерческий", "разработки",
 }
-SKIP_SECTION = re.compile(r"обязанност|задачи|чем.*занимат|услови|предлагаем|мы да[её]м|о компании|о нас|бонус", re.I)
-NICE_SECTION = re.compile(r"плюс|желательн|преимуществ|nice to have|будет здорово", re.I)
-MUST_SECTION = re.compile(r"требовани|ожидаем|нам важно|нужно|необходим|must|requirements", re.I)
+SKIP_SECTION = re.compile(r"обязанност|задачи|чем.*занимат|услови|предлагаем|мы да[её]м|о компании|о нас|бонус", re.IGNORECASE)
+NICE_SECTION = re.compile(r"плюс|желательн|преимуществ|nice to have|будет здорово", re.IGNORECASE)
+MUST_SECTION = re.compile(r"требовани|ожидаем|нам важно|нужно|необходим|must|requirements", re.IGNORECASE)
 BULLET = re.compile(r"^\s*(?:[-–•*·▪]|\d+[.)])\s*(.+)$")
-YEARS = re.compile(r"(\d{1,2})\s*\+?\s*(?:год|года|лет|years?)", re.I)
-RANGE = re.compile(r"\b((?:19|20)\d{2})\s*[–—-]\s*((?:19|20)\d{2}|н\.?\s?в\.?|наст|по настоящее|present|now)", re.I)
+YEARS = re.compile(r"(\d{1,2})\s*\+?\s*(?:год|года|лет|years?)", re.IGNORECASE)
+RANGE = re.compile(r"\b((?:19|20)\d{2})\s*[–—-]\s*((?:19|20)\d{2}|н\.?\s?в\.?|наст|по настоящее|present|now)", re.IGNORECASE)
 
 
 def _stem(word: str) -> str:
@@ -31,7 +31,7 @@ def _keywords(text: str) -> list[str]:
     words = re.findall(r"[A-Za-zА-Яа-яЁё][A-Za-zА-Яа-яЁё0-9+#.\-]*", text)
     out = []
     for w in words:
-        w = w.strip(".-")
+        w = w.strip(".-")  # noqa: PLW2901
         if len(w) < 2 or w.lower() in STOP:
             continue
         if len(w) < 3 and not re.search(r"[A-Z0-9#+]", w):
@@ -72,9 +72,8 @@ def extract_requirements(description: str) -> list[dict]:
         kind = "nice" if NICE_SECTION.search(text) else section
         result.append({"text": text, "kind": kind})
     if not bullets_found:
-        for sent in _lines(description):
-            if MUST_SECTION.search(sent) or YEARS.search(sent):
-                result.append({"text": sent.rstrip("."), "kind": "nice" if NICE_SECTION.search(sent) else "must"})
+        result.extend({"text": sent.rstrip("."), "kind": "nice" if NICE_SECTION.search(sent) else "must"}
+                      for sent in _lines(description) if MUST_SECTION.search(sent) or YEARS.search(sent))
     return result[:30]
 
 
@@ -204,7 +203,7 @@ def summarize_pool(payload: dict) -> dict:
 
 def chat_answer(payload: dict) -> dict:
     """Демо-ответ без нейросети: строки резюме, где встречаются слова вопроса."""
-    words = {w for w in re.findall(r"\w{4,}", payload["question"].lower())}
+    words = set(re.findall(r"\w{4,}", payload["question"].lower()))
     lines = [ln.strip() for ln in payload["resume_text"].splitlines() if ln.strip()]
     hits = [ln for ln in lines if any(w[:5] in ln.lower() for w in words)][:3]
     if not hits:

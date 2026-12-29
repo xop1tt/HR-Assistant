@@ -117,9 +117,8 @@ sign = _load("sign_windows")
 
 
 def test_signing_mode_from_secrets():
-    azure = {k: "x" for k in ("AZURE_ARTIFACT_SIGNING_ENDPOINT", "AZURE_ARTIFACT_SIGNING_ACCOUNT",
-                              "AZURE_ARTIFACT_SIGNING_PROFILE", "AZURE_TENANT_ID", "AZURE_CLIENT_ID",
-                              "AZURE_CLIENT_SECRET")}
+    azure = dict.fromkeys(("AZURE_ARTIFACT_SIGNING_ENDPOINT", "AZURE_ARTIFACT_SIGNING_ACCOUNT", "AZURE_ARTIFACT_SIGNING_PROFILE",
+                           "AZURE_TENANT_ID", "AZURE_CLIENT_ID", "AZURE_CLIENT_SECRET"), "x")
     assert sign.mode({}) is None
     assert sign.mode(azure) == "azure"
     assert sign.mode({**azure, "AZURE_CLIENT_SECRET": ""}) is None

@@ -19,20 +19,28 @@ static FILE: Mutex<Option<File>> = Mutex::new(None);
 pub fn init(dir: &Path) -> Option<PathBuf> {
     fs::create_dir_all(dir).ok()?;
     let path = dir.join("desktop.log");
-    if fs::metadata(&path).map(|m| m.len() > MAX_SIZE).unwrap_or(false) {
+    if fs::metadata(&path).is_ok_and(|m| m.len() > MAX_SIZE) {
         let _ = fs::rename(&path, dir.join("desktop.prev.log"));
     }
-    let f = OpenOptions::new().create(true).append(true).open(&path).ok()?;
-    *FILE.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    let f = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .ok()?;
+    *FILE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(f);
     Some(path)
 }
 
 /// Время в UTC без сторонних библиотек: 2026-12-18 08:19:38Z.
 fn timestamp() -> String {
-    let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
     let (days, rem) = (secs / 86_400, secs % 86_400);
     // Дата по алгоритму civil_from_days (H. Hinnant).
-    let z = days as i64 + 719_468;
+    let z = i64::try_from(days).unwrap_or(0) + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
@@ -41,14 +49,23 @@ fn timestamp() -> String {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = yoe + era * 400 + i64::from(m <= 2);
-    format!("{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02}Z", rem / 3600, rem % 3600 / 60, rem % 60)
+    format!(
+        "{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02}Z",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
 }
 
 pub fn write(level: &str, msg: &str) {
     let line = format!("{} {level} {msg}\n", timestamp());
     #[cfg(debug_assertions)]
     eprint!("{line}");
-    if let Some(f) = FILE.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+    if let Some(f) = FILE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .as_mut()
+    {
         let _ = f.write_all(line.as_bytes());
     }
 }
@@ -86,7 +103,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("hra-log-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join("desktop.log"), vec![b'x'; (MAX_SIZE + 1) as usize]).unwrap();
+        fs::write(
+            dir.join("desktop.log"),
+            vec![b'x'; usize::try_from(MAX_SIZE + 1).unwrap()],
+        )
+        .unwrap();
         let path = init(&dir).unwrap();
         write("INFO", "проверка");
         assert!(dir.join("desktop.prev.log").is_file());

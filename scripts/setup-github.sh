@@ -71,8 +71,13 @@ upsert_ruleset() {
 # (PostgreSQL, сборка для Windows, стенд, CodeQL, Security, проверка зависимостей) идёт после слияния
 # в beta и в PR релиза в main.
 CHECKS_MAIN='[
-  {"context": "backend"}, {"context": "backend-postgres"}, {"context": "frontend"}, {"context": "gitleaks"}, {"context": "review"},
-  {"context": "analyze (python)"}, {"context": "analyze (javascript-typescript)"}, {"context": "analyze (actions)"}
+  {"context": "backend"}, {"context": "backend-postgres"}, {"context": "frontend"}, {"context": "gitleaks"},
+  {"context": "review"}, {"context": "conventional-title"}, {"context": "desktop"}, {"context": "engine"}, {"context": "stack"},
+  {"context": "analyze (python)"}, {"context": "analyze (javascript-typescript)"}, {"context": "analyze (actions)"},
+  {"context": "analyze (rust)"}, {"context": "Python (Bandit, pip-audit)"}, {"context": "Semgrep"},
+  {"context": "npm (подписи пакетов) (frontend)"}, {"context": "npm (подписи пакетов) (desktop)"},
+  {"context": "Rust (cargo deny, cargo audit)"}, {"context": "Docker (Trivy)"}, {"context": "GitHub Actions (zizmor, actionlint)"},
+  {"context": "fuzz"}, {"context": "python-lint"}, {"context": "python-coverage"}, {"context": "rust-format"}, {"context": "shell-lint"}
 ]'
 CHECKS_BETA='[
   {"context": "backend"}, {"context": "frontend"}, {"context": "gitleaks"}, {"context": "conventional-title"}

@@ -76,7 +76,7 @@ def azure_dlib() -> Path:
     if not dlibs:
         WORK.mkdir(parents=True, exist_ok=True)
         # Bandit B603, B607: nuget из PATH раннера, список аргументов без shell.
-        subprocess.run(["nuget", "install", DLIB_PACKAGE, "-OutputDirectory", str(WORK), "-NonInteractive"], check=True)  # nosec B603, B607
+        subprocess.run(["nuget", "install", DLIB_PACKAGE, "-OutputDirectory", str(WORK), "-NonInteractive"], check=True)  # nosec B603, B607  # noqa: S603, S607
         dlibs = sorted(WORK.glob(f"{DLIB_PACKAGE}*/bin/x64/Azure.CodeSigning.Dlib.dll"))
     if not dlibs:
         raise SystemExit(f"В пакете {DLIB_PACKAGE} нет Azure.CodeSigning.Dlib.dll")
@@ -97,18 +97,18 @@ def sign_args(m: str) -> list[str]:
             # Вне Azure удостоверение берётся из переменных окружения (AZURE_CLIENT_ID и др.).
             "ExcludeCredentials": ["ManagedIdentityCredential"],
         }), encoding="utf-8")
-        return base + ["/dlib", str(azure_dlib()), "/dmdf", str(meta)]
+        return [*base, "/dlib", str(azure_dlib()), "/dmdf", str(meta)]
     pfx = WORK / "certificate.pfx"
     if not pfx.exists():
         WORK.mkdir(parents=True, exist_ok=True)
         pfx.write_bytes(base64.b64decode(os.environ["WINDOWS_CERTIFICATE"]))
-    return base + ["/f", str(pfx), "/p", os.environ["WINDOWS_CERTIFICATE_PASSWORD"]]
+    return [*base, "/f", str(pfx), "/p", os.environ["WINDOWS_CERTIFICATE_PASSWORD"]]
 
 
 def is_signed(file: Path) -> bool:
     """Уже подписан доверенной подписью (Python и его библиотеки подписаны PSF, системные — Microsoft)."""
     # Bandit B603: signtool, аргументы без shell.
-    r = subprocess.run([signtool(), "verify", "/pa", "/q", str(file)], capture_output=True)  # nosec B603
+    r = subprocess.run([signtool(), "verify", "/pa", "/q", str(file)], capture_output=True, check=False)  # nosec B603  # noqa: S603
     return r.returncode == 0
 
 
@@ -129,7 +129,7 @@ def sign(files: list[Path], skip_signed: bool) -> int:
         # Пароль и ключи не печатаются: только имена файлов.
         print("  " + ", ".join(f.name for f in chunk), flush=True)
         # Команда подписи из секрета владельца, список аргументов без shell (Bandit B603 и Semgrep — ложное срабатывание).
-        r = subprocess.run(cmd)  # nosec B603  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
+        r = subprocess.run(cmd, check=False)  # nosec B603  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args  # noqa: S603
         if r.returncode != 0:
             print(f"Ошибка подписи (код {r.returncode})", file=sys.stderr)
             return r.returncode

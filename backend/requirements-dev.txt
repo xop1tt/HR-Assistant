@@ -1,3 +1,7 @@
 -r requirements.txt
 pytest>=9.2.0
 -r requirements-ner.txt
+# Проверки кода (workflow Quality): настройки — ruff.toml, backend/mypy.ini.
+ruff>=0.17.8
+mypy>=2.5.0
+pytest-cov>=7.1.0

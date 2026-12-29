@@ -30,7 +30,7 @@ class Client:
 
     def request(self, method: str, path: str, body: bytes | None = None, headers: dict | None = None,
                 expect: int | tuple = 200):
-        req = urllib.request.Request(self.base + path, data=body, method=method,
+        req = urllib.request.Request(self.base + path, data=body, method=method,  # noqa: S310
                                      headers={"X-Requested-With": "hra", **(headers or {})})
         try:
             with self.opener.open(req, timeout=30) as r:

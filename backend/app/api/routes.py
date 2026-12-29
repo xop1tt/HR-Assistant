@@ -1,13 +1,14 @@
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from functools import lru_cache
+from typing import Annotated
 from urllib.parse import quote
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
 from fastapi.responses import Response
-from starlette.concurrency import run_in_threadpool
 from sqlalchemy import select
-from sqlalchemy.orm import Session, defer, load_only, selectinload
+from sqlalchemy.orm import Session, defer, selectinload
+from starlette.concurrency import run_in_threadpool
 
 from .. import jobs
 from ..ai.base import ProviderError
@@ -19,9 +20,10 @@ from ..services import ai_settings
 from ..services import analysis as analysis_service
 from ..services.anonymize import anonymize
 from ..services.extraction import ExtractionError, extract_text, text_fingerprint
-from ..services.retention import delete_candidate_data
 from ..services.quotes import locate_all
-from ..services.zipupload import MAX_FILES, ZIP_MAX_BYTES, ZipError, safe_name as _safe_name, unpack_zip
+from ..services.retention import delete_candidate_data
+from ..services.zipupload import MAX_FILES, ZIP_MAX_BYTES, ZipError, unpack_zip
+from ..services.zipupload import safe_name as _safe_name
 from ..storage import get_storage
 from . import schemas as s
 from .deps import Ctx, admin_ctx, ctx
@@ -71,7 +73,7 @@ def _cand_out(c: Candidate, req_hash: str | None = None) -> s.CandidateOut:
     a = c.latest_analysis
     if a and req_hash is None:
         req_hash = analysis_service.requirements_hash(c.vacancy.requirements)
-    stale = bool(a) and a.requirements_hash != req_hash
+    stale = a is not None and a.requirements_hash != req_hash
     return s.CandidateOut(
         id=c.id, vacancy_id=c.vacancy_id, file_name=c.file_name, display_name=c.display_name,
         status=c.status, error=c.error, decision=c.decision, decided_at=c.decided_at,
@@ -97,7 +99,7 @@ def _set_requirements(v: Vacancy, items: list[s.RequirementIn]) -> None:
 
 
 @router.get("/ai/status")
-def ai_status(c: Ctx = Depends(ctx)):
+def ai_status(c: Annotated[Ctx, Depends(ctx)]):
     own = ai_settings.org_roles(c.db, c.org)
     if own:
         return {"source": "organization", "roles": {r: {"provider": p.name, "model": m} for r, (p, m) in own.items()}}
@@ -109,7 +111,7 @@ def _limit(c: Ctx, wanted: int) -> int:
     try:
         return ai_settings.allowed_analyses(c.db, c.org, c.user.id, wanted)
     except ai_settings.LimitError as exc:
-        raise HTTPException(409, str(exc))
+        raise HTTPException(409, str(exc)) from exc
 
 
 def _limit_message(c: Ctx) -> str:
@@ -118,7 +120,7 @@ def _limit_message(c: Ctx) -> str:
 
 
 @router.get("/vacancies", response_model=list[s.VacancySummary])
-def list_vacancies(c: Ctx = Depends(ctx)):
+def list_vacancies(c: Annotated[Ctx, Depends(ctx)]):
     rows = c.db.scalars(
         select(Vacancy).where(Vacancy.organization_id == c.org).order_by(Vacancy.created_at.desc())
         .options(selectinload(Vacancy.candidates).load_only(Candidate.id, Candidate.vacancy_id, Candidate.status,
@@ -136,20 +138,20 @@ def list_vacancies(c: Ctx = Depends(ctx)):
 
 
 @router.post("/vacancies/extract-requirements", response_model=s.ExtractOut)
-def extract_requirements(body: s.ExtractIn, c: Ctx = Depends(ctx)):
+def extract_requirements(body: s.ExtractIn, c: Annotated[Ctx, Depends(ctx)]):
     _limit(c, 0)
     try:
         data = analysis_service.extract_requirements(body.description, db=c.db, org=c.org, user_id=c.user.id)
         c.db.commit()
     except ProviderError as exc:
         if exc.kind in ("policy", "no_model"):
-            raise HTTPException(409, str(exc))
-        raise HTTPException(502, "Модель недоступна, попробуйте позже или добавьте требования вручную")
+            raise HTTPException(409, str(exc)) from exc
+        raise HTTPException(502, "Модель недоступна, попробуйте позже или добавьте требования вручную") from exc
     return s.ExtractOut(requirements=[s.RequirementIn(text=r.text, kind=r.kind) for r in data.requirements])
 
 
 @router.post("/vacancies", response_model=s.VacancyOut, status_code=201)
-def create_vacancy(body: s.VacancyIn, c: Ctx = Depends(ctx)):
+def create_vacancy(body: s.VacancyIn, c: Annotated[Ctx, Depends(ctx)]):
     v = Vacancy(organization_id=c.org, title=body.title.strip(), description=body.description)
     c.db.add(v)
     _set_requirements(v, body.requirements)
@@ -161,12 +163,12 @@ def create_vacancy(body: s.VacancyIn, c: Ctx = Depends(ctx)):
 
 
 @router.get("/vacancies/{vacancy_id}", response_model=s.VacancyOut)
-def get_vacancy(vacancy_id: str, c: Ctx = Depends(ctx)):
+def get_vacancy(vacancy_id: str, c: Annotated[Ctx, Depends(ctx)]):
     return _vacancy(c.db, c.org, vacancy_id)
 
 
 @router.patch("/vacancies/{vacancy_id}", response_model=s.VacancyOut)
-def update_vacancy(vacancy_id: str, body: s.VacancyPatch, c: Ctx = Depends(ctx)):
+def update_vacancy(vacancy_id: str, body: s.VacancyPatch, c: Annotated[Ctx, Depends(ctx)]):
     v = _vacancy(c.db, c.org, vacancy_id)
     if body.title is not None:
         v.title = body.title.strip()
@@ -184,7 +186,7 @@ def update_vacancy(vacancy_id: str, body: s.VacancyPatch, c: Ctx = Depends(ctx))
 
 
 @router.delete("/vacancies/{vacancy_id}", status_code=204)
-def delete_vacancy(vacancy_id: str, c: Ctx = Depends(admin_ctx)):
+def delete_vacancy(vacancy_id: str, c: Annotated[Ctx, Depends(admin_ctx)]):
     """Удаляет вакансию со всеми резюме и отчётами: только владелец."""
     v = _vacancy(c.db, c.org, vacancy_id)
     storage = get_storage()
@@ -197,8 +199,8 @@ def delete_vacancy(vacancy_id: str, c: Ctx = Depends(admin_ctx)):
 
 
 @router.post("/vacancies/{vacancy_id}/candidates", response_model=s.UploadOut, status_code=201)
-async def upload_candidates(vacancy_id: str, background: BackgroundTasks, files: list[UploadFile] = File(...),
-                            c: Ctx = Depends(ctx)):
+async def upload_candidates(vacancy_id: str, background: BackgroundTasks, files: Annotated[list[UploadFile], File()],
+                            c: Annotated[Ctx, Depends(ctx)]):
     v = _vacancy(c.db, c.org, vacancy_id)
     if not v.requirements:
         raise HTTPException(400, "Сначала добавьте требования к вакансии")
@@ -206,7 +208,8 @@ async def upload_candidates(vacancy_id: str, background: BackgroundTasks, files:
     limit = settings.max_upload_mb * 1024 * 1024
     allowed = _limit(c, MAX_FILES)
     storage = get_storage()
-    created, errors, queued = [], [], []
+    created: list[Candidate] = []
+    errors, queued = [], []
     seen: dict[str, Candidate] = {}
     items: list[tuple[str, bytes, str]] = []
     for f in files[:MAX_FILES]:
@@ -269,7 +272,7 @@ async def upload_candidates(vacancy_id: str, background: BackgroundTasks, files:
 
 
 @router.get("/vacancies/{vacancy_id}/candidates", response_model=list[s.CandidateOut])
-def list_candidates(vacancy_id: str, c: Ctx = Depends(ctx)):
+def list_candidates(vacancy_id: str, c: Annotated[Ctx, Depends(ctx)]):
     v = _vacancy(c.db, c.org, vacancy_id)
     rh = analysis_service.requirements_hash(v.requirements)
     items = [_cand_out(x, rh) for x in _list_candidates(c.db, c.org, vacancy_id=v.id)]
@@ -277,7 +280,7 @@ def list_candidates(vacancy_id: str, c: Ctx = Depends(ctx)):
 
 
 @router.get("/candidates", response_model=list[s.CandidateListItem])
-def all_candidates(limit: int = 1000, c: Ctx = Depends(ctx)):
+def all_candidates(c: Annotated[Ctx, Depends(ctx)], limit: int = 1000):
     """Все кандидаты организации по всем вакансиям, сначала новые (раздел «Кандидаты»)."""
     limit = max(1, min(limit, 5000))
     rows = _list_candidates(c.db, c.org, newest_first=True, limit=limit)
@@ -290,7 +293,7 @@ def all_candidates(limit: int = 1000, c: Ctx = Depends(ctx)):
 
 
 @router.get("/vacancies/{vacancy_id}/matrix", response_model=s.MatrixOut)
-def matrix(vacancy_id: str, c: Ctx = Depends(ctx)):
+def matrix(vacancy_id: str, c: Annotated[Ctx, Depends(ctx)]):
     v = _vacancy(c.db, c.org, vacancy_id)
     rh = analysis_service.requirements_hash(v.requirements)
     rows = []
@@ -311,7 +314,7 @@ VIEW_AUDIT_WINDOW = timedelta(minutes=30)
 
 
 def _audit_view(c: Ctx, candidate_id: str) -> None:
-    since = datetime.now(timezone.utc) - VIEW_AUDIT_WINDOW
+    since = datetime.now(UTC) - VIEW_AUDIT_WINDOW
     seen = c.db.scalar(select(AuditEvent.id).where(
         AuditEvent.organization_id == c.org, AuditEvent.user_id == c.user.id, AuditEvent.action == "candidate.view",
         AuditEvent.object_id == candidate_id, AuditEvent.created_at >= since).limit(1))
@@ -328,7 +331,7 @@ def _removed_personal_data(raw_text: str) -> tuple[tuple[str, int], ...]:
 
 
 @router.get("/candidates/{candidate_id}", response_model=s.CandidateDetail)
-def get_candidate(candidate_id: str, c: Ctx = Depends(ctx)):
+def get_candidate(candidate_id: str, c: Annotated[Ctx, Depends(ctx)]):
     cand = _candidate(c.db, c.org, candidate_id)
     _audit_view(c, cand.id)
     a = cand.latest_analysis
@@ -343,7 +346,7 @@ def get_candidate(candidate_id: str, c: Ctx = Depends(ctx)):
 
 
 @router.get("/candidates/{candidate_id}/file")
-def candidate_file(candidate_id: str, c: Ctx = Depends(ctx)):
+def candidate_file(candidate_id: str, c: Annotated[Ctx, Depends(ctx)]):
     cand = _candidate(c.db, c.org, candidate_id)
     audit(c.db, c.org, c.user.id, "candidate.download", "candidate", cand.id)
     c.db.commit()
@@ -353,7 +356,7 @@ def candidate_file(candidate_id: str, c: Ctx = Depends(ctx)):
 
 
 @router.post("/candidates/{candidate_id}/reanalyze", response_model=s.CandidateOut)
-def reanalyze(candidate_id: str, background: BackgroundTasks, full: bool = False, c: Ctx = Depends(ctx)):
+def reanalyze(candidate_id: str, background: BackgroundTasks, c: Annotated[Ctx, Depends(ctx)], full: bool = False):
     """full=true — полный отчёт сильной моделью для кандидата, которого двухэтапный анализ оценил только быстрой."""
     cand = _candidate(c.db, c.org, candidate_id)
     if _limit(c, 1) < 1:
@@ -367,7 +370,7 @@ def reanalyze(candidate_id: str, background: BackgroundTasks, full: bool = False
 
 
 @router.post("/candidates/{candidate_id}/second-opinion", response_model=s.CandidateDetail)
-def second_opinion(candidate_id: str, c: Ctx = Depends(ctx)):
+def second_opinion(candidate_id: str, c: Annotated[Ctx, Depends(ctx)]):
     """Отчёт другой модели по тому же резюме: где модели расходятся в статусах требований."""
     cand = _candidate(c.db, c.org, candidate_id)
     if _limit(c, 1) < 1:
@@ -375,12 +378,12 @@ def second_opinion(candidate_id: str, c: Ctx = Depends(ctx)):
     try:
         analysis_service.second_opinion(c.db, cand, c.user.id)
     except analysis_service.SecondOpinionError as exc:
-        raise HTTPException(409, str(exc))
+        raise HTTPException(409, str(exc)) from exc
     except ProviderError as exc:
         c.db.commit()  # расход токенов уже записан
         if exc.kind in ("policy", "no_model"):
-            raise HTTPException(409, str(exc))
-        raise HTTPException(502, "Вторая модель недоступна или ответила некорректно, попробуйте позже")
+            raise HTTPException(409, str(exc)) from exc
+        raise HTTPException(502, "Вторая модель недоступна или ответила некорректно, попробуйте позже") from exc
     audit(c.db, c.org, c.user.id, "candidate.second_opinion", "candidate", cand.id)
     c.db.commit()
     c.db.refresh(cand)
@@ -388,13 +391,13 @@ def second_opinion(candidate_id: str, c: Ctx = Depends(ctx)):
 
 
 @router.get("/candidates/{candidate_id}/chat", response_model=list[s.ChatMessage])
-def get_chat(candidate_id: str, c: Ctx = Depends(ctx)):
+def get_chat(candidate_id: str, c: Annotated[Ctx, Depends(ctx)]):
     """Переписка с моделью по этому резюме (общая для всех, кто видит кандидата)."""
     return _candidate(c.db, c.org, candidate_id).chat or []
 
 
 @router.post("/candidates/{candidate_id}/chat", response_model=list[s.ChatMessage])
-def ask_chat(candidate_id: str, body: s.ChatIn, c: Ctx = Depends(ctx)):
+def ask_chat(candidate_id: str, body: s.ChatIn, c: Annotated[Ctx, Depends(ctx)]):
     cand = _candidate(c.db, c.org, candidate_id)
     question = body.message.strip()
     if not question:
@@ -403,12 +406,12 @@ def ask_chat(candidate_id: str, body: s.ChatIn, c: Ctx = Depends(ctx)):
     try:
         chat = analysis_service.chat_candidate(c.db, cand, question, c.user)
     except analysis_service.ChatError as exc:
-        raise HTTPException(409, str(exc))
+        raise HTTPException(409, str(exc)) from exc
     except ProviderError as exc:
         c.db.commit()  # расход токенов уже записан
         if exc.kind in ("policy", "no_model"):
-            raise HTTPException(409, str(exc))
-        raise HTTPException(502, "Модель недоступна или ответила некорректно, попробуйте позже")
+            raise HTTPException(409, str(exc)) from exc
+        raise HTTPException(502, "Модель недоступна или ответила некорректно, попробуйте позже") from exc
     # В журнал — только факт вопроса, без текста: он может содержать сведения о кандидате.
     audit(c.db, c.org, c.user.id, "candidate.chat", "candidate", cand.id)
     c.db.commit()
@@ -416,7 +419,7 @@ def ask_chat(candidate_id: str, body: s.ChatIn, c: Ctx = Depends(ctx)):
 
 
 @router.delete("/candidates/{candidate_id}/chat", status_code=204)
-def clear_chat(candidate_id: str, c: Ctx = Depends(ctx)):
+def clear_chat(candidate_id: str, c: Annotated[Ctx, Depends(ctx)]):
     cand = _candidate(c.db, c.org, candidate_id)
     cand.chat = None
     audit(c.db, c.org, c.user.id, "candidate.chat_clear", "candidate", cand.id)
@@ -425,10 +428,10 @@ def clear_chat(candidate_id: str, c: Ctx = Depends(ctx)):
 
 
 @router.put("/candidates/{candidate_id}/decision", response_model=s.CandidateOut)
-def set_decision(candidate_id: str, body: s.DecisionIn, c: Ctx = Depends(ctx)):
+def set_decision(candidate_id: str, body: s.DecisionIn, c: Annotated[Ctx, Depends(ctx)]):
     cand = _candidate(c.db, c.org, candidate_id)
     cand.decision = body.decision
-    cand.decided_at = datetime.now(timezone.utc) if body.decision else None
+    cand.decided_at = datetime.now(UTC) if body.decision else None
     cand.decided_by = c.user.id if body.decision else None
     a = cand.latest_analysis
     extra = {}
@@ -441,7 +444,7 @@ def set_decision(candidate_id: str, body: s.DecisionIn, c: Ctx = Depends(ctx)):
 
 
 @router.delete("/candidates/{candidate_id}", status_code=204)
-def delete_candidate(candidate_id: str, c: Ctx = Depends(ctx)):
+def delete_candidate(candidate_id: str, c: Annotated[Ctx, Depends(ctx)]):
     cand = _candidate(c.db, c.org, candidate_id)
     delete_candidate_data(c.db, cand, c.user.id, "удалено пользователем")
     c.db.commit()
@@ -449,7 +452,7 @@ def delete_candidate(candidate_id: str, c: Ctx = Depends(ctx)):
 
 
 @router.put("/candidates/{candidate_id}/consent", response_model=s.CandidateOut | None)
-def set_consent(candidate_id: str, body: s.ConsentIn, c: Ctx = Depends(ctx)):
+def set_consent(candidate_id: str, body: s.ConsentIn, c: Annotated[Ctx, Depends(ctx)]):
     """Отзыв согласия = удаление всех данных кандидата (152-ФЗ, ст. 9 ч. 2, ст. 21 ч. 5)."""
     cand = _candidate(c.db, c.org, candidate_id)
     if body.consent == "withdrawn":
@@ -457,14 +460,14 @@ def set_consent(candidate_id: str, body: s.ConsentIn, c: Ctx = Depends(ctx)):
         c.db.commit()
         return None
     cand.consent = body.consent
-    cand.consent_at = datetime.now(timezone.utc) if body.consent == "given" else None
+    cand.consent_at = datetime.now(UTC) if body.consent == "given" else None
     audit(c.db, c.org, c.user.id, "candidate.consent", "candidate", cand.id, consent=body.consent)
     c.db.commit()
     return _cand_out(cand)
 
 
 @router.get("/candidates/{candidate_id}/export")
-def export_candidate(candidate_id: str, c: Ctx = Depends(admin_ctx)):
+def export_candidate(candidate_id: str, c: Annotated[Ctx, Depends(admin_ctx)]):
     """Все данные, которые хранятся о кандидате: для ответа на запрос субъекта ПДн. Только владелец."""
     cand = _candidate(c.db, c.org, candidate_id)
     audit(c.db, c.org, c.user.id, "candidate.export", "candidate", cand.id)
@@ -486,11 +489,12 @@ def export_candidate(candidate_id: str, c: Ctx = Depends(admin_ctx)):
 
 
 @router.post("/vacancies/{vacancy_id}/reanalyze", response_model=list[s.CandidateOut])
-def reanalyze_vacancy(vacancy_id: str, background: BackgroundTasks, only_stale: bool = True, c: Ctx = Depends(ctx)):
+def reanalyze_vacancy(vacancy_id: str, background: BackgroundTasks, c: Annotated[Ctx, Depends(ctx)], only_stale: bool = True):
     """Повторный анализ после правки требований: по умолчанию только устаревшие."""
     v = _vacancy(c.db, c.org, vacancy_id)
     allowed = _limit(c, len(v.candidates))
-    queued, touched = [], []
+    queued = []
+    touched: list[Candidate] = []
     for cand in v.candidates:
         out = _cand_out(cand)
         if cand.status in ("uploaded", "processing") or (only_stale and not out.stale and cand.status != "error"):
@@ -509,36 +513,36 @@ def reanalyze_vacancy(vacancy_id: str, background: BackgroundTasks, only_stale: 
 def _summary_out(v: Vacancy) -> dict:
     cur = v.ai_summary
     pool = len(analysis_service._pool(v))
-    return {"summary": cur, "stale": bool(cur) and cur.get("basis") != analysis_service.summary_basis(v),
+    return {"summary": cur, "stale": bool(cur and cur.get("basis") != analysis_service.summary_basis(v)),
             "pool": pool}
 
 
 @router.get("/vacancies/{vacancy_id}/summary")
-def get_vacancy_summary(vacancy_id: str, c: Ctx = Depends(ctx)):
+def get_vacancy_summary(vacancy_id: str, c: Annotated[Ctx, Depends(ctx)]):
     """Сводка ИИ по пулу кандидатов; stale — после неё появились новые анализы или изменились требования."""
     return _summary_out(_vacancy(c.db, c.org, vacancy_id))
 
 
 @router.post("/vacancies/{vacancy_id}/summary")
-def make_vacancy_summary(vacancy_id: str, c: Ctx = Depends(ctx)):
+def make_vacancy_summary(vacancy_id: str, c: Annotated[Ctx, Depends(ctx)]):
     v = _vacancy(c.db, c.org, vacancy_id)
     _limit(c, 0)  # бюджет организации; дневной лимит пользователя считает анализы резюме
     try:
         analysis_service.summarize_vacancy(c.db, v, c.user.id)
     except analysis_service.SummaryError as exc:
-        raise HTTPException(409, str(exc))
+        raise HTTPException(409, str(exc)) from exc
     except ProviderError as exc:
         c.db.commit()
         if exc.kind in ("policy", "no_model"):
-            raise HTTPException(409, str(exc))
-        raise HTTPException(502, "Модель недоступна или ответила некорректно, попробуйте позже")
+            raise HTTPException(409, str(exc)) from exc
+        raise HTTPException(502, "Модель недоступна или ответила некорректно, попробуйте позже") from exc
     audit(c.db, c.org, c.user.id, "vacancy.summary", "vacancy", v.id)
     c.db.commit()
     return _summary_out(v)
 
 
 @router.post("/vacancies/{vacancy_id}/duplicate", response_model=s.VacancyOut, status_code=201)
-def duplicate_vacancy(vacancy_id: str, c: Ctx = Depends(ctx)):
+def duplicate_vacancy(vacancy_id: str, c: Annotated[Ctx, Depends(ctx)]):
     """Новая вакансия по образцу: те же описание и требования, без кандидатов."""
     src = _vacancy(c.db, c.org, vacancy_id)
     v = Vacancy(organization_id=c.org, title=f"{src.title} {tr('(копия)')}"[:255], description=src.description)
@@ -552,7 +556,7 @@ def duplicate_vacancy(vacancy_id: str, c: Ctx = Depends(ctx)):
 
 
 @router.get("/vacancies/{vacancy_id}/matrix.xlsx")
-def matrix_xlsx(vacancy_id: str, ids: str | None = None, c: Ctx = Depends(ctx)):
+def matrix_xlsx(vacancy_id: str, c: Annotated[Ctx, Depends(ctx)], ids: str | None = None):
     """Матрица в XLSX. ids — через запятую: только эти кандидаты и в этом порядке (экран сравнения)."""
     from ..services.export import matrix_workbook
 

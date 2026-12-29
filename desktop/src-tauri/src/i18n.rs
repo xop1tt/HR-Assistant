@@ -15,52 +15,124 @@ const EN: &[(&str, &str)] = &[
     ("Папка журналов", "Log folder"),
     ("Выход", "Exit"),
     ("Установить и перезапустить", "Install and restart"),
-    ("Ключ провайдера ИИ — скопируйте его, и он появится в программе", "AI provider key — copy it and it will appear in the app"),
+    (
+        "Ключ провайдера ИИ — скопируйте его, и он появится в программе",
+        "AI provider key — copy it and it will appear in the app",
+    ),
     // Настройки
-    ("Эту настройку задаёт администратор компании", "This setting is managed by your company administrator"),
+    (
+        "Эту настройку задаёт администратор компании",
+        "This setting is managed by your company administrator",
+    ),
     ("Неверный адрес сервера", "Invalid server address"),
-    ("Адрес сервера должен начинаться с https://", "The server address must start with https://"),
+    (
+        "Адрес сервера должен начинаться с https://",
+        "The server address must start with https://",
+    ),
     ("Неизвестный канал обновлений", "Unknown update channel"),
-    ("Эту страницу программа не открывает", "The app does not open this page"),
+    (
+        "Эту страницу программа не открывает",
+        "The app does not open this page",
+    ),
     ("Неизвестная команда программы", "Unknown app command"),
     ("Неверные настройки: {}", "Invalid settings: {}"),
-    ("Не удалось сохранить настройки: {}", "Could not save settings: {}"),
+    (
+        "Не удалось сохранить настройки: {}",
+        "Could not save settings: {}",
+    ),
     ("прокси {}: {}", "proxy {}: {}"),
     // Запуск
     ("Не удалось открыть {}: {}", "Could not open {}: {}"),
     ("сервер ответил {}", "the server responded with {}"),
-    ("Не удалось запустить программу: {}. Журнал: {}", "Could not start the app: {}. Log: {}"),
-    ("Не удалось запустить программу: {}", "Could not start the app: {}"),
+    (
+        "Не удалось запустить программу: {}. Журнал: {}",
+        "Could not start the app: {}. Log: {}",
+    ),
+    (
+        "Не удалось запустить программу: {}",
+        "Could not start the app: {}",
+    ),
     ("неверный адрес движка", "invalid engine address"),
-    ("нет источника случайных чисел: {}", "no source of random numbers: {}"),
-    ("не удалось сохранить ключ: {}", "could not save the key: {}"),
+    (
+        "нет источника случайных чисел: {}",
+        "no source of random numbers: {}",
+    ),
+    (
+        "не удалось сохранить ключ: {}",
+        "could not save the key: {}",
+    ),
     ("нет свободного порта: {}", "no free port: {}"),
-    ("в установке нет локального движка ({})", "this installation has no local engine ({})"),
+    (
+        "в установке нет локального движка ({})",
+        "this installation has no local engine ({})",
+    ),
     ("нет доступа к {}: {}", "no access to {}: {}"),
     ("журнал движка: {}", "engine log: {}"),
-    ("не удалось запустить движок: {}", "could not start the engine: {}"),
-    ("движок завершился при запуске ({})", "the engine exited while starting ({})"),
-    ("движок не ответил за 90 секунд", "the engine did not respond within 90 seconds"),
+    (
+        "не удалось запустить движок: {}",
+        "could not start the engine: {}",
+    ),
+    (
+        "движок завершился при запуске ({})",
+        "the engine exited while starting ({})",
+    ),
+    (
+        "движок не ответил за 90 секунд",
+        "the engine did not respond within 90 seconds",
+    ),
     // Обновления
-    ("Не удалось проверить обновления: {}", "Could not check for updates: {}"),
-    ("Обновление не скачано или не прошло проверку: {}", "The update was not downloaded or failed verification: {}"),
-    ("Манифест обновления отклонён: {}", "Update manifest rejected: {}"),
-    ("файл не из релизов GitHub этого репозитория", "the file is not from this repository's GitHub releases"),
+    (
+        "Не удалось проверить обновления: {}",
+        "Could not check for updates: {}",
+    ),
+    (
+        "Обновление не скачано или не прошло проверку: {}",
+        "The update was not downloaded or failed verification: {}",
+    ),
+    (
+        "Манифест обновления отклонён: {}",
+        "Update manifest rejected: {}",
+    ),
+    (
+        "файл не из релизов GitHub этого репозитория",
+        "the file is not from this repository's GitHub releases",
+    ),
     ("неверный адрес файла", "invalid file address"),
     ("неверное имя файла", "invalid file name"),
     ("нет контрольной суммы SHA-256", "no SHA-256 checksum"),
     ("неверный размер файла", "invalid file size"),
     ("неверный номер версии", "invalid version number"),
-    ("В версии {} нет файла для этой системы", "Version {} has no file for this system"),
+    (
+        "В версии {} нет файла для этой системы",
+        "Version {} has no file for this system",
+    ),
     ("слишком много переадресаций", "too many redirects"),
-    ("переадресация не на HTTPS", "redirect to a non-HTTPS address"),
+    (
+        "переадресация не на HTTPS",
+        "redirect to a non-HTTPS address",
+    ),
     ("манифест слишком большой", "the manifest is too large"),
     ("неверный манифест: {}", "invalid manifest: {}"),
-    ("размер файла не совпадает с манифестом", "the file size does not match the manifest"),
-    ("файл больше, чем указано в манифесте", "the file is larger than the manifest states"),
-    ("файл скачан не полностью", "the file was not fully downloaded"),
-    ("контрольная сумма SHA-256 не совпала", "the SHA-256 checksum does not match"),
-    ("Обновления этой программы устанавливает администратор компании", "Updates to this app are installed by your company administrator"),
+    (
+        "размер файла не совпадает с манифестом",
+        "the file size does not match the manifest",
+    ),
+    (
+        "файл больше, чем указано в манифесте",
+        "the file is larger than the manifest states",
+    ),
+    (
+        "файл скачан не полностью",
+        "the file was not fully downloaded",
+    ),
+    (
+        "контрольная сумма SHA-256 не совпала",
+        "the SHA-256 checksum does not match",
+    ),
+    (
+        "Обновления этой программы устанавливает администратор компании",
+        "Updates to this app are installed by your company administrator",
+    ),
     ("Нет скачанного обновления", "No downloaded update"),
 ];
 
@@ -69,7 +141,9 @@ pub fn tr(en: bool, text: &str) -> String {
     if !en || text.is_empty() {
         return text.to_string();
     }
-    EN.iter().find_map(|(ru, out)| matched(ru, text).map(|args| fill(out, &args))).unwrap_or_else(|| text.to_string())
+    EN.iter()
+        .find_map(|(ru, out)| matched(ru, text).map(|args| fill(out, &args)))
+        .unwrap_or_else(|| text.to_string())
 }
 
 /// Подходит ли текст под образец; возвращает то, что стоит на местах «{}».
@@ -81,7 +155,9 @@ fn matched<'a>(pattern: &str, text: &'a str) -> Option<Vec<&'a str>> {
     for (i, part) in parts.iter().enumerate() {
         let last = i + 1 == parts.len();
         let at = if last {
-            rest.len().checked_sub(part.len()).filter(|_| rest.ends_with(part))?
+            rest.len()
+                .checked_sub(part.len())
+                .filter(|_| rest.ends_with(part))?
         } else {
             rest.find(part)?
         };
@@ -114,9 +190,15 @@ mod tests {
     #[test]
     fn translates_with_nested_reasons() {
         assert_eq!(tr(true, "Выход"), "Exit");
-        assert_eq!(tr(true, "Установить обновление 1.2.3"), "Install update 1.2.3");
         assert_eq!(
-            tr(true, "Не удалось проверить обновления: манифест слишком большой"),
+            tr(true, "Установить обновление 1.2.3"),
+            "Install update 1.2.3"
+        );
+        assert_eq!(
+            tr(
+                true,
+                "Не удалось проверить обновления: манифест слишком большой"
+            ),
             "Could not check for updates: the manifest is too large"
         );
         assert_eq!(

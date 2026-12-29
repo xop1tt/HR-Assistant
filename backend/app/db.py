@@ -38,11 +38,11 @@ _SET_ORG = text("select set_config('app.organization_id', :org, true)")
 
 
 def is_postgres(db: Session) -> bool:
-    return db.bind.dialect.name == "postgresql"
+    return db.get_bind().dialect.name == "postgresql"
 
 
 @event.listens_for(Session, "after_begin")
-def _apply_org(session: Session, transaction, connection) -> None:
+def _apply_org(session: Session, transaction, connection) -> None:  # noqa: ARG001
     """В начале каждой транзакции выставить организацию для политик RLS.
 
     set_config(..., true) действует только до конца транзакции, поэтому значение

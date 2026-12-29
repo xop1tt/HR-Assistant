@@ -95,9 +95,9 @@ def test_h1_allow_private_hosts_switch(client, monkeypatch):
     monkeypatch.setattr(get_settings(), "ai_allow_private_hosts", True)
     r = client.post("/api/ai/providers", json={"name": "vLLM", "base_url": "http://10.0.0.5:8000/v1"})
     assert r.status_code == 201
-    from app.services import ai_settings
-    from app.models import AIProvider
     from app.db import open_session
+    from app.models import AIProvider
+    from app.services import ai_settings
 
     db = open_session(r.json()["id"])
     try:
@@ -166,8 +166,8 @@ def test_m3_unpacked_size_counted_by_real_bytes(monkeypatch):
 
 
 def test_m3_upload_several_archives_capped(client, monkeypatch):
-    from app.services import zipupload
     from app.api import routes
+    from app.services import zipupload
 
     monkeypatch.setattr(zipupload, "MAX_FILES", 5)
     monkeypatch.setattr(routes, "MAX_FILES", 5)

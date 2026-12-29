@@ -13,7 +13,7 @@ import argparse
 import hashlib
 import json
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 PLATFORMS = [
@@ -44,7 +44,7 @@ def build(version: str, repo: str, folder: Path, notes: str, pub_date: str | Non
     return {
         "version": version,
         "notes": notes,
-        "pub_date": pub_date or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "pub_date": pub_date or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "platforms": platforms,
     }
 

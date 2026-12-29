@@ -45,7 +45,7 @@ def test_funnel_agreement_and_reasons(client, fixture_bytes):
 
 
 def test_recruiter_sees_only_own_rows_and_no_spend(client, app, fixture_bytes):
-    v, cands = _setup(client, fixture_bytes)
+    _, cands = _setup(client, fixture_bytes)
     client.put(f"/api/candidates/{cands[0]['id']}/decision", json={"decision": "invite"})
     rec = _recruiter(client, app, "rec-analytics@hra.dev")
     try:

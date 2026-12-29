@@ -1,12 +1,13 @@
 import hmac
 import re
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
+from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import CursorResult, delete, func, select, update
 from sqlalchemy.orm import Session
 
 from ..audit import audit
@@ -14,8 +15,18 @@ from ..config import get_settings
 from ..db import set_org
 from ..i18n import tr
 from ..models import AuthSession, Invite, Organization, User
-from ..security import (hash_password, login_limiter, new_token, normalize_domain, password_problem, password_rules,
-                        security_policy, signup_policy, token_hash, verify_password)
+from ..security import (
+    hash_password,
+    login_limiter,
+    new_token,
+    normalize_domain,
+    password_problem,
+    password_rules,
+    security_policy,
+    signup_policy,
+    token_hash,
+    verify_password,
+)
 from .deps import COOKIE, Ctx, admin_ctx, ctx, current_session, get_db
 
 router = APIRouter(prefix="/api")
@@ -131,7 +142,7 @@ def _policy(db: Session, org_id: str) -> dict:
 def user_out(db: Session, u: User, sessions: int | None = None) -> UserOut:
     org = db.get(Organization, u.organization_id)
     policy = security_policy(org.security if org else None)
-    expired = bool(u.must_change_password and policy["password_max_age_days"] and datetime.now(timezone.utc)
+    expired = bool(u.must_change_password and policy["password_max_age_days"] and datetime.now(UTC)
                    - _aware(u.password_changed_at or u.created_at) > timedelta(days=policy["password_max_age_days"]))
     return UserOut(id=u.id, email=u.email, name=u.name, role=u.role, is_active=u.is_active,
                    must_change_password=u.must_change_password, organization_id=u.organization_id,
@@ -166,7 +177,7 @@ def _start_session(db: Session, response: Response, user: User, request: Request
                    remember: bool = False) -> None:
     s = get_settings()
     token, digest = new_token()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     ttl = timedelta(hours=s.session_ttl_hours)
     max_age: int | None = s.session_ttl_hours * 3600
     if s.local_mode:
@@ -284,9 +295,9 @@ def _join_org(db: Session, email: str) -> tuple[Organization, dict] | None:
     matched = [t for t in targets if domain in t[1]["signup_domains"]]
     if len(matched) == 1:
         return matched[0]
-    if not matched and len(targets) == 1 and not targets[0][1]["signup_domains"]:
-        if db.scalar(select(func.count()).select_from(Organization)) == 1:
-            return targets[0]
+    if not matched and len(targets) == 1 and not targets[0][1]["signup_domains"] \
+            and db.scalar(select(func.count()).select_from(Organization)) == 1:
+        return targets[0]
     return None
 
 
@@ -295,8 +306,8 @@ def _first_run(db: Session) -> bool:
     return db.scalar(select(func.count()).select_from(User)) == 0
 
 
-@router.get("/auth/config")  # nosemgrep: hra-endpoint-without-auth — настройки формы входа нужны до входа
-def auth_config(db: Session = Depends(get_db)):
+@router.get("/auth/config")  # nosemgrep: hra-endpoint-without-auth
+def auth_config(db: Annotated[Session, Depends(get_db)]):
     s = get_settings()
     has_orgs = not _first_run(db)
     return {"signup_allowed": not s.local_mode and (s.allow_signup or not has_orgs), "first_run": not has_orgs,
@@ -308,8 +319,8 @@ JOIN_CLOSED = ("Для этого адреса самостоятельная р
                "Попросите администратора прислать приглашение или проверьте адрес рабочей почты.")
 
 
-@router.post("/auth/join", response_model=JoinOut, status_code=201)  # nosemgrep: hra-endpoint-without-auth — регистрация сотрудника, лимит по IP
-def join(body: JoinIn, request: Request, response: Response, db: Session = Depends(get_db)):
+@router.post("/auth/join", response_model=JoinOut, status_code=201)  # nosemgrep: hra-endpoint-without-auth
+def join(body: JoinIn, request: Request, response: Response, db: Annotated[Session, Depends(get_db)]):
     """Сотрудник регистрируется сам в организации своей компании (по домену рабочей почты).
     Роль всегда «рекрутер»; при режиме «с одобрением» войти можно после одобрения администратора."""
     _local_only()
@@ -340,8 +351,8 @@ def join(body: JoinIn, request: Request, response: Response, db: Session = Depen
     return JoinOut(pending=pending, organization_name=org.name, user=None if pending else user_out(db, user))
 
 
-@router.get("/auth/local", include_in_schema=False)  # nosemgrep: hra-endpoint-without-auth — вход программы по одноразовому токену запуска
-def local_login(token: str, db: Session = Depends(get_db)):
+@router.get("/auth/local", include_in_schema=False)  # nosemgrep: hra-endpoint-without-auth
+def local_login(token: str, db: Annotated[Session, Depends(get_db)]):
     """Вход настольной программы в свой локальный движок. Токен знает только программа,
     он меняется при каждом запуске; в серверном режиме адрес не работает."""
     s = get_settings()
@@ -357,8 +368,8 @@ def local_login(token: str, db: Session = Depends(get_db)):
     return response
 
 
-@router.post("/auth/register", response_model=UserOut, status_code=201)  # nosemgrep: hra-endpoint-without-auth — регистрация первой организации
-def register(body: RegisterIn, request: Request, response: Response, db: Session = Depends(get_db)):
+@router.post("/auth/register", response_model=UserOut, status_code=201)  # nosemgrep: hra-endpoint-without-auth
+def register(body: RegisterIn, request: Request, response: Response, db: Annotated[Session, Depends(get_db)]):
     _local_only()
     s = get_settings()
     first = _first_run(db)
@@ -389,8 +400,8 @@ def register(body: RegisterIn, request: Request, response: Response, db: Session
     return user_out(db, user)
 
 
-@router.post("/auth/login", response_model=UserOut)  # nosemgrep: hra-endpoint-without-auth — вход по паролю, лимит попыток
-def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
+@router.post("/auth/login", response_model=UserOut)  # nosemgrep: hra-endpoint-without-auth
+def login(body: LoginIn, request: Request, response: Response, db: Annotated[Session, Depends(get_db)]):
     s = get_settings()
     email = body.email.strip().lower()
     ip_key = f"ip:{request.client.host if request.client else '-'}"
@@ -413,7 +424,7 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
     audit(db, user.organization_id, user.id, "auth.login", "user", user.id)
     max_age = _policy(db, user.organization_id)["password_max_age_days"]
     changed = _aware(user.password_changed_at or user.created_at)
-    if max_age and not user.must_change_password and datetime.now(timezone.utc) - changed > timedelta(days=max_age):
+    if max_age and not user.must_change_password and datetime.now(UTC) - changed > timedelta(days=max_age):
         # Срок действия пароля вышел: интерфейс сразу попросит сменить его, остальное API закрыто до смены.
         user.must_change_password = True
         audit(db, user.organization_id, user.id, "auth.password_expired", "user", user.id, max_age_days=max_age)
@@ -422,7 +433,7 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
 
 
 @router.post("/auth/logout", status_code=204)
-def logout(response: Response, db: Session = Depends(get_db), sess: AuthSession = Depends(current_session)):
+def logout(response: Response, db: Annotated[Session, Depends(get_db)], sess: Annotated[AuthSession, Depends(current_session)]):
     db.delete(db.get(AuthSession, sess.id))
     db.commit()
     response.delete_cookie(COOKIE, path="/api")
@@ -431,9 +442,9 @@ def logout(response: Response, db: Session = Depends(get_db), sess: AuthSession 
 
 
 @router.post("/auth/logout-all", status_code=204)
-def logout_all(response: Response, c: Ctx = Depends(ctx)):
+def logout_all(response: Response, c: Annotated[Ctx, Depends(ctx)]):
     """Выйти на всех устройствах, включая это: например, если остался открытым чужой компьютер."""
-    n = c.db.execute(delete(AuthSession).where(AuthSession.user_id == c.user.id)).rowcount
+    n = cast(CursorResult, c.db.execute(delete(AuthSession).where(AuthSession.user_id == c.user.id))).rowcount
     audit(c.db, c.org, c.user.id, "auth.logout_all", "user", c.user.id, sessions=n)
     c.db.commit()
     response.delete_cookie(COOKIE, path="/api")
@@ -442,14 +453,14 @@ def logout_all(response: Response, c: Ctx = Depends(ctx)):
 
 
 @router.get("/auth/me", response_model=UserOut)
-def me(c: Ctx = Depends(ctx)):
+def me(c: Annotated[Ctx, Depends(ctx)]):
     return user_out(c.db, c.user)
 
 
 @router.patch("/auth/me", response_model=UserOut)
-def update_me(body: ProfileIn, c: Ctx = Depends(ctx)):
+def update_me(body: ProfileIn, c: Annotated[Ctx, Depends(ctx)]):
     """Своё имя (везде) и логин (только на этом компьютере; на сервере email меняет администратор)."""
-    user = c.db.get(User, c.user.id)
+    user = c.db.get_one(User, c.user.id)
     changed: list[str] = []
     if body.name is not None and body.name.strip() != user.name:
         user.name = body.name.strip()
@@ -470,11 +481,11 @@ def update_me(body: ProfileIn, c: Ctx = Depends(ctx)):
 
 
 @router.post("/auth/local/setup", response_model=RecoveryOut)
-def local_setup(body: LocalSetupIn, c: Ctx = Depends(ctx)):
+def local_setup(body: LocalSetupIn, c: Annotated[Ctx, Depends(ctx)]):
     """Мастер первого запуска: логин, имя и пароль владельца программы на этом компьютере.
     Возвращает код восстановления — единственный раз."""
     _server_only()
-    user = c.db.get(User, c.user.id)
+    user = c.db.get_one(User, c.user.id)
     if user.recovery_hash is not None:
         raise HTTPException(409, "Учётная запись уже настроена. Изменить её можно в «Настройки → Учётная запись».")
     login = _norm_login(body.login)
@@ -483,7 +494,7 @@ def local_setup(body: LocalSetupIn, c: Ctx = Depends(ctx)):
     user.email = login
     user.name = body.name.strip()
     user.password_hash = hash_password(body.password)
-    user.password_changed_at = datetime.now(timezone.utc)
+    user.password_changed_at = datetime.now(UTC)
     user.must_change_password = False
     code = _new_recovery_code(user)
     audit(c.db, c.org, user.id, "auth.local_setup", "user", user.id)
@@ -491,8 +502,8 @@ def local_setup(body: LocalSetupIn, c: Ctx = Depends(ctx)):
     return RecoveryOut(recovery_code=code, user=user_out(c.db, user))
 
 
-@router.post("/auth/recover", response_model=RecoveryOut)  # nosemgrep: hra-endpoint-without-auth — восстановление пароля по коду, лимит попыток
-def recover(body: RecoverIn, request: Request, response: Response, db: Session = Depends(get_db)):
+@router.post("/auth/recover", response_model=RecoveryOut)  # nosemgrep: hra-endpoint-without-auth
+def recover(body: RecoverIn, request: Request, response: Response, db: Annotated[Session, Depends(get_db)]):
     """Забытый пароль на этом компьютере: логин + код восстановления → новый пароль и новый код.
     На сервере пароль восстанавливает администратор организации."""
     _server_only()
@@ -509,7 +520,7 @@ def recover(body: RecoverIn, request: Request, response: Response, db: Session =
     login_limiter.reset(keys)
     _check_password(body.new_password, _policy(db, user.organization_id))
     user.password_hash = hash_password(body.new_password)
-    user.password_changed_at = datetime.now(timezone.utc)
+    user.password_changed_at = datetime.now(UTC)
     user.must_change_password = False
     code = _new_recovery_code(user)  # старый код использован: выдаём новый
     db.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
@@ -521,11 +532,11 @@ def recover(body: RecoverIn, request: Request, response: Response, db: Session =
 
 
 @router.post("/auth/recovery-code", response_model=RecoveryOut)
-def regenerate_recovery_code(body: PasswordOnlyIn, c: Ctx = Depends(ctx)):
+def regenerate_recovery_code(body: PasswordOnlyIn, c: Annotated[Ctx, Depends(ctx)]):
     """Новый код восстановления (старый перестаёт действовать). Нужен текущий пароль."""
     _server_only()
     _check_own_password(c, body.password)
-    user = c.db.get(User, c.user.id)
+    user = c.db.get_one(User, c.user.id)
     code = _new_recovery_code(user)
     audit(c.db, c.org, user.id, "auth.recovery_code", "user", user.id)
     c.db.commit()
@@ -533,16 +544,16 @@ def regenerate_recovery_code(body: PasswordOnlyIn, c: Ctx = Depends(ctx)):
 
 
 @router.post("/auth/password", status_code=204)
-def change_password(body: PasswordIn, response: Response, c: Ctx = Depends(ctx),
-                    sess: AuthSession = Depends(current_session)):
+def change_password(body: PasswordIn, response: Response, c: Annotated[Ctx, Depends(ctx)],
+                    sess: Annotated[AuthSession, Depends(current_session)]):
     # Чужая открытая сессия не должна давать подбирать текущий пароль без ограничений.
     _check_own_password(c, body.current_password)
     _check_password(body.new_password, _policy(c.db, c.org))
     if verify_password(c.user.password_hash, body.new_password):
         raise HTTPException(422, "Новый пароль должен отличаться от текущего")
-    user = c.db.get(User, c.user.id)
+    user = c.db.get_one(User, c.user.id)
     user.password_hash = hash_password(body.new_password)
-    user.password_changed_at = datetime.now(timezone.utc)
+    user.password_changed_at = datetime.now(UTC)
     user.must_change_password = False
     # Завершить все остальные сессии пользователя.
     c.db.execute(delete(AuthSession).where(AuthSession.user_id == user.id, AuthSession.id != sess.id))
@@ -553,16 +564,16 @@ def change_password(body: PasswordIn, response: Response, c: Ctx = Depends(ctx),
 
 
 @router.get("/users", response_model=list[UserOut])
-def list_users(c: Ctx = Depends(admin_ctx)):
+def list_users(c: Annotated[Ctx, Depends(admin_ctx)]):
     users = c.db.scalars(select(User).where(User.organization_id == c.org).order_by(User.created_at)).all()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     counts = dict(c.db.execute(select(AuthSession.user_id, func.count()).where(
         AuthSession.organization_id == c.org, AuthSession.expires_at > now).group_by(AuthSession.user_id)).all())
     return [user_out(c.db, u, counts.get(u.id, 0)) for u in users]
 
 
 @router.post("/users", response_model=UserOut, status_code=201)
-def create_user(body: UserCreateIn, c: Ctx = Depends(admin_ctx)):
+def create_user(body: UserCreateIn, c: Annotated[Ctx, Depends(admin_ctx)]):
     if get_settings().local_mode:
         raise HTTPException(403, "Сотрудники появятся после подключения к серверу")
     _check_password(body.temporary_password, _policy(c.db, c.org))
@@ -579,7 +590,7 @@ def create_user(body: UserCreateIn, c: Ctx = Depends(admin_ctx)):
 
 
 @router.patch("/users/{user_id}", response_model=UserOut)
-def update_user(user_id: str, body: UserPatchIn, c: Ctx = Depends(admin_ctx)):
+def update_user(user_id: str, body: UserPatchIn, c: Annotated[Ctx, Depends(admin_ctx)]):
     u = c.db.get(User, user_id)
     if u is None or u.organization_id != c.org:
         raise HTTPException(404, "Пользователь не найден")
@@ -596,7 +607,7 @@ def update_user(user_id: str, body: UserPatchIn, c: Ctx = Depends(admin_ctx)):
 
 
 @router.post("/users/{user_id}/sessions/end", response_model=UserOut)
-def end_user_sessions(user_id: str, c: Ctx = Depends(admin_ctx)):
+def end_user_sessions(user_id: str, c: Annotated[Ctx, Depends(admin_ctx)]):
     """Завершить все сеансы сотрудника: потерянный ноутбук, увольнение, подозрение на чужой вход.
     Свои сеансы администратор завершает через «Выйти на всех устройствах»."""
     u = c.db.get(User, user_id)
@@ -604,7 +615,7 @@ def end_user_sessions(user_id: str, c: Ctx = Depends(admin_ctx)):
         raise HTTPException(404, "Пользователь не найден")
     if u.id == c.user.id:
         raise HTTPException(400, "Свои сеансы завершите кнопкой «Выйти на всех устройствах»")
-    n = c.db.execute(delete(AuthSession).where(AuthSession.user_id == u.id)).rowcount
+    n = cast(CursorResult, c.db.execute(delete(AuthSession).where(AuthSession.user_id == u.id))).rowcount
     audit(c.db, c.org, c.user.id, "user.sessions_end", "user", u.id, sessions=n)
     c.db.commit()
     return user_out(c.db, u, 0)
@@ -618,7 +629,7 @@ def _pending_user(c: Ctx, user_id: str) -> User:
 
 
 @router.post("/users/{user_id}/approve", response_model=UserOut)
-def approve_user(user_id: str, c: Ctx = Depends(admin_ctx)):
+def approve_user(user_id: str, c: Annotated[Ctx, Depends(admin_ctx)]):
     """Одобрить заявку сотрудника, который зарегистрировался сам: после этого он сможет войти."""
     u = _pending_user(c, user_id)
     u.signup_pending = False
@@ -628,7 +639,7 @@ def approve_user(user_id: str, c: Ctx = Depends(admin_ctx)):
 
 
 @router.delete("/users/{user_id}/signup", status_code=204)
-def reject_user(user_id: str, c: Ctx = Depends(admin_ctx)):
+def reject_user(user_id: str, c: Annotated[Ctx, Depends(admin_ctx)]):
     """Отклонить заявку: учётная запись удаляется, адрес можно будет зарегистрировать снова."""
     u = _pending_user(c, user_id)
     audit(c.db, c.org, c.user.id, "user.reject", "user", u.id, email=u.email)
@@ -674,7 +685,7 @@ class InviteAcceptIn(BaseModel):
 
 
 def _aware(d: datetime) -> datetime:
-    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+    return d if d.tzinfo else d.replace(tzinfo=UTC)
 
 
 def _invite_out(i: Invite, token: str | None = None) -> InviteOut:
@@ -683,13 +694,13 @@ def _invite_out(i: Invite, token: str | None = None) -> InviteOut:
 
 def _active_invite(db: Session, token: str) -> Invite:
     i = db.get(Invite, token_hash(token)) if token else None
-    if i is None or i.revoked or i.used_at is not None or _aware(i.expires_at) < datetime.now(timezone.utc):
+    if i is None or i.revoked or i.used_at is not None or _aware(i.expires_at) < datetime.now(UTC):
         raise HTTPException(404, "Приглашение не найдено, уже использовано или истекло. Попросите владельца прислать новое.")
     return i
 
 
 @router.post("/users/invites", response_model=InviteOut, status_code=201)
-def create_invite(body: InviteCreateIn, c: Ctx = Depends(admin_ctx)):
+def create_invite(body: InviteCreateIn, c: Annotated[Ctx, Depends(admin_ctx)]):
     if get_settings().local_mode:
         raise HTTPException(403, "Сотрудники появятся после подключения к серверу")
     email = (body.email or "").lower()
@@ -697,7 +708,7 @@ def create_invite(body: InviteCreateIn, c: Ctx = Depends(admin_ctx)):
         raise HTTPException(409, "Пользователь с таким email уже есть")
     token, digest = new_token()
     i = Invite(id=digest, organization_id=c.org, role=body.role, email=email, created_by=c.user.id,
-               expires_at=datetime.now(timezone.utc) + timedelta(days=body.days), used_by="")
+               expires_at=datetime.now(UTC) + timedelta(days=body.days), used_by="")
     c.db.add(i)
     audit(c.db, c.org, c.user.id, "user.invite", "invite", digest[:12], role=body.role, email=email, days=body.days)
     c.db.commit()
@@ -705,15 +716,15 @@ def create_invite(body: InviteCreateIn, c: Ctx = Depends(admin_ctx)):
 
 
 @router.get("/users/invites", response_model=list[InviteOut])
-def list_invites(c: Ctx = Depends(admin_ctx)):
-    now = datetime.now(timezone.utc)
+def list_invites(c: Annotated[Ctx, Depends(admin_ctx)]):
+    now = datetime.now(UTC)
     rows = c.db.scalars(select(Invite).where(Invite.organization_id == c.org, Invite.used_at.is_(None),
                                              Invite.revoked.is_(False)).order_by(Invite.created_at.desc()))
     return [_invite_out(i) for i in rows if _aware(i.expires_at) >= now]
 
 
 @router.delete("/users/invites/{invite_id}", status_code=204)
-def revoke_invite(invite_id: str, c: Ctx = Depends(admin_ctx)):
+def revoke_invite(invite_id: str, c: Annotated[Ctx, Depends(admin_ctx)]):
     """invite_id — первые 12 знаков хэша, как в списке."""
     if len(invite_id) != 12 or not invite_id.isalnum():
         raise HTTPException(404, "Приглашение не найдено")
@@ -737,19 +748,19 @@ class InviteAcceptBodyIn(InviteAcceptIn):
 # Токен приглашения в теле запроса, а не в адресе: адреса запросов попадают в журналы Caddy и uvicorn,
 # и любой, кто читает журналы сервера, мог бы принять чужое приглашение. Адреса с токеном в пути
 # (ниже) оставлены для совместимости со старым интерфейсом.
-@router.post("/auth/invite-info", response_model=InviteInfo)  # nosemgrep: hra-endpoint-without-auth — проверка приглашения по токену
-def invite_info_body(body: InviteTokenIn, db: Session = Depends(get_db)):
+@router.post("/auth/invite-info", response_model=InviteInfo)  # nosemgrep: hra-endpoint-without-auth
+def invite_info_body(body: InviteTokenIn, db: Annotated[Session, Depends(get_db)]):
     return invite_info(body.token, db)
 
 
-@router.post("/auth/invite-accept", response_model=UserOut, status_code=201)  # nosemgrep: hra-endpoint-without-auth — принятие приглашения по токену
-def accept_invite_body(body: InviteAcceptBodyIn, request: Request, response: Response, db: Session = Depends(get_db)):
+@router.post("/auth/invite-accept", response_model=UserOut, status_code=201)  # nosemgrep: hra-endpoint-without-auth
+def accept_invite_body(body: InviteAcceptBodyIn, request: Request, response: Response, db: Annotated[Session, Depends(get_db)]):
     return accept_invite(body.token, InviteAcceptIn(name=body.name, email=body.email, password=body.password),
                          request, response, db)
 
 
-@router.get("/auth/invite/{token}", response_model=InviteInfo)  # nosemgrep: hra-endpoint-without-auth — проверка приглашения по токену
-def invite_info(token: str, db: Session = Depends(get_db)):
+@router.get("/auth/invite/{token}", response_model=InviteInfo)  # nosemgrep: hra-endpoint-without-auth
+def invite_info(token: str, db: Annotated[Session, Depends(get_db)]):
     _local_only()
     i = _active_invite(db, token)
     org = db.get(Organization, i.organization_id)
@@ -757,9 +768,9 @@ def invite_info(token: str, db: Session = Depends(get_db)):
                       password_rules=password_rules(org.security if org else None))
 
 
-@router.post("/auth/invite/{token}", response_model=UserOut, status_code=201)  # nosemgrep: hra-endpoint-without-auth — принятие приглашения по токену
+@router.post("/auth/invite/{token}", response_model=UserOut, status_code=201)  # nosemgrep: hra-endpoint-without-auth
 def accept_invite(token: str, body: InviteAcceptIn, request: Request, response: Response,
-                  db: Session = Depends(get_db)):
+                  db: Annotated[Session, Depends(get_db)]):
     _local_only()
     i = _active_invite(db, token)
     email = body.email.lower()
@@ -774,8 +785,8 @@ def accept_invite(token: str, body: InviteAcceptIn, request: Request, response: 
     db.flush()
     # Атомарно «занять» приглашение: два одновременных запроса с одной ссылкой не создадут двух сотрудников.
     claimed = db.execute(update(Invite).where(Invite.id == i.id, Invite.used_at.is_(None), Invite.revoked.is_(False))
-                         .values(used_at=datetime.now(timezone.utc), used_by=user.id)).rowcount
-    if claimed != 1:
+                         .values(used_at=datetime.now(UTC), used_by=user.id))
+    if cast(CursorResult, claimed).rowcount != 1:
         db.rollback()
         raise HTTPException(404, "Приглашение не найдено, уже использовано или истекло. Попросите владельца прислать новое.")
     set_org(db, i.organization_id)

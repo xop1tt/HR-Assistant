@@ -7,9 +7,7 @@ import time
 import httpx
 import pytest
 
-from app.ai import router as router_mod
 from app.ai.base import LLMRequest, LLMResponse, ProviderError
-from app.ai.mock import MockProvider
 from app.ai.openai_compat import NO_LOGGING, OpenAICompatibleProvider
 from app.ai.router import AIRouter, RouterError
 from app.ai.schemas import CandidateAnalysis
@@ -82,7 +80,7 @@ def test_unhealthy_provider_goes_last():
     assert r.run("strong", _req(), CandidateAnalysis).provider == "reserve" and main.calls == 0
 
 
-@pytest.mark.parametrize("url,region", [
+@pytest.mark.parametrize(("url", "region"), [
     ("https://llm.api.cloud.yandex.net/v1", "ru"), ("https://foundation-models.api.cloud.ru/v1", "ru"),
     ("https://gigachat.devices.sberbank.ru/api/v1", "ru"), ("http://10.0.0.5:8000/v1", "ru"),
     ("http://localhost:11434/v1", "ru"), ("https://api.openai.com/v1", "foreign"),

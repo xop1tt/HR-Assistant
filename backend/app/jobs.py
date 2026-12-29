@@ -6,7 +6,7 @@
 """
 import logging
 from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
@@ -34,7 +34,7 @@ def register(kind: str, run, on_failure=None) -> None:
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def enqueue(db: Session, org_id: str, kind: str, payload: dict, max_attempts: int = 3) -> Job:
@@ -59,11 +59,11 @@ def _execute(job: Job) -> str | None:
     try:
         with i18n.use(job.payload.get("lang")):
             handler.run(job.organization_id, job.payload)
-        return None
     except Exception as exc:  # задача не должна ронять воркер
         log.exception("job %s failed", job.id)
         crashes.save("job", exc)
         return f"{exc.__class__.__name__}: {exc}"
+    return None
 
 
 def _finish(db: Session, job: Job, error: str | None, retry_delay: bool) -> None:
