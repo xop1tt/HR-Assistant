@@ -1217,7 +1217,7 @@ html.bg-blur .titlebar { -webkit-backdrop-filter: blur(14px) saturate(1.1); back
 .help-clear { position: absolute; right: 7px; width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); cursor: pointer; }
 .help-clear:hover { background: var(--hover); color: var(--ink); }
 .help-clear .ic { width: 14px; height: 14px; }
-.help-topics { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); gap: 8px; margin-bottom: 10px; }
+.help-topics { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 8px; margin-bottom: 10px; }
 .help-topic { display: flex; align-items: center; gap: 12px; min-height: 58px; padding: 9px 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--card); color: var(--ink); text-align: left; cursor: pointer; transition: background-color var(--t), border-color var(--t); }
 .help-topic:hover { background: var(--soft); border-color: var(--line2); }
 .help-topic > .ic { flex: none; width: 20px; height: 20px; color: var(--accent-ink); }
@@ -1253,7 +1253,7 @@ html.bg-blur .titlebar { -webkit-backdrop-filter: blur(14px) saturate(1.1); back
 .help-none p { margin: 0; color: var(--ink2); line-height: 1.6; }
 /* Настройка, на которую привела ссылка. Рамка статичная: видна и без анимаций. */
 [data-set]:focus { outline: none; }
-[data-flash] { border-radius: 4px; background: var(--accent-soft); box-shadow: 0 0 0 8px var(--accent-soft), 0 0 0 10px var(--accent); }
+[data-set][data-flash] { border-radius: 2px; background: var(--accent-soft); box-shadow: 0 0 0 7px var(--accent-soft); outline: 2px solid var(--accent); outline-offset: 7px; }
 [data-set] { transition: background-color .3s, box-shadow .3s; }
 .help-back { flex: none; padding: 7px 28px; border-top: 1px solid var(--line); background: var(--rail); }
 .help-back .btn-link { max-width: 100%; text-align: left; }

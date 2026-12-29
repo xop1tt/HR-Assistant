@@ -54,6 +54,15 @@ export function Help({ user, focus, go, query, onQuery, onJump }: {
     else root.current?.closest('.settings-content')?.scrollTo({ top: 0 })
   }, [article, topic?.id])
 
+  // Первый Esc очищает поиск, второй закрывает настройки. Обработчик свой, не React: окно ловит Esc раньше него.
+  useEffect(() => {
+    const el = input.current
+    if (!el || !query) return
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onQuery('') } }
+    el.addEventListener('keydown', esc)
+    return () => el.removeEventListener('keydown', esc)
+  }, [query, onQuery])
+
   const list = (ids: AnswerId[], stems: string[]) => (
     <div className="help-list">
       {ids.map((id) => {
@@ -79,11 +88,7 @@ export function Help({ user, focus, go, query, onQuery, onJump }: {
         <input ref={input} type="text" role="searchbox" value={query} maxLength={120} autoComplete="off" spellCheck={false}
           placeholder={tr('Что вы хотите узнать?')} aria-label={tr('Поиск по ответам')}
           onChange={(e) => { onQuery(e.target.value); if (article) to(undefined, true) }}
-          onKeyDown={(e) => {
-            // Первый Esc очищает поиск, второй закрывает настройки.
-            if (e.key === 'Escape' && query) { e.preventDefault(); e.stopPropagation(); onQuery('') }
-            if (e.key === 'Enter' && found?.ids[0]) to(found.ids[0], true)
-          }} />
+          onKeyDown={(e) => { if (e.key === 'Enter' && found?.ids[0]) to(found.ids[0], true) }} />
         {query && <button type="button" className="help-clear" aria-label={tr('Очистить поиск')} title={tr('Очистить поиск')}
           onClick={() => { onQuery(''); input.current?.focus() }}><Icon name="x" /></button>}
       </div>
