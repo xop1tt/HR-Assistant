@@ -65,6 +65,7 @@ use tauri::{
     Wry,
 };
 use tauri_plugin_opener::OpenerExt;
+use tokio::io::AsyncWriteExt;
 
 mod applog;
 mod crashes;
@@ -700,7 +701,9 @@ async fn download_verified(
         if resp.content_length().is_some_and(|n| n != asset.size) {
             return Err("размер файла не совпадает с манифестом".to_string());
         }
-        let mut file = tokio::fs::File::create(&part).await.map_err(|e| e.to_string())?;
+        let mut file = tokio::fs::File::create(&part)
+            .await
+            .map_err(|e| e.to_string())?;
         let mut hasher = Sha256::new();
         let mut done = 0u64;
         while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
@@ -720,7 +723,9 @@ async fn download_verified(
             return Err("контрольная сумма SHA-256 не совпала".to_string());
         }
         drop(file);
-        tokio::fs::rename(&part, &dest).await.map_err(|e| e.to_string())
+        tokio::fs::rename(&part, &dest)
+            .await
+            .map_err(|e| e.to_string())
     }
     .await;
     if let Err(e) = result {
