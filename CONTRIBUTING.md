@@ -27,8 +27,8 @@
 
 ```bash
 pip install pre-commit && pre-commit install   # gitleaks и базовые проверки перед коммитом
-cd backend && pytest
-cd frontend && npm run build && npm run lint
+(cd backend && pytest)
+(cd frontend && npm run build && npm run lint)
 ```
 
 ## Тесты

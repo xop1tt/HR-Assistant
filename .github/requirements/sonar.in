@@ -1,0 +1,3 @@
+# Прямые зависимости; sonar.txt со всеми версиями и SHA-256 собирает из них pip-compile (и Dependabot):
+#   uv pip compile sonar.in --python-version 3.13 --python-platform linux --generate-hashes -o sonar.txt
+pysonar==1.11.0.6012
