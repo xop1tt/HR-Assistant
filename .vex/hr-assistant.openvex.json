@@ -1,0 +1,25 @@
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "https://github.com/xop1tt/HR-Assistant/blob/beta/.vex/hr-assistant.openvex.json",
+  "author": "https://github.com/xop1tt",
+  "timestamp": "2026-12-30T00:00:00Z",
+  "version": 1,
+  "statements": [
+    {
+      "vulnerability": {
+        "@id": "https://github.com/advisories/GHSA-rr9w-vmjp-9cg9",
+        "name": "GHSA-rr9w-vmjp-9cg9",
+        "aliases": ["CVE-2026-137940"]
+      },
+      "products": [
+        {
+          "@id": "pkg:github/xop1tt/HR-Assistant",
+          "subcomponents": [{ "@id": "pkg:pypi/pillow@13.0.0" }]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "The flaw is in Pillow's ImageMath module. HR-Assistant never calls it, and backend/tests/test_pillow_usage.py fails if that changes."
+    }
+  ]
+}

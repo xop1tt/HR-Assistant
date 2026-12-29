@@ -168,9 +168,22 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { path: dl }
-      - name: Манифест обновления и контрольные суммы
+      - name: Установить Trivy (с проверкой контрольной суммы)
+        env: { TRIVY_VERSION: "0.77.0", TRIVY_SHA256: "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6" }
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -sSfL -o trivy.tgz "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  trivy.tgz" | sha256sum -c -
+          mkdir -p bin && tar -xzf trivy.tgz -C bin trivy
+      - name: Список компонентов (SBOM)
+        # По lock-файлам, из которых собраны сервер, интерфейс и программа. .github и dl в релиз не входят.
         run: |
           mkdir dist
+          "$RUNNER_TEMP/bin/trivy" fs --quiet --disable-telemetry --skip-version-check --format cyclonedx --scanners license \
+            --file-patterns 'pip:requirements-lock\.txt$' --skip-dirs .github --skip-dirs dl --skip-dirs backend/fuzz \
+            --output "dist/HR-Assistant_${VERSION}_sbom.cdx.json" .
+      - name: Манифест обновления и контрольные суммы
+        run: |
           find dl -type f ! -name notes.md -exec cp {} dist/ \;
           python3 scripts/release/desktop_manifest.py --version "$VERSION" --repo "$GITHUB_REPOSITORY" \
             --dir dist --notes dl/notes/notes.md --out dist/update.json
