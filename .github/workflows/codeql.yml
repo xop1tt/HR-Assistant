@@ -2,7 +2,7 @@ name: CodeQL
 on:
   push:
     branches: [main, beta]
-  # В PR в beta анализ идёт, но не обязателен: слияние его не ждёт. Долгий Rust (около 7 минут) там
+  # В PR в beta обязательна проверка CodeQL (SECURITY.md). Долгий Rust (около 7 минут) там
   # пропускается: он идёт после слияния в beta (push) и в PR перед релизом в main, где обязателен.
   pull_request:
     branches: [main, beta]
