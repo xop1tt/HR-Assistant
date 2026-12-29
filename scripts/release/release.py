@@ -207,7 +207,7 @@ def notes(p: Plan, repo: str, ref: str = "HEAD") -> str:
             groups[c.kind].append(line)
     parts = []
     if p.version and not p.version.stable:
-        parts.append("> Бета-версия: для тех, кто выбрал бета-канал в настройках обновлений. "
+        parts.append("> **Предварительный релиз** для тех, кто выбрал в настройках обновлений «Beta (предварительные версии)». "
                      "Возможны ошибки, не устанавливайте её туда, где важна стабильность.\n")
     for key, title in SECTIONS:
         if groups[key]:

@@ -22,9 +22,9 @@
 Включено: программа проверяет обновления (если установлена на компьютер в Program Files, только сообщает о новой версии).
 Не задано: решает пользователь.</string>
       <string id="UpdateChannel">Канал обновлений</string>
-      <string id="UpdateChannel_Explain">Стабильный или бета-канал. Пользователь не может его сменить.</string>
-      <string id="ChannelStable">Стабильный</string>
-      <string id="ChannelBeta">Бета (предварительные версии)</string>
+      <string id="UpdateChannel_Explain">Стабильные или Beta (предварительные версии). Пользователь не может сменить канал.</string>
+      <string id="ChannelStable">Стабильные</string>
+      <string id="ChannelBeta">Beta (предварительные версии)</string>
       <string id="AutoDownload">Скачивать обновления автоматически</string>
       <string id="AutoDownload_Explain">Включено или отключено: так и будет, пользователь не изменит. Не задано: решает пользователь.</string>
       <string id="AutoInstall">Устанавливать обновление при закрытии программы</string>

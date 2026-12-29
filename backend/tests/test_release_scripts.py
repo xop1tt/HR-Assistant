@@ -65,7 +65,7 @@ def test_versions_for_both_channels(repo):
     assert str(p.version) == "0.3.0-beta.1"  # до 1.0.0 несовместимое изменение поднимает MINOR
     text = rel.notes(p, "o/r")
     assert "Несовместимые изменения" in text and "**api:** новый формат ответа" in text
-    assert "Бета-версия" in text and "compare/v0.2.0...v0.3.0-beta.1" in text
+    assert "Предварительный релиз" in text and "compare/v0.2.0...v0.3.0-beta.1" in text
 
 
 def test_breaking_after_1_0_bumps_major(repo):

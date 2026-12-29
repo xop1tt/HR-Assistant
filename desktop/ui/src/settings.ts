@@ -97,7 +97,7 @@ function render(s: State) {
   else if (ready) text = s.settings.auto_install
     ? t`Версия ${s.ready_version} скачана и проверена. Установится, когда вы закроете программу, или установите сейчас.`
     : t`Версия ${s.ready_version} скачана, контрольная сумма SHA-256 совпала. Установите, когда удобно.`
-  else if (a) text = a.version.includes('-') ? t`Доступна версия ${a.version} (бета).` : t`Доступна версия ${a.version}.`
+  else if (a) text = a.version.includes('-') ? t`Доступна версия ${a.version} (Beta).` : t`Доступна версия ${a.version}.`
   const status = $('status')
   status.textContent = text
   status.classList.toggle('ok', !!ready)
