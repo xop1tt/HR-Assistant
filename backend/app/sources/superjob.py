@@ -9,6 +9,7 @@ from urllib.parse import urlencode
 import httpx
 
 from ..config import get_settings
+from ..i18n import tr
 from .base import (Connector, Contact, ResumeDoc, SearchItem, SearchPage, SearchQuery, SourceError, Tokens, clean,
                    client, months_text, network_error)
 
@@ -242,7 +243,7 @@ class SuperJobConnector(Connector):
                 updated = datetime.fromtimestamp(int(updated), timezone.utc).isoformat() if updated else ""
             except (TypeError, ValueError):
                 updated = ""
-            items.append(SearchItem(id=str(r["id"]), title=clean(r.get("profession")) or "Без названия",
+            items.append(SearchItem(id=str(r["id"]), title=clean(r.get("profession")) or tr("Без названия"),
                                     url=str(r.get("link") or ""), area=_title(r.get("town")), salary=_salary(r),
                                     experience_months=_months(r), recent_jobs=[j for j in jobs if j],
                                     updated_at=updated))
@@ -278,7 +279,7 @@ class SuperJobConnector(Connector):
         for key, kind, label in (("phone1", "phone", "Телефон"), ("phone2", "phone", "Телефон"),
                                  ("email", "email", "Эл. почта"), ("skype", "other", "Skype")):
             if r.get(key):
-                out.append(Contact(kind=kind, label=label, value=str(r[key]).strip()))
+                out.append(Contact(kind=kind, label=tr(label), value=str(r[key]).strip()))
         if not out:
             raise SourceError("Контакты этого резюме недоступны: проверьте тариф SuperJob", "access")
         return out

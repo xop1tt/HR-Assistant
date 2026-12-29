@@ -19,6 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..i18n import tr
 from ..models import Analysis, Candidate, Requirement, Vacancy
 from ..sources.base import web_url
 from ..storage import get_storage
@@ -239,7 +240,7 @@ def import_batch(db: Session, org: str, user_id: str, body: dict) -> dict:
     if v is None:
         # Под RLS вакансия другой организации не видна: столкновение id ловим на вставке.
         savepoint = db.begin_nested()
-        v = Vacancy(id=vid, organization_id=org, title=str(vd.get("title", ""))[:255] or "Без названия",
+        v = Vacancy(id=vid, organization_id=org, title=str(vd.get("title", ""))[:255] or tr("Без названия"),
                     description=str(vd.get("description", "")), ai_summary=vd.get("ai_summary"),
                     created_at=_dt(vd.get("created_at")))
         db.add(v)

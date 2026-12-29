@@ -1,8 +1,11 @@
+import { tr } from '../i18n'
+import { HELP } from '../help'
+import { Info } from './Info'
 import { useState } from 'react'
 import { applyFilters, isFiltered, type Filters } from '../listing'
 import { MAX_COMPARE } from '../router'
 import type { Matrix } from '../types'
-import { KIND_LABEL, REC, STATUS_LABEL, StatusIcon } from '../ui'
+import { candName, KIND_LABEL, REC, STATUS_LABEL, StatusIcon } from '../ui'
 
 export const LEGEND = ['yes', 'claimed', 'unknown', 'no'] as const
 
@@ -12,8 +15,8 @@ export function Compare({ matrix, filters, selected, onToggle, onOpen }: {
   onToggle: (candidateId: string) => void; onOpen: (candidateId: string) => void
 }) {
   const [diffOnly, setDiffOnly] = useState(false)
-  if (!matrix) return <div className="empty">Загрузка…</div>
-  if (!matrix.rows.length) return <div className="empty">Загрузите резюме, чтобы сравнить кандидатов.</div>
+  if (!matrix) return <div className="empty">{tr('Загрузка…')}</div>
+  if (!matrix.rows.length) return <div className="empty">{tr('Загрузите резюме, чтобы сравнить кандидатов.')}</div>
   const byId = new Map(matrix.rows.map((r) => [r.candidate.id, r]))
   const rows = applyFilters(matrix.rows.map((r) => r.candidate), filters).map((c) => byId.get(c.id)!)
   // «Только различия»: скрываем требования, где у всех показанных кандидатов одинаковый статус.
@@ -25,25 +28,25 @@ export function Compare({ matrix, filters, selected, onToggle, onOpen }: {
     <div className="stack-s">
       <div className="row between no-print">
         <span className="muted small">
-          {isFiltered(filters) ? `Показано ${rows.length} из ${matrix.rows.length}.` : ''}
+          {isFiltered(filters) ? tr`Показано ${rows.length} из ${matrix.rows.length}.` : ''}
         </span>
-        <label className="switch small"><input type="checkbox" checked={diffOnly} onChange={(e) => setDiffOnly(e.target.checked)} /> Только различия</label>
+        <label className="switch small"><input type="checkbox" checked={diffOnly} onChange={(e) => setDiffOnly(e.target.checked)} /> {tr('Только различия')}</label>
       </div>
-      {!rows.length ? <div className="empty">Никто не подходит под фильтр.</div> : (
+      {!rows.length ? <div className="empty">{tr('Никто не подходит под фильтр.')}</div> : (
         <div className="matrix-wrap">
           <table className="matrix">
-            <caption className="sr-only">Сравнение кандидатов по требованиям</caption>
+            <caption className="sr-only">{tr('Сравнение кандидатов по требованиям')}</caption>
             <thead>
               <tr>
-                <th scope="col" className="sticky">Кандидат</th>
-                <th scope="col">Балл</th>
+                <th scope="col" className="sticky">{tr('Кандидат')}<Info about={tr('Матрица')} text={HELP.matrix} /></th>
+                <th scope="col">{tr('Балл')}</th>
                 {cols.map(({ r }) => (
                   <th scope="col" key={r.id} title={r.text}>
                     <div className="req-h">{r.text}</div>
                     <div className="muted small">{KIND_LABEL[r.kind]}</div>
                   </th>
                 ))}
-                <th scope="col">Решение</th>
+                <th scope="col">{tr('Решение')}</th>
               </tr>
             </thead>
             <tbody>
@@ -54,9 +57,9 @@ export function Compare({ matrix, filters, selected, onToggle, onOpen }: {
                     <th scope="row" className="sticky">
                       <div className="row" style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
                         <input type="checkbox" className="pick no-print" checked={checked} disabled={!checked && full}
-                          aria-label={`Сравнить: ${c.display_name}`} onChange={() => onToggle(c.id)} />
+                          aria-label={tr`Сравнить: ${candName(c)}`} onChange={() => onToggle(c.id)} />
                         <div>
-                          <button className="btn-link" style={{ padding: 0 }} onClick={() => onOpen(c.id)}>{c.display_name}</button>
+                          <button className="btn-link" style={{ padding: 0 }} onClick={() => onOpen(c.id)}>{candName(c)}</button>
                           {c.recommendation && <div className={`small ${REC[c.recommendation].cls}-fg`}>{REC[c.recommendation].label}</div>}
                         </div>
                       </div>
@@ -70,13 +73,13 @@ export function Compare({ matrix, filters, selected, onToggle, onOpen }: {
                         </td>
                       )
                     })}
-                    <td className="small">{c.decision ? { invite: 'Интервью', reserve: 'Резерв', reject: 'Отказ' }[c.decision] : '—'}</td>
+                    <td className="small">{c.decision ? { invite: tr('Интервью'), reserve: tr('Резерв'), reject: tr('Отказ') }[c.decision] : '—'}</td>
                   </tr>
                 )
               })}
             </tbody>
           </table>
-          {diffOnly && cols.length === 0 && <p className="muted pad-s">У показанных кандидатов статусы по всем требованиям совпадают.</p>}
+          {diffOnly && cols.length === 0 && <p className="muted pad-s">{tr('У показанных кандидатов статусы по всем требованиям совпадают.')}</p>}
           <div className="legend small">
             {LEGEND.map((s) => <span key={s} className={`s-${s}`}><StatusIcon status={s} /> {STATUS_LABEL[s]}</span>)}
           </div>

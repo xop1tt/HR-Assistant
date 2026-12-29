@@ -1,3 +1,5 @@
+import { tr } from '../i18n'
+import { HELP } from '../help'
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import type { SecurityPolicy, SignupMode } from '../types'
@@ -6,15 +8,15 @@ import { SetGroup, SetRow } from './SettingsUI'
 import { useUnsaved } from './Unsaved'
 
 // Политика безопасности организации. Значения выбираются из списков, чтобы не выйти за допустимые границы сервера.
-const IDLE = [{ v: 0, l: 'Не выходить' }, { v: 15, l: '15 минут' }, { v: 30, l: '30 минут' }, { v: 60, l: '1 час' },
-  { v: 120, l: '2 часа' }, { v: 240, l: '4 часа' }, { v: 480, l: '8 часов' }]
-const CLASSES = [{ v: 2, l: 'Буквы и цифры или символы' }, { v: 3, l: '3 группы из 4' }, { v: 4, l: 'Все 4 группы' }]
-const MAX_AGE = [{ v: 0, l: 'Без срока' }, { v: 90, l: '90 дней' }, { v: 180, l: '180 дней' }, { v: 365, l: '1 год' }]
+const IDLE = [{ v: 0, l: tr('Не выходить') }, { v: 15, l: tr('15 минут') }, { v: 30, l: tr('30 минут') }, { v: 60, l: tr('1 час') },
+  { v: 120, l: tr('2 часа') }, { v: 240, l: tr('4 часа') }, { v: 480, l: tr('8 часов') }]
+const CLASSES = [{ v: 2, l: tr('Буквы и цифры или символы') }, { v: 3, l: tr('3 группы из 4') }, { v: 4, l: tr('Все 4 группы') }]
+const MAX_AGE = [{ v: 0, l: tr('Без срока') }, { v: 90, l: tr('90 дней') }, { v: 180, l: tr('180 дней') }, { v: 365, l: tr('1 год') }]
 
 const SIGNUP: { v: SignupMode; l: string; hint: string }[] = [
-  { v: 'off', l: 'Только по приглашению', hint: 'Новых сотрудников добавляет владелец: ссылкой-приглашением или с временным паролем.' },
-  { v: 'approval', l: 'Сами, после одобрения владельцем', hint: 'Сотрудник заполняет форму на экране входа. Войти он сможет, когда владелец одобрит заявку в разделе «Пользователи».' },
-  { v: 'open', l: 'Сами, сразу', hint: 'Сотрудник с рабочей почтой из списка доменов регистрируется и сразу входит с ролью «Рекрутер».' },
+  { v: 'off', l: tr('Только по приглашению'), hint: tr('Новых сотрудников добавляет владелец: ссылкой-приглашением или с временным паролем.') },
+  { v: 'approval', l: tr('Сами, после одобрения владельцем'), hint: tr('Сотрудник заполняет форму на экране входа. Войти он сможет, когда владелец одобрит заявку в разделе «Пользователи».') },
+  { v: 'open', l: tr('Сами, сразу'), hint: tr('Сотрудник с рабочей почтой из списка доменов регистрируется и сразу входит с ролью «Рекрутер».') },
 ]
 
 type Draft = Pick<SecurityPolicy, 'idle_minutes' | 'password_min_length' | 'password_classes' | 'password_max_age_days' | 'signup_mode'> & { domains: string }
@@ -43,7 +45,7 @@ export function SecuritySettings({ onClose }: { onClose: () => void }) {
 
   const saveAll = useUnsaved(dirty, async () => {
     if (!d) return
-    if (!lenOk) throw new Error('Минимальная длина пароля — от 10 до 64 символов.')
+    if (!lenOk) throw new Error(tr('Минимальная длина пароля — от 10 до 64 символов.'))
     const p = await api.updateSecurity({ idle_minutes: d.idle_minutes, password_min_length: d.password_min_length,
       password_classes: d.password_classes, password_max_age_days: d.password_max_age_days,
       signup_mode: d.signup_mode, signup_domains: parseDomains(d.domains) })
@@ -51,42 +53,40 @@ export function SecuritySettings({ onClose }: { onClose: () => void }) {
   }, () => setD(base))
 
   return (
-    <Sheet title="Безопасность" onClose={onClose}>
-      {!d ? <p className="muted">{error || 'Загрузка…'}</p> : <form noValidate onSubmit={(e) => { e.preventDefault(); saveAll() }}>
-        <SetGroup title="Сеансы входа" note="Завершить сеансы сотрудника можно в разделе «Пользователи», свои — в «Учётной записи».">
-          <SetRow title="Выход при бездействии" labelFor="sec-idle" hint={<>Если человек столько времени ничего не делает в программе, вход закрывается и нужно войти снова.
-            Фоновое обновление экрана действием не считается. Сеанс в любом случае длится не больше {policy?.session_hours} ч (настройка сервера).</>}>
+    <Sheet title={tr('Безопасность')} onClose={onClose}>
+      {!d ? <p className="muted">{error || tr('Загрузка…')}</p> : <form noValidate onSubmit={(e) => { e.preventDefault(); saveAll() }}>
+        <SetGroup title={tr('Сеансы входа')}>
+          <SetRow title={tr('Выход при бездействии')} labelFor="sec-idle" hint={<>{tr`В любом случае не дольше ${policy?.session_hours} ч.`}</>} info={HELP.idle}>
             <select id="sec-idle" value={d.idle_minutes} onChange={(e) => set({ idle_minutes: Number(e.target.value) })}>
-              {withCurrent(IDLE, d.idle_minutes, 'мин').map((x) => <option key={x.v} value={x.v}>{x.l}</option>)}
+              {withCurrent(IDLE, d.idle_minutes, tr('мин')).map((x) => <option key={x.v} value={x.v}>{x.l}</option>)}
             </select>
           </SetRow>
         </SetGroup>
 
-        <SetGroup title="Пароли" note="Требования к составу и длине проверяются, когда пароль задают или меняют. Уже действующие пароли продолжают работать до смены.">
-          <SetRow title="Минимальная длина" hint="От 10 до 64 символов." labelFor="sec-len">
+        <SetGroup title={tr('Пароли')}>
+          <SetRow title={tr('Минимальная длина')} hint={tr('От 10 до 64 символов.')} labelFor="sec-len">
             <input id="sec-len" type="number" min={10} max={64} required value={d.password_min_length} style={{ width: 120 }}
               onChange={(e) => set({ password_min_length: Number(e.target.value) })} />
           </SetRow>
-          <SetRow title="Состав пароля" hint="Группы: строчные буквы, прописные буквы, цифры, прочие символы." labelFor="sec-classes">
+          <SetRow title={tr('Состав пароля')} info={HELP.pwClasses} labelFor="sec-classes">
             <select id="sec-classes" value={d.password_classes} onChange={(e) => set({ password_classes: Number(e.target.value) })}>
               {CLASSES.map((x) => <option key={x.v} value={x.v}>{x.l}</option>)}
             </select>
           </SetRow>
-          <SetRow title="Срок действия пароля" hint="Когда срок выйдет, при следующем входе программа попросит придумать новый пароль." labelFor="sec-age">
+          <SetRow title={tr('Срок действия пароля')} info={HELP.pwAge} labelFor="sec-age">
             <select id="sec-age" value={d.password_max_age_days} onChange={(e) => set({ password_max_age_days: Number(e.target.value) })}>
-              {withCurrent(MAX_AGE, d.password_max_age_days, 'дн.').map((x) => <option key={x.v} value={x.v}>{x.l}</option>)}
+              {withCurrent(MAX_AGE, d.password_max_age_days, tr('дн.')).map((x) => <option key={x.v} value={x.v}>{x.l}</option>)}
             </select>
           </SetRow>
         </SetGroup>
 
-        <SetGroup title="Регистрация сотрудников" note="Каждая регистрация, одобрение и отказ записываются в журнал действий. Пароль сотрудника проверяется по правилам выше.">
-          <SetRow title="Кто может создать учётную запись" hint={SIGNUP.find((x) => x.v === d.signup_mode)?.hint} labelFor="sec-signup">
+        <SetGroup title={tr('Регистрация сотрудников')}>
+          <SetRow title={tr('Кто может создать учётную запись')} hint={SIGNUP.find((x) => x.v === d.signup_mode)?.hint} info={HELP.signup} labelFor="sec-signup">
             <select id="sec-signup" value={d.signup_mode} onChange={(e) => set({ signup_mode: e.target.value as SignupMode })}>
               {SIGNUP.map((x) => <option key={x.v} value={x.v}>{x.l}</option>)}
             </select>
           </SetRow>
-          {d.signup_mode !== 'off' && <SetRow title="Домены рабочей почты" labelFor="sec-domains" hint={<>Регистрироваться смогут только адреса на этих доменах, через запятую. Если оставить пустым,
-            любой адрес подойдёт, но только пока на сервере одна организация.</>}>
+          {d.signup_mode !== 'off' && <SetRow title={tr('Домены рабочей почты')} labelFor="sec-domains" hint={tr('Несколько — через запятую.')} info={HELP.domains}>
             <input id="sec-domains" className="srow-input" value={d.domains} placeholder="company.ru, company.com" onChange={(e) => set({ domains: e.target.value })} />
           </SetRow>}
         </SetGroup>

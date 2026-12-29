@@ -1,3 +1,5 @@
+import { tr } from '../i18n'
+import { LangSwitch } from './LangSwitch'
 import { useEffect, useState } from 'react'
 import { api, ApiError } from '../api'
 import type { AuthConfig, User } from '../types'
@@ -64,60 +66,61 @@ export function AuthScreen({ onSignedIn, notice }: { onSignedIn: (u: User) => vo
     return (
       <div className="auth">
         <div className="auth-card stack">
-          <div className="brand">AI-ассистент рекрутера</div>
-          <h1>Заявка отправлена</h1>
-          <p>Администратор {pending} получит её в разделе «Пользователи». Как только он одобрит заявку, войдите с этим email и паролем.</p>
-          <button className="btn primary" onClick={() => { setPending(''); switchTo('login') }}>Ко входу</button>
+          <div className="brand">{tr('AI-ассистент рекрутера')}</div>
+          <h1>{tr('Заявка отправлена')}</h1>
+          <p>{tr`Администратор ${pending} получит её в разделе «Пользователи». Как только он одобрит заявку, войдите с этим email и паролем.`}</p>
+          <button className="btn primary" onClick={() => { setPending(''); switchTo('login') }}>{tr('Ко входу')}</button>
         </div>
       </div>
     )
   }
 
-  const title = mode === 'login' ? 'Вход'
-    : mode === 'join' ? 'Регистрация сотрудника'
-      : cfg?.first_run ? 'Первый запуск: создайте организацию' : 'Регистрация организации'
-  const action = mode === 'login' ? 'Войти' : mode === 'join' ? 'Зарегистрироваться' : 'Создать и войти'
+  const title = mode === 'login' ? tr('Вход')
+    : mode === 'join' ? tr('Регистрация сотрудника')
+      : cfg?.first_run ? tr('Первый запуск: создайте организацию') : tr('Регистрация организации')
+  const action = mode === 'login' ? tr('Войти') : mode === 'join' ? tr('Зарегистрироваться') : tr('Создать и войти')
 
   return (
     <div className="auth">
       <form className="auth-card stack" onSubmit={submit}>
         <div>
-          <div className="brand">AI-ассистент рекрутера</div>
+          <div className="brand">{tr('AI-ассистент рекрутера')}</div>
           <h1>{title}</h1>
         </div>
         {cfgError && <div className="error-box" role="alert">
-          Сервер не ответил: {cfgError}. Проверьте подключение.
-          <div style={{ marginTop: 8 }}><button type="button" className="btn sm" onClick={loadConfig}>Повторить</button></div>
+          {tr`Сервер не ответил: ${cfgError}. Проверьте подключение.`}
+          <div style={{ marginTop: 8 }}><button type="button" className="btn sm" onClick={loadConfig}>{tr('Повторить')}</button></div>
         </div>}
         {notice && mode === 'login' && <p className="notice n-warn" role="status">{notice}</p>}
-        {mode === 'register' && cfg?.setup_token_required && <label className="field">Код первого запуска
+        {mode === 'register' && cfg?.setup_token_required && <label className="field">{tr('Код первого запуска')}
           <input required value={setupToken} onChange={(e) => setSetupToken(e.target.value)} autoComplete="off" spellCheck={false} />
-          <span className="muted small">Его задал администратор сервера при установке (HRA_SETUP_TOKEN).</span>
+          <span className="muted small">{tr('Его задал администратор сервера при установке (HRA_SETUP_TOKEN).')}</span>
         </label>}
-        {mode === 'register' && <label className="field">Название компании
+        {mode === 'register' && <label className="field">{tr('Название компании')}
           <input required value={organization} onChange={(e) => setOrganization(e.target.value)} autoComplete="organization" />
         </label>}
-        {mode !== 'login' && <label className="field">Ваше имя
+        {mode !== 'login' && <label className="field">{tr('Ваше имя')}
           <input required={mode === 'join'} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
         </label>}
-        <label className="field">{mode === 'join' ? 'Рабочий email' : 'Email'}
+        <label className="field">{mode === 'join' ? tr('Рабочий email') : 'Email'}
           <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" />
         </label>
-        <label className="field">Пароль
+        <label className="field">{tr('Пароль')}
           <input type="password" required value={password} onChange={(e) => setPassword(e.target.value)}
             autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={mode === 'register' ? 10 : undefined} />
         </label>
-        {mode === 'register' && <p className="muted small">Не короче 10 символов, буквы и цифры. Вы станете администратором организации.</p>}
-        {mode === 'join' && <p className="muted small">Требования к паролю задаёт администратор компании. Если пароль не подойдёт, мы подскажем, что изменить.</p>}
+        {mode === 'register' && <p className="muted small">{tr('Не короче 10 символов, буквы и цифры. Вы станете администратором организации.')}</p>}
+        {mode === 'join' && <p className="muted small">{tr('Требования к паролю задаёт администратор компании. Если пароль не подойдёт, мы подскажем, что изменить.')}</p>}
         {error && <p className="error-box" role="alert">{error}</p>}
-        <button className="btn primary" disabled={busy || (!cfg && !cfgError)}>{busy ? 'Подождите…' : action}</button>
+        <button className="btn primary" disabled={busy || (!cfg && !cfgError)}>{busy ? tr('Подождите…') : action}</button>
         <div className="auth-links">
-          {mode !== 'login' && !cfg?.first_run && <button type="button" className="btn-link" onClick={() => switchTo('login')}>У меня уже есть аккаунт</button>}
-          {mode !== 'join' && cfg?.join_allowed && <button type="button" className="btn-link" onClick={() => switchTo('join')}>Зарегистрироваться сотрудником компании</button>}
-          {mode !== 'register' && cfg?.signup_allowed && !cfg.first_run && <button type="button" className="btn-link" onClick={() => switchTo('register')}>Зарегистрировать новую организацию</button>}
+          {mode !== 'login' && !cfg?.first_run && <button type="button" className="btn-link" onClick={() => switchTo('login')}>{tr('У меня уже есть аккаунт')}</button>}
+          {mode !== 'join' && cfg?.join_allowed && <button type="button" className="btn-link" onClick={() => switchTo('join')}>{tr('Зарегистрироваться сотрудником компании')}</button>}
+          {mode !== 'register' && cfg?.signup_allowed && !cfg.first_run && <button type="button" className="btn-link" onClick={() => switchTo('register')}>{tr('Зарегистрировать новую организацию')}</button>}
         </div>
         {mode === 'login' && cfg && !cfg.join_allowed && !cfg.first_run &&
-          <p className="muted small" style={{ margin: 0 }}>Нет учётной записи? Попросите администратора компании прислать приглашение.</p>}
+          <p className="muted small" style={{ margin: 0 }}>{tr('Нет учётной записи? Попросите администратора компании прислать приглашение.')}</p>}
+        <LangSwitch />
       </form>
     </div>
   )
@@ -127,8 +130,8 @@ export function AuthScreen({ onSignedIn, notice }: { onSignedIn: (u: User) => vo
 function cookieProblem() {
   const http = location.protocol === 'http:'
   return http
-    ? 'Сервер принял пароль, но браузер не сохранил вход: адрес открыт без HTTPS. Попросите администратора включить HTTPS на сервере или, для внутренней сети, задать HRA_COOKIE_SECURE=false.'
-    : 'Сервер принял пароль, но браузер не сохранил вход. Разрешите cookie для этого адреса и попробуйте снова.'
+    ? tr('Сервер принял пароль, но браузер не сохранил вход: адрес открыт без HTTPS. Попросите администратора включить HTTPS на сервере или, для внутренней сети, задать HRA_COOKIE_SECURE=false.')
+    : tr('Сервер принял пароль, но браузер не сохранил вход. Разрешите cookie для этого адреса и попробуйте снова.')
 }
 
 export function ChangePassword({ forced, expired, rules, onDone, onCancel }: {
@@ -142,7 +145,7 @@ export function ChangePassword({ forced, expired, rules, onDone, onCancel }: {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (next !== repeat) { setError('Пароли не совпадают'); return }
+    if (next !== repeat) { setError(tr('Пароли не совпадают')); return }
     setBusy(true)
     setError('')
     try { await api.changePassword(current, next); onDone() } catch (err) { setError((err as Error).message) } finally { setBusy(false) }
@@ -151,24 +154,24 @@ export function ChangePassword({ forced, expired, rules, onDone, onCancel }: {
   return (
     <div className="auth">
       <form className="auth-card stack" onSubmit={submit}>
-        <h1>{expired ? 'Срок действия пароля истёк' : forced ? 'Задайте свой пароль' : 'Смена пароля'}</h1>
+        <h1>{expired ? tr('Срок действия пароля истёк') : forced ? tr('Задайте свой пароль') : tr('Смена пароля')}</h1>
         {expired
-          ? <p className="muted">По правилам вашей организации пароль нужно периодически менять. Придумайте новый, чтобы продолжить.</p>
-          : forced && <p className="muted">Администратор выдал временный пароль. Придумайте свой, чтобы продолжить.</p>}
-        <label className="field">{forced && !expired ? 'Временный пароль' : 'Текущий пароль'}
+          ? <p className="muted">{tr('По правилам вашей организации пароль нужно периодически менять. Придумайте новый, чтобы продолжить.')}</p>
+          : forced && <p className="muted">{tr('Администратор выдал временный пароль. Придумайте свой, чтобы продолжить.')}</p>}
+        <label className="field">{forced && !expired ? tr('Временный пароль') : tr('Текущий пароль')}
           <input type="password" required value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" />
         </label>
-        <label className="field">Новый пароль
+        <label className="field">{tr('Новый пароль')}
           <input type="password" required minLength={10} value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" aria-describedby="pw-rules" />
-          <span id="pw-rules" className="muted small">{rules ? rules.charAt(0).toUpperCase() + rules.slice(1) + '.' : 'Не короче 10 символов, буквы и цифры.'}</span>
+          <span id="pw-rules" className="muted small">{rules ? rules.charAt(0).toUpperCase() + rules.slice(1) + '.' : tr('Не короче 10 символов, буквы и цифры.')}</span>
         </label>
-        <label className="field">Повторите новый пароль
+        <label className="field">{tr('Повторите новый пароль')}
           <input type="password" required value={repeat} onChange={(e) => setRepeat(e.target.value)} autoComplete="new-password" />
         </label>
         {error && <p className="error-box" role="alert">{error}</p>}
         <div className="row">
-          <button className="btn primary" disabled={busy}>Сохранить</button>
-          {onCancel && <button type="button" className="btn" onClick={onCancel}>Отмена</button>}
+          <button className="btn primary" disabled={busy}>{tr('Сохранить')}</button>
+          {onCancel && <button type="button" className="btn" onClick={onCancel}>{tr('Отмена')}</button>}
         </div>
       </form>
     </div>
@@ -199,27 +202,27 @@ export function InviteScreen({ token, onSignedIn }: { token: string; onSignedIn:
   return (
     <div className="auth">
       {missing
-        ? <div className="auth-card stack"><div className="brand">AI-ассистент рекрутера</div><h1>Приглашение недействительно</h1>
+        ? <div className="auth-card stack"><div className="brand">{tr('AI-ассистент рекрутера')}</div><h1>{tr('Приглашение недействительно')}</h1>
             <p className="muted">{missing}</p>
-            <button className="btn-link" onClick={() => { location.hash = '#/'; location.reload() }}>Ко входу</button></div>
+            <button className="btn-link" onClick={() => { location.hash = '#/'; location.reload() }}>{tr('Ко входу')}</button></div>
         : <form className="auth-card stack" onSubmit={submit}>
             <div>
-              <div className="brand">AI-ассистент рекрутера</div>
-              <h1>{info ? `Приглашение: ${info.organization_name}` : 'Приглашение…'}</h1>
-              {info && <p className="muted">Роль: {info.role === 'admin' ? 'владелец' : 'рекрутер'}. Задайте имя и пароль — и сразу начнёте работать.</p>}
+              <div className="brand">{tr('AI-ассистент рекрутера')}</div>
+              <h1>{info ? tr`Приглашение: ${info.organization_name}` : tr('Приглашение…')}</h1>
+              {info && <p className="muted">{tr`Роль: ${info.role === 'admin' ? tr('владелец') : tr('рекрутер')}. Задайте имя и пароль — и сразу начнёте работать.`}</p>}
             </div>
-            <label className="field">Ваше имя
+            <label className="field">{tr('Ваше имя')}
               <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
             </label>
             <label className="field">Email
               <input type="email" required readOnly={!!info?.email} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" />
             </label>
-            <label className="field">Пароль
+            <label className="field">{tr('Пароль')}
               <input type="password" required minLength={10} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
             </label>
-            <p className="muted small">{info?.password_rules ? info.password_rules.charAt(0).toUpperCase() + info.password_rules.slice(1) + '.' : 'Не короче 10 символов, буквы и цифры.'}</p>
+            <p className="muted small">{info?.password_rules ? info.password_rules.charAt(0).toUpperCase() + info.password_rules.slice(1) + '.' : tr('Не короче 10 символов, буквы и цифры.')}</p>
             {error && <p className="error-box" role="alert">{error}</p>}
-            <button className="btn primary" disabled={busy || !info}>{busy ? 'Подождите…' : 'Присоединиться'}</button>
+            <button className="btn primary" disabled={busy || !info}>{busy ? tr('Подождите…') : tr('Присоединиться')}</button>
           </form>}
     </div>
   )

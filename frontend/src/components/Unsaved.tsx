@@ -1,3 +1,4 @@
+import { tr } from '../i18n'
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { isDesktop } from '../desktop'
 import { setLeaveGuard } from '../router'
@@ -80,7 +81,7 @@ export function UnsavedArea({ content, children }: { content: RefObject<HTMLElem
       setDone(true)
       content.current?.focus()
     } catch (e) {
-      setError((e as Error).message || 'Не удалось сохранить')
+      setError((e as Error).message || tr('Не удалось сохранить'))
     } finally { saving.current = false; setBusy(false) }
   }, [content])
   const resetAll = () => {
@@ -91,15 +92,15 @@ export function UnsavedArea({ content, children }: { content: RefObject<HTMLElem
   return (
     <Ctx.Provider value={{ set, saveAll }}>
       {children}
-      <span className="sr-only" role="status">{done ? 'Изменения сохранены' : ''}</span>
-      {dirty && <div ref={bar} className={nudged ? 'unsaved nudged' : 'unsaved'} role="region" aria-label="Несохранённые изменения">
+      <span className="sr-only" role="status">{done ? tr('Изменения сохранены') : ''}</span>
+      {dirty && <div ref={bar} className={nudged ? 'unsaved nudged' : 'unsaved'} role="region" aria-label={tr('Несохранённые изменения')}>
         <div className="unsaved-text">
-          <div role="status">Есть несохранённые изменения. Сохранить?</div>
+          <div role="status">{tr('Есть несохранённые изменения. Сохранить?')}</div>
           {error && <div className="unsaved-error" role="alert">{error}</div>}
-          {nudged && <span className="sr-only" role="alert">Сначала сохраните или сбросьте изменения</span>}
+          {nudged && <span className="sr-only" role="alert">{tr('Сначала сохраните или сбросьте изменения')}</span>}
         </div>
-        <button type="button" className="btn ghost" disabled={busy} onClick={resetAll}>Сбросить</button>
-        <button type="button" className="btn primary" disabled={busy} onClick={saveAll}>{busy ? 'Сохраняю…' : 'Сохранить'}</button>
+        <button type="button" className="btn ghost" disabled={busy} onClick={resetAll}>{tr('Сбросить')}</button>
+        <button type="button" className="btn primary" disabled={busy} onClick={saveAll}>{busy ? tr('Сохраняю…') : tr('Сохранить')}</button>
       </div>}
     </Ctx.Provider>
   )

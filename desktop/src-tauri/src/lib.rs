@@ -17,9 +17,13 @@
 //! для интерфейса сервера старой версии, у которого нет своего раздела «Программа».
 //!
 //! Работа в фоне: программа держит значок в области уведомлений (трей). Закрытие окна крестиком
-//! прячет его, а программа и локальный движок продолжают работать; «Выход» в меню значка или в меню
-//! программы закрывает её вместе с движком. Копия программы может быть только одна: повторный
+//! прячет его, а программа и локальный движок продолжают работать; «Выход» в меню значка закрывает
+//! её вместе с движком. Копия программы может быть только одна: повторный
 //! запуск (ярлык, меню «Пуск») не открывает вторую, а разворачивает и выводит вперёд окно первой.
+//!
+//! Рамки Windows у главного окна нет: заголовок с поиском и кнопками окна рисует страница, кнопки — команды
+//! win. У интерфейса сервера старой версии своего заголовка нет, для него рамка возвращается (frame).
+//! Строки меню тоже нет, её пункты — в меню значка. Язык и тему страница передаёт командой look.
 //!
 //! Обновления: манифест канала с GitHub Pages, установщик только из GitHub Releases этого
 //! репозитория и только по HTTPS. Программа сверяет размер и SHA-256 скачанного файла с
@@ -55,16 +59,17 @@ use std::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::{
-    menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
+    menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    webview::{DownloadEvent, NewWindowResponse},
-    AppHandle, Emitter, Manager, State, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent, Wry,
+    webview::{Color, DownloadEvent, NewWindowResponse, PageLoadEvent},
+    AppHandle, Emitter, Manager, State, Theme, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent, Wry,
 };
 use tauri_plugin_opener::OpenerExt;
 
 mod applog;
 mod crashes;
 mod engine;
+mod i18n;
 pub mod policy;
 
 /// Манифесты каналов публикует workflow «Update manifests».
@@ -77,6 +82,7 @@ const FIRST_CHECK_DELAY: Duration = Duration::from_secs(20);
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
 const MAIN: &str = "main";
 const TRAY: &str = "tray";
+const APP_TITLE: &str = "AI-ассистент рекрутера";
 /// Программу закрывают по-настоящему («Выход»): окно больше не прячется в трей, а закрывается.
 static QUITTING: AtomicBool = AtomicBool::new(false);
 /// Служебные адреса интерфейса: переход на них программа перехватывает и выполняет команду.
@@ -124,6 +130,50 @@ pub struct Settings {
     pub auto_install: bool,
     /// Проверять обновления при запуске и, если включена автоустановка, ставить их до открытия рабочего места.
     pub check_on_start: bool,
+    /// Язык и тема из «Настройки → Внешний вид» рабочего места: для стартовой страницы, меню значка и рамок окон.
+    pub language: Language,
+    pub theme: Look,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    #[default]
+    Ru,
+    En,
+}
+
+/// Тема оформления: system — как в Windows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Look {
+    #[default]
+    Dark,
+    Light,
+    System,
+}
+
+impl Settings {
+    fn tr(&self, text: &str) -> String {
+        i18n::tr(self.language == Language::En, text)
+    }
+
+    /// Тема окна; None — как в системе.
+    fn window_theme(&self) -> Option<Theme> {
+        match self.theme {
+            Look::Dark => Some(Theme::Dark),
+            Look::Light => Some(Theme::Light),
+            Look::System => None,
+        }
+    }
+}
+
+/// Цвет окна до первой отрисовки страницы: тот же, что фон страницы в этой теме.
+fn window_color(theme: Theme) -> Color {
+    match theme {
+        Theme::Light => Color(0xF5, 0xF6, 0xF8, 0xFF),
+        _ => Color(0x1C, 0x1C, 0x1D, 0xFF),
+    }
 }
 
 impl Default for Settings {
@@ -135,6 +185,8 @@ impl Default for Settings {
             auto_download: true,
             auto_install: true,
             check_on_start: true,
+            language: Language::Ru,
+            theme: Look::Dark,
         }
     }
 }
@@ -205,6 +257,8 @@ pub struct AppState {
     server_error: Mutex<String>,
     /// Идёт запуск движка или проверка подключения к серверу.
     connecting: AtomicBool,
+    /// Главное окно развёрнуто на весь экран: кнопка в заголовке показывает «Восстановить».
+    maximized: AtomicBool,
     /// Запущенный локальный движок.
     engine: Mutex<Option<engine::Running>>,
     /// Адрес, который главное окно сейчас показывает (движок или сервер); всё остальное — во внешнем браузере.
@@ -320,6 +374,7 @@ struct StateOut {
     ready_version: Option<String>,
     server_error: String,
     connecting: bool,
+    maximized: bool,
     /// local — работа на этом компьютере, server — сервер компании.
     mode: &'static str,
     /// Есть ли в установке локальный движок.
@@ -637,19 +692,19 @@ fn snapshot(app: &AppHandle, st: &AppState) -> StateOut {
     let u = st.upd.lock().unwrap();
     StateOut {
         app_version: app.package_info().version.to_string(),
-        settings,
         updates_supported: mode_of(st) != UpdateMode::Off,
-        install_label: "Установить и перезапустить".to_string(),
+        install_label: settings.tr("Установить и перезапустить"),
         phase: u.phase,
         available: u.available.clone(),
-        error: u.error.clone(),
+        error: settings.tr(&u.error),
         last_check: u.last_check,
         downloaded: u.downloaded,
         total: u.total,
         ready_version: u.pending.as_ref().map(|p| p.version.clone()),
-        server_error: st.server_error.lock().unwrap().clone(),
+        server_error: settings.tr(&st.server_error.lock().unwrap()),
         connecting: st.connecting.load(Ordering::SeqCst),
-        mode: if st.settings.lock().unwrap().server_url.is_empty() { "local" } else { "server" },
+        maximized: st.maximized.load(Ordering::SeqCst),
+        mode: if settings.server_url.is_empty() { "local" } else { "server" },
         local_available: engine::engine_dir(app).map(|d| d.join("web").is_dir()).unwrap_or(false),
         update_mode: mode_of(st),
         locked: st.policy.locked(),
@@ -657,6 +712,7 @@ fn snapshot(app: &AppHandle, st: &AppState) -> StateOut {
         log_dir: st.log_dir.display().to_string(),
         startup_check: st.startup_check.load(Ordering::SeqCst),
         crashes: st.crashes.lock().unwrap().clone(),
+        settings,
     }
 }
 
@@ -665,15 +721,18 @@ fn emit_state(app: &AppHandle) {
     let out = snapshot(app, &st);
     let ready = out.ready_version.clone();
     let started = st.allowed.lock().unwrap().is_some();
-    for item in st.settings_items.lock().unwrap().iter() {
+    // Пункты берём копией: их методы ждут главный поток, а он сам может ждать эту блокировку.
+    let settings_items = st.settings_items.lock().unwrap().clone();
+    let install_item = st.install_item.lock().unwrap().clone();
+    for item in settings_items.iter() {
         let _ = item.set_enabled(started);
     }
-    if let Some(item) = st.install_item.lock().unwrap().as_ref() {
+    if let Some(item) = install_item.as_ref() {
         let _ = item.set_enabled(ready.is_some() && out.phase == Phase::Ready);
-        let _ = item.set_text(match &ready {
+        let _ = item.set_text(out.settings.tr(&match &ready {
             Some(v) => format!("Установить обновление {v}"),
             None => "Нет готовых обновлений".to_string(),
-        });
+        }));
     }
     #[cfg(debug_assertions)]
     eprintln!("update-state: {:?} available={:?} ready={:?} error={:?} server_error={:?}", out.phase,
@@ -734,6 +793,20 @@ fn bridge(app: &AppHandle, u: &Url) {
             }
             apply_settings(app, &st, s).map(|_| ())
         }
+        // Кнопки заголовка окна: рамку Windows программа не показывает.
+        "win" => window_op(app, q.get("op").map(String::as_str).unwrap_or("")),
+        "look" => {
+            let value = |k: &str| q.get(k).map(|v| serde_json::Value::String(v.clone())).unwrap_or_default();
+            match (serde_json::from_value(value("language")), serde_json::from_value(value("theme"))) {
+                (Ok(language), Ok(theme)) => set_look(app, &st, language, theme),
+                _ => Err("Неизвестная команда программы".into()),
+            }
+        }
+        // Страница без своего заголовка окна (сервер старой версии или страница ошибки): вернуть рамку Windows.
+        "frame" => {
+            native_frame(app, true);
+            Ok(())
+        }
         "check" => {
             tauri::async_runtime::spawn(check(app.clone(), flag("download").unwrap_or(false)));
             Ok(())
@@ -778,7 +851,57 @@ fn bridge(app: &AppHandle, u: &Url) {
 
 fn reply(app: &AppHandle, id: &str, error: &str) {
     let out = snapshot(app, &app.state::<AppState>());
-    push_to_page(app, &out, Some((id, error)));
+    let error = out.settings.tr(error);
+    push_to_page(app, &out, Some((id, &error)));
+}
+
+/// Кнопки заголовка окна: свернуть, развернуть или восстановить, закрыть (спрятать в трей, как крестик рамки).
+fn window_op(app: &AppHandle, op: &str) -> Result<(), String> {
+    let Some(w) = app.get_webview_window(MAIN) else { return Ok(()) };
+    match op {
+        "minimize" => w.minimize(),
+        "maximize" if w.is_maximized().unwrap_or(false) => w.unmaximize(),
+        "maximize" => w.maximize(),
+        "close" => w.close(),
+        _ => return Err("Неизвестная команда программы".into()),
+    }
+    .map_err(|e| e.to_string())
+}
+
+fn native_frame(app: &AppHandle, on: bool) {
+    if let Some(w) = app.get_webview_window(MAIN) {
+        if w.is_decorated().unwrap_or(on) != on {
+            let _ = w.set_decorations(on);
+        }
+    }
+}
+
+/// Язык и тему выбрали в рабочем месте: запомнить для стартовой страницы и сразу применить к окнам и меню значка.
+fn set_look(app: &AppHandle, st: &AppState, language: Language, theme: Look) -> Result<(), String> {
+    let new = {
+        let mut s = st.settings.lock().unwrap();
+        if s.language == language && s.theme == theme {
+            return Ok(());
+        }
+        s.language = language;
+        s.theme = theme;
+        s.clone()
+    };
+    save_settings_file(&st.config_path, &new).map_err(|e| format!("Не удалось сохранить настройки: {e}"))?;
+    for w in app.webview_windows().values() {
+        let _ = w.set_theme(new.window_theme());
+    }
+    if let Some(w) = app.get_webview_window(MAIN) {
+        let _ = w.set_title(&new.tr(APP_TITLE));
+        let _ = w.set_background_color(Some(window_color(w.theme().unwrap_or(Theme::Dark))));
+    }
+    if let Some(tray) = app.tray_by_id(TRAY) {
+        let menu = tray_menu(app, st, &new).map_err(|e| e.to_string())?;
+        let _ = tray.set_menu(Some(menu));
+        let _ = tray.set_tooltip(Some(new.tr(APP_TITLE)));
+    }
+    emit_state(app);
+    Ok(())
 }
 
 fn set_phase(app: &AppHandle, f: impl FnOnce(&mut UpdState)) {
@@ -919,6 +1042,8 @@ fn navigate_main(app: &AppHandle, url: Url) -> tauri::Result<()> {
         Some(w) => w,
         None => create_main(app)?,
     };
+    // Свой заголовок рисует страница; если его у неё нет, рамка вернётся после загрузки (create_main).
+    native_frame(app, false);
     w.navigate(url)?;
     reveal(app, &w)
 }
@@ -962,13 +1087,21 @@ fn create_main(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
     let opener_nw = app.clone();
     let nw = app.clone();
     let downloads = app.path().download_dir().ok();
+    let settings = app.state::<AppState>().settings.lock().unwrap().clone();
+    let look = serde_json::json!({ "language": settings.language, "theme": settings.theme });
     let builder = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("start.html".into()))
-        .title("AI-ассистент рекрутера")
+        .title(settings.tr(APP_TITLE))
         .inner_size(1280.0, 860.0)
         .min_inner_size(960.0, 640.0)
         .visible(!app.state::<AppState>().start_hidden.load(Ordering::SeqCst))
-        // Интерфейс узнаёт, что он внутри программы: настройки программы и обновления.
-        .initialization_script("window.__HRA_DESKTOP__ = true;");
+        // Рамки Windows нет: заголовок с поиском и кнопками окна рисует страница.
+        .decorations(false)
+        .theme(settings.window_theme())
+        .background_color(window_color(settings.window_theme().unwrap_or(Theme::Dark)))
+        // Интерфейс узнаёт, что он внутри программы: настройки программы, обновления и свой заголовок окна.
+        .initialization_script(format!(
+            "window.__HRA_DESKTOP__ = true; window.__HRA_TITLEBAR__ = true; window.__HRA_LOOK__ = {look};"
+        ));
     // Прокси из политики администратора.
     let proxy = app.state::<AppState>().policy.proxy_url.as_deref().and_then(|p| Url::parse(p).ok());
     let builder = match proxy {
@@ -999,6 +1132,15 @@ fn create_main(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
                 let _ = nav.opener().open_url(u.as_str(), None::<&str>);
             }
             false
+        })
+        .on_page_load(|w, page| {
+            if page.event() == PageLoadEvent::Finished {
+                if is_app_page(page.url()) {
+                    native_frame(w.app_handle(), false);
+                } else {
+                    let _ = w.eval(format!("window.__hraTitlebar || location.assign('{BRIDGE_PREFIX}frame')"));
+                }
+            }
         })
         .on_new_window(move |u, _features| {
             let allowed = nw.state::<AppState>().allowed.lock().unwrap().clone();
@@ -1063,18 +1205,33 @@ fn get_state(app: AppHandle, state: State<'_, AppState>) -> StateOut {
     snapshot(&app, &state)
 }
 
+/// Ошибка команды локальной страницы — на языке программы.
+fn localized<T>(state: &AppState, r: Result<T, String>) -> Result<T, String> {
+    r.map_err(|e| state.settings.lock().unwrap().tr(&e))
+}
+
 #[tauri::command]
 fn save_settings(app: AppHandle, state: State<'_, AppState>, settings: serde_json::Value) -> Result<StateOut, String> {
     let current = state.settings.lock().unwrap().clone();
-    let settings = settings_from_page(settings, &current)?;
-    apply_settings(&app, &state, settings)
+    let result = settings_from_page(settings, &current).and_then(|s| apply_settings(&app, &state, s));
+    localized(&state, result)
 }
 
-/// Настройки со страницы программы. Страница настроек старой версии не знает о check_on_start:
-/// без этого поля сохраняется прежнее значение, а не значение по умолчанию.
+/// Кнопки заголовка окна на локальных страницах программы.
+#[tauri::command]
+fn window_control(app: AppHandle, state: State<'_, AppState>, op: String) -> Result<(), String> {
+    localized(&state, window_op(&app, &op))
+}
+
+/// Настройки со страницы программы. Полей, о которых она не знает (check_on_start, язык, тема), в запросе нет:
+/// для них сохраняется прежнее значение, а не значение по умолчанию.
 fn settings_from_page(mut v: serde_json::Value, current: &Settings) -> Result<Settings, String> {
     if let Some(o) = v.as_object_mut() {
-        o.entry("check_on_start").or_insert(serde_json::Value::Bool(current.check_on_start));
+        for k in ["check_on_start", "language", "theme"] {
+            if !o.contains_key(k) {
+                o.insert(k.into(), serde_json::to_value(current).unwrap_or_default()[k].clone());
+            }
+        }
     }
     serde_json::from_value(v).map_err(|e| format!("Неверные настройки: {e}"))
 }
@@ -1125,7 +1282,7 @@ fn retry_open(app: AppHandle) {
 #[tauri::command]
 fn use_local(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     let s = Settings { server_url: String::new(), ..state.settings.lock().unwrap().clone() };
-    apply_settings(&app, &state, s).map(|_| ())
+    localized(&state, apply_settings(&app, &state, s).map(|_| ()))
 }
 
 /// Открыть папку журналов программы (desktop.log, engine.log) в файловом менеджере.
@@ -1147,7 +1304,7 @@ fn check_now(app: AppHandle, download: bool) {
 
 #[tauri::command]
 fn install_update(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
-    install(&app, &state, true)
+    localized(&state, install(&app, &state, true))
 }
 
 /// Установить скачанное обновление сейчас. relaunch — открыть новую версию после установки.
@@ -1393,8 +1550,10 @@ fn open_key_window(app: &AppHandle, url: Url) -> tauri::Result<()> {
     let nav = app.clone();
     let nw = app.clone();
     let proxy = app.state::<AppState>().policy.proxy_url.as_deref().and_then(|p| Url::parse(p).ok());
+    let settings = app.state::<AppState>().settings.lock().unwrap().clone();
     let builder = WebviewWindowBuilder::new(app, KEYS, WebviewUrl::External(url))
-        .title("Ключ провайдера ИИ — скопируйте его, и он появится в программе")
+        .title(settings.tr("Ключ провайдера ИИ — скопируйте его, и он появится в программе"))
+        .theme(settings.window_theme())
         .inner_size(1100.0, 800.0)
         .min_inner_size(640.0, 480.0)
         .initialization_script(KEY_SCRIPT);
@@ -1468,15 +1627,44 @@ fn quit(app: &AppHandle) {
     app.exit(0);
 }
 
-/// Значок в области уведомлений: щелчок открывает окно, в меню — «Открыть», «Настройки», «Выход».
-/// Возвращает пункт «Настройки…»: он доступен, только когда рабочее место открыто.
-fn build_tray(app: &AppHandle) -> tauri::Result<MenuItem<Wry>> {
-    let open = MenuItem::with_id(app, "tray-open", "Открыть HR Assistant", true, None::<&str>)?;
-    let settings = MenuItem::with_id(app, "settings", "Настройки…", false, None::<&str>)?;
-    let exit = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &settings, &PredefinedMenuItem::separator(app)?, &exit])?;
+/// Меню значка у часов: всё, что раньше было в строке меню окна. «Настройки…» и «Проверить обновления»
+/// доступны, только когда рабочее место открыто, «Установить обновление» — когда оно скачано (emit_state).
+fn tray_menu(app: &AppHandle, st: &AppState, s: &Settings) -> tauri::Result<Menu<Wry>> {
+    let item = |id: &str, text: &str, on: bool| MenuItem::with_id(app, id, s.tr(text), on, None::<&str>);
+    let started = st.allowed.lock().unwrap().is_some();
+    let settings = item("settings", "Настройки…", started)?;
+    let check = item("check", "Проверить обновления", started)?;
+    let install = item("install", "Нет готовых обновлений", false)?;
+    let menu = Menu::with_items(
+        app,
+        &[
+            &item("tray-open", "Открыть HR Assistant", true)?,
+            &settings,
+            &PredefinedMenuItem::separator(app)?,
+            &check,
+            &install,
+            &PredefinedMenuItem::separator(app)?,
+            &item("browser", "Открыть сервер в браузере", true)?,
+            &item("logs", "Папка журналов", true)?,
+            &PredefinedMenuItem::separator(app)?,
+            &item("quit", "Выход", true)?,
+        ],
+    )?;
+    let old = (
+        std::mem::replace(&mut *st.settings_items.lock().unwrap(), vec![settings, check]),
+        st.install_item.lock().unwrap().replace(install),
+    );
+    drop(old); // уже без блокировок
+    Ok(menu)
+}
+
+/// Значок в области уведомлений: щелчок открывает окно, правая кнопка — меню.
+fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    let st = app.state::<AppState>();
+    let s = st.settings.lock().unwrap().clone();
+    let menu = tray_menu(app, &st, &s)?;
     let mut tray = TrayIconBuilder::with_id(TRAY)
-        .tooltip("AI-ассистент рекрутера")
+        .tooltip(s.tr(APP_TITLE))
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| match event {
@@ -1487,50 +1675,9 @@ fn build_tray(app: &AppHandle) -> tauri::Result<MenuItem<Wry>> {
     if let Some(icon) = app.default_window_icon() {
         tray = tray.icon(icon.clone());
     }
-    // Пункты меню значка обрабатывает общий on_menu_event (ниже, в run).
+    // Пункты меню значка обрабатывает on_menu_event (ниже, в run).
     tray.build(app)?;
-    Ok(settings)
-}
-
-/// Меню программы, пункт установки обновления и пункты, открывающие настройки (до запуска недоступны).
-type AppMenu = (Menu<Wry>, MenuItem<Wry>, Vec<MenuItem<Wry>>);
-
-fn build_menu(app: &AppHandle) -> tauri::Result<AppMenu> {
-    let settings = MenuItem::with_id(app, "settings", "Настройки…", false, Some("CmdOrCtrl+,"))?;
-    let install = MenuItem::with_id(app, "install", "Нет готовых обновлений", false, None::<&str>)?;
-    let check = MenuItem::with_id(app, "check", "Проверить обновления", false, None::<&str>)?;
-    let reload = MenuItem::with_id(app, "reload", "Обновить страницу", true, Some("CmdOrCtrl+R"))?;
-    let browser = MenuItem::with_id(app, "browser", "Открыть сервер в браузере", true, None::<&str>)?;
-    let logs = MenuItem::with_id(app, "logs", "Папка журналов", true, None::<&str>)?;
-    let app_menu = Submenu::with_items(
-        app,
-        "HR Assistant",
-        true,
-        &[
-            &settings,
-            &check,
-            &install,
-            &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "hide", "Свернуть в трей", true, None::<&str>)?,
-            &MenuItem::with_id(app, "quit", "Выйти", true, None::<&str>)?,
-        ],
-    )?;
-    let edit = Submenu::with_items(
-        app,
-        "Правка",
-        true,
-        &[
-            &PredefinedMenuItem::undo(app, Some("Отменить"))?,
-            &PredefinedMenuItem::redo(app, Some("Повторить"))?,
-            &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::cut(app, Some("Вырезать"))?,
-            &PredefinedMenuItem::copy(app, Some("Копировать"))?,
-            &PredefinedMenuItem::paste(app, Some("Вставить"))?,
-            &PredefinedMenuItem::select_all(app, Some("Выделить всё"))?,
-        ],
-    )?;
-    let view = Submenu::with_items(app, "Вид", true, &[&reload, &browser, &PredefinedMenuItem::separator(app)?, &logs])?;
-    Ok((Menu::with_items(app, &[&app_menu, &edit, &view])?, install, vec![settings, check]))
+    Ok(())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -1551,7 +1698,8 @@ pub fn run() {
             retry_open,
             use_local,
             open_log_folder,
-            skip_update
+            skip_update,
+            window_control
         ])
         .setup(|app| {
             let handle = app.handle().clone();
@@ -1586,8 +1734,6 @@ pub fn run() {
             }
             let mut settings = load_settings(&config_path);
             enforce(&mut settings, &policy);
-            let (menu, install_item, menu_settings) = build_menu(&handle)?;
-            app.set_menu(menu)?;
             app.manage(AppState {
                 settings: Mutex::new(settings.clone()),
                 upd: Mutex::new(UpdState {
@@ -1601,10 +1747,11 @@ pub fn run() {
                 }),
                 config_path,
                 checking: AtomicBool::new(false),
-                install_item: Mutex::new(Some(install_item)),
-                settings_items: Mutex::new(menu_settings),
+                install_item: Mutex::new(None),
+                settings_items: Mutex::new(vec![]),
                 server_error: Mutex::new(String::new()),
                 connecting: AtomicBool::new(false),
+                maximized: AtomicBool::new(false),
                 engine: Mutex::new(None),
                 allowed: Mutex::new(None),
                 install_on_exit: Mutex::new(None),
@@ -1620,8 +1767,7 @@ pub fn run() {
             // Главное окно — сразу, без вопроса об адресе сервера: по умолчанию программа
             // работает на этом компьютере, сервер указывается в настройках.
             create_main(&handle)?;
-            let tray_settings = build_tray(&handle)?;
-            handle.state::<AppState>().settings_items.lock().unwrap().push(tray_settings);
+            build_tray(&handle)?;
             let start = handle.clone();
             tauri::async_runtime::spawn(async move {
                 if !update_before_start(&start).await {
@@ -1653,21 +1799,22 @@ pub fn run() {
             Ok(())
         })
         // Крестик прячет окно в трей: программа и движок работают дальше.
-        .on_window_event(|w, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                if w.label() == MAIN && !QUITTING.load(Ordering::SeqCst) {
-                    api.prevent_close();
-                    let _ = w.hide();
+        .on_window_event(|w, event| match event {
+            WindowEvent::CloseRequested { api, .. } if w.label() == MAIN && !QUITTING.load(Ordering::SeqCst) => {
+                api.prevent_close();
+                let _ = w.hide();
+            }
+            WindowEvent::Resized(_) if w.label() == MAIN => {
+                let max = w.is_maximized().unwrap_or(false);
+                let app = w.app_handle().clone();
+                if app.state::<AppState>().maximized.swap(max, Ordering::SeqCst) != max {
+                    tauri::async_runtime::spawn(async move { emit_state(&app) });
                 }
             }
+            _ => {}
         })
         .on_menu_event(|app, event| match event.id().as_ref() {
             "tray-open" => show_main(app),
-            "hide" => {
-                if let Some(w) = app.get_webview_window(MAIN) {
-                    let _ = w.hide();
-                }
-            }
             "quit" => quit(app),
             "settings" => {
                 let _ = open_settings(app, "app");
@@ -1690,11 +1837,6 @@ pub fn run() {
             }
             "logs" => {
                 let _ = open_logs(app);
-            }
-            "reload" => {
-                if let Some(w) = app.get_webview_window(MAIN) {
-                    let _ = w.eval("location.reload()");
-                }
             }
             _ => {}
         })
@@ -1825,6 +1967,20 @@ mod tests {
         assert!(check_locked(Settings { auto_download: false, ..s.clone() }, &p).is_ok());
         assert_eq!(check_locked(Settings { channel: Channel::Beta, ..s.clone() }, &p).unwrap_err(), LOCKED_MSG);
         assert!(check_locked(Settings { server_url: String::new(), ..s.clone() }, &p).is_err());
+    }
+
+    #[test]
+    fn look_defaults_and_is_kept_by_the_settings_page() {
+        let s: Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!((s.language, s.theme), (Language::Ru, Look::Dark));
+        assert_eq!(s.window_theme(), Some(Theme::Dark));
+        let current: Settings = serde_json::from_str(r#"{"language":"en","theme":"system"}"#).unwrap();
+        assert_eq!(current.window_theme(), None);
+        assert_eq!(current.tr(APP_TITLE), "AI Recruiting Assistant");
+        // Локальная страница настроек о языке и теме не знает.
+        let page = serde_json::json!({"server_url": "", "channel": "stable", "auto_download": true, "auto_install": true});
+        let got = settings_from_page(page, &current).unwrap();
+        assert_eq!((got.language, got.theme), (Language::En, Look::System));
     }
 
     #[test]

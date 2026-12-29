@@ -9,6 +9,7 @@ from urllib.parse import urlencode, urlparse
 import httpx
 
 from ..config import get_settings
+from ..i18n import tr
 from .base import (Connector, Contact, ResumeDoc, SearchItem, SearchPage, SearchQuery, SourceError, Tokens, clean,
                    client, months_text, network_error, user_agent)
 
@@ -246,7 +247,7 @@ class HHConnector(Connector):
             exp = [e for e in r.get("experience") or [] if isinstance(e, dict)]
             jobs = [" — ".join(x for x in (clean(e.get("position")), clean(e.get("company"))) if x) for e in exp[:2]]
             items.append(SearchItem(
-                id=str(r["id"]), title=clean(r.get("title")) or "Без названия", url=str(r.get("alternate_url") or ""),
+                id=str(r["id"]), title=clean(r.get("title")) or tr("Без названия"), url=str(r.get("alternate_url") or ""),
                 area=str((r.get("area") or {}).get("name") or "") if isinstance(r.get("area"), dict) else "",
                 salary=_salary(r.get("salary")),
                 experience_months=(r.get("total_experience") or {}).get("months") if isinstance(r.get("total_experience"), dict) else None,

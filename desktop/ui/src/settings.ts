@@ -1,7 +1,8 @@
 import { invoke, listen } from './host'
+import { locale, setLook, t, type Look } from './look'
 
 type Channel = 'stable' | 'beta'
-interface Settings { server_url: string; channel: Channel; auto_download: boolean; auto_install: boolean }
+interface Settings extends Look { server_url: string; channel: Channel; auto_download: boolean; auto_install: boolean }
 interface State {
   app_version: string
   settings: Settings
@@ -24,9 +25,8 @@ interface State {
   log_dir: string
 }
 
-const MANAGED_HINT = 'Задано администратором компании'
 const lock = (el: HTMLElement, locked: boolean) => {
-  if (locked) el.title = MANAGED_HINT
+  if (locked) el.title = t('Задано администратором компании')
   else el.removeAttribute('title')
 }
 
@@ -38,6 +38,7 @@ let busy = false
 let wantServer = false
 
 function render(s: State) {
+  setLook(s.settings)
   state = s
   $('app-version').textContent = s.app_version
   const url = $<HTMLInputElement>('server-url')
@@ -62,9 +63,9 @@ function render(s: State) {
   show($('no-key'), !s.updates_supported && !s.locked.updates)
   const managedUpdates = $('update-managed')
   managedUpdates.textContent = s.update_mode === 'off' && s.locked.updates
-    ? 'Автоматические обновления выключены администратором компании.'
+    ? t('Автоматические обновления выключены администратором компании.')
     : s.update_mode === 'notify'
-      ? 'Программа установлена администратором на этот компьютер: она сообщит о новой версии, а установит её администратор.'
+      ? t('Программа установлена администратором на этот компьютер: она сообщит о новой версии, а установит её администратор.')
       : ''
   show(managedUpdates, !!managedUpdates.textContent)
   const notifyOnly = s.update_mode !== 'auto'
@@ -89,14 +90,14 @@ function render(s: State) {
 
   const a = s.available
   const ready = s.phase === 'ready' && s.ready_version
-  let text = s.last_check ? 'Установлена последняя версия канала.' : 'Ещё не проверялось'
-  if (s.phase === 'checking') text = 'Проверяем канал…'
-  else if (s.phase === 'downloading') text = `Скачиваем ${a?.version ?? 'обновление'} и сверяем контрольную сумму…`
-  else if (s.phase === 'installing') text = 'Запускаем установку…'
+  let text = s.last_check ? t('Установлена последняя версия канала.') : t('Ещё не проверялось')
+  if (s.phase === 'checking') text = t('Проверяем канал…')
+  else if (s.phase === 'downloading') text = t`Скачиваем ${a?.version ?? t('обновление')} и сверяем контрольную сумму…`
+  else if (s.phase === 'installing') text = t('Запускаем установку…')
   else if (ready) text = s.settings.auto_install
-    ? `Версия ${s.ready_version} скачана и проверена. Установится, когда вы закроете программу, или установите сейчас.`
-    : `Версия ${s.ready_version} скачана, контрольная сумма SHA-256 совпала. Установите, когда удобно.`
-  else if (a) text = `Доступна версия ${a.version}${a.version.includes('-') ? ' (бета)' : ''}.`
+    ? t`Версия ${s.ready_version} скачана и проверена. Установится, когда вы закроете программу, или установите сейчас.`
+    : t`Версия ${s.ready_version} скачана, контрольная сумма SHA-256 совпала. Установите, когда удобно.`
+  else if (a) text = a.version.includes('-') ? t`Доступна версия ${a.version} (бета).` : t`Доступна версия ${a.version}.`
   const status = $('status')
   status.textContent = text
   status.classList.toggle('ok', !!ready)
@@ -106,7 +107,7 @@ function render(s: State) {
   if (s.total) { progress.max = s.total; progress.value = s.downloaded } else progress.removeAttribute('value')
 
   const notes = $('notes')
-  notes.textContent = a?.notes ? `Что нового:\n${a.notes.replace(/^#+\s*/gm, '').replace(/\*\*/g, '')}` : ''
+  notes.textContent = a?.notes ? t('Что нового:') + `\n${a.notes.replace(/^#+\s*/gm, '').replace(/\*\*/g, '')}` : ''
   show(notes, !!a?.notes)
   $('error').textContent = s.error
   show($('error'), !!s.error)
@@ -115,9 +116,9 @@ function render(s: State) {
   $<HTMLButtonElement>('check').disabled = !s.updates_supported || !idle || busy
   show($('download'), s.phase === 'idle' && !!a && !ready && !notifyOnly)
   show($('install'), !!ready && !notifyOnly)
-  $('install').textContent = s.install_label || 'Установить'
+  $('install').textContent = s.install_label || t('Установить')
   $('last-check').textContent = s.last_check
-    ? `Последняя проверка: ${new Date(s.last_check * 1000).toLocaleString('ru-RU')}` : ''
+    ? t`Последняя проверка: ${new Date(s.last_check * 1000).toLocaleString(locale())}` : ''
 }
 
 async function save(patch: Partial<Settings>) {

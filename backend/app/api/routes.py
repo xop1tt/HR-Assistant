@@ -13,6 +13,7 @@ from .. import jobs
 from ..ai.base import ProviderError
 from ..audit import audit
 from ..config import get_settings
+from ..i18n import tr
 from ..models import Analysis, AuditEvent, Candidate, Requirement, Vacancy
 from ..services import ai_settings
 from ..services import analysis as analysis_service
@@ -540,7 +541,7 @@ def make_vacancy_summary(vacancy_id: str, c: Ctx = Depends(ctx)):
 def duplicate_vacancy(vacancy_id: str, c: Ctx = Depends(ctx)):
     """Новая вакансия по образцу: те же описание и требования, без кандидатов."""
     src = _vacancy(c.db, c.org, vacancy_id)
-    v = Vacancy(organization_id=c.org, title=f"{src.title} (копия)"[:255], description=src.description)
+    v = Vacancy(organization_id=c.org, title=f"{src.title} {tr('(копия)')}"[:255], description=src.description)
     c.db.add(v)
     _set_requirements(v, [s.RequirementIn(text=r.text, kind=r.kind, weight=r.weight or 1) for r in src.requirements])
     c.db.flush()

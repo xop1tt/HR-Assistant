@@ -1,3 +1,6 @@
+import { LOCALE, tr } from '../i18n'
+import { HELP } from '../help'
+import { Info } from './Info'
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import type { AIBudget, AICatalog, AIModels, AIPolicy, AIPreset, AIPrice, AIRole, AIRoleSetting, AISettings as Settings, AIUsage } from '../types'
@@ -9,22 +12,22 @@ import { useUnsaved } from './Unsaved'
 import type { Route } from '../router'
 
 const ROLES: { id: AIRole; label: string; hint: string }[] = [
-  { id: 'fast', label: 'Быстрая', hint: 'выделяет требования из текста вакансии' },
-  { id: 'strong', label: 'Умная', hint: 'пишет отчёт по кандидату' },
-  { id: 'fallback', label: 'Запасная', hint: 'включается, если основная не ответила' },
+  { id: 'fast', label: tr('Быстрая'), hint: tr('выделяет требования из текста вакансии') },
+  { id: 'strong', label: tr('Умная'), hint: tr('пишет отчёт по кандидату') },
+  { id: 'fallback', label: tr('Запасная'), hint: tr('включается, если основная не ответила') },
 ]
 const PRESETS: { id: AIPreset; label: string; hint: string }[] = [
-  { id: 'economy', label: 'Дешевле', hint: 'всё делает быстрая модель' },
-  { id: 'balanced', label: 'Сбалансированно', hint: 'требования — быстрая, отчёты — умная' },
-  { id: 'quality', label: 'Точнее', hint: 'всё делает умная модель' },
-  { id: 'screening', label: 'Сначала отсев', hint: 'быстрая проверяет всех, умная пишет отчёт только подходящим' },
+  { id: 'economy', label: tr('Дешевле'), hint: tr('всё делает быстрая модель') },
+  { id: 'balanced', label: tr('Сбалансированно'), hint: tr('требования — быстрая, отчёты — умная') },
+  { id: 'quality', label: tr('Точнее'), hint: tr('всё делает умная модель') },
+  { id: 'screening', label: tr('Сначала отсев'), hint: tr('быстрая проверяет всех, умная пишет отчёт только подходящим') },
 ]
 const TASKS: Record<string, string> = {
-  analyze_candidate: 'Отчёт по кандидату', extract_requirements: 'Требования из текста', test: 'Проверка связи',
+  analyze_candidate: tr('Отчёт по кандидату'), extract_requirements: tr('Требования из текста'), test: tr('Проверка связи'),
 }
 
-export const rub = (x: number) => `${x.toLocaleString('ru-RU', { maximumFractionDigits: x < 100 ? 2 : 0 })} ₽`
-const tokens = (x: number) => x >= 1_000_000 ? `${(x / 1_000_000).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} млн` : x >= 1000 ? `${Math.round(x / 1000)} тыс.` : String(x)
+export const rub = (x: number) => `${x.toLocaleString(LOCALE, { maximumFractionDigits: x < 100 ? 2 : 0 })} ₽`
+const tokens = (x: number) => x >= 1_000_000 ? tr`${(x / 1_000_000).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} млн` : x >= 1000 ? tr`${Math.round(x / 1000)} тыс.` : String(x)
 
 // Полоса расхода бюджета: заливка по проценту, метка порога предупреждения.
 export function BudgetBar({ b }: { b: AIBudget }) {
@@ -32,9 +35,9 @@ export function BudgetBar({ b }: { b: AIBudget }) {
   const pct = Math.min(100, b.percent ?? 0)
   const tone = b.exceeded ? 'bad' : b.warn ? 'warn' : 'good'
   return (
-    <div className="budget" role="img" aria-label={`Потрачено ${b.percent}% месячного бюджета`}>
+    <div className="budget" role="img" aria-label={tr`Потрачено ${b.percent}% месячного бюджета`}>
       <div className={`budget-fill b-${tone}`} style={{ width: `${pct}%` }} />
-      <div className="budget-mark" style={{ left: `${b.warn_percent}%` }} title={`Предупреждение при ${b.warn_percent}%`} />
+      <div className="budget-mark" style={{ left: `${b.warn_percent}%` }} title={tr`Предупреждение при ${b.warn_percent}%`} />
     </div>
   )
 }
@@ -51,9 +54,8 @@ export function BudgetNotice({ admin, go }: { admin: boolean; go: (r: Route) => 
   if (noModel) {
     return (
       <div className="notice n-warn" role="status">
-        <span className="grow"><b>ИИ не подключён.</b> Резюме загружаются, но не оцениваются: баллов, выводов и вопросов
-          к интервью не будет. {admin ? 'Подключите провайдера ИИ — это пара минут, и анализ можно будет повторить.' : 'Попросите владельца подключить ИИ.'}</span>
-        {admin && <button className="btn" onClick={() => go({ page: 'settings', section: 'ai' })}>Подключить ИИ</button>}
+        <span className="grow"><b>{tr('ИИ не подключён.')}</b> {tr`Резюме загружаются, но не оцениваются: баллов, выводов и вопросов к интервью не будет. ${admin ? tr('Подключите провайдера ИИ — это пара минут, и анализ можно будет повторить.') : tr('Попросите владельца подключить ИИ.')}`}</span>
+        {admin && <button className="btn" onClick={() => go({ page: 'settings', section: 'ai' })}>{tr('Подключить ИИ')}</button>}
       </div>
     )
   }
@@ -64,12 +66,12 @@ export function BudgetNotice({ admin, go }: { admin: boolean; go: (r: Route) => 
     <div className={b.exceeded || limitHit ? 'notice n-bad' : 'notice n-warn'} role="status">
       <div className="stack-s" style={{ gap: 6, flex: 1 }}>
         {b.exceeded
-          ? <b>Месячный бюджет на ИИ исчерпан: новые резюме не анализируются.</b>
-          : b.warn && <b>Потрачено {b.percent}% месячного бюджета на ИИ: {rub(b.spent)} из {rub(b.budget)}.</b>}
-        {limitHit && <span>Ваш лимит на сутки исчерпан: {b.used_24h} из {b.user_daily_limit} анализов. Новые станут доступны в течение 24 часов.</span>}
+          ? <b>{tr('Месячный бюджет на ИИ исчерпан: новые резюме не анализируются.')}</b>
+          : b.warn && <b>{tr`Потрачено ${b.percent}% месячного бюджета на ИИ: ${rub(b.spent)} из ${rub(b.budget)}.`}</b>}
+        {limitHit && <span>{tr`Ваш лимит на сутки исчерпан: ${b.used_24h} из ${b.user_daily_limit} анализов. Новые станут доступны в течение 24 часов.`}</span>}
         {b.warn && <BudgetBar b={b} />}
       </div>
-      {admin && b.warn && <button className="btn" onClick={() => go({ page: 'settings', section: 'ai-limits' })}>Бюджеты и лимиты</button>}
+      {admin && b.warn && <button className="btn" onClick={() => go({ page: 'settings', section: 'ai-limits' })}>{tr('Бюджеты и лимиты')}</button>}
     </div>
   )
 }
@@ -122,14 +124,14 @@ export function AISettings({ view, onClose }: { view: 'models' | 'limits'; onClo
     return [...out].filter(Boolean)
   }, [roles, usage, prices])
 
-  const title = <>ИИ<span className="settings-crumb"> / {view === 'models' ? 'Провайдеры и модели' : 'Бюджеты и лимиты'}</span></>
+  const title = <>{tr('ИИ')}<span className="settings-crumb"> / {view === 'models' ? tr('Провайдеры и модели') : tr('Бюджеты и лимиты')}</span></>
   const save = async () => {
     if (!s) return
     const clean = Object.fromEntries(Object.entries(roles).filter(([, r]) => r && r.provider_id && r.model.trim()))
     const missing = ROLES.find((r) => roles[r.id]?.provider_id && !roles[r.id]?.model.trim())
-    if (missing) throw new Error(`Впишите название модели в строке «${missing.label}»`)
+    if (missing) throw new Error(tr`Впишите название модели в строке «${missing.label}»`)
     const foreign = policy === 'ru_only' && ROLES.find((r) => roles[r.id]?.provider_id && s.providers.find((p) => p.id === roles[r.id]?.provider_id)?.region === 'foreign')
-    if (foreign) throw new Error(`«${foreign.label}» модель работает за границей, а резюме сейчас можно отправлять только в Россию. Выберите другого провайдера или измените правило «Куда можно отправлять резюме».`)
+    if (foreign) throw new Error(tr`«${foreign.label}» модель работает за границей, а резюме сейчас можно отправлять только в Россию. Выберите другого провайдера или измените правило «Куда можно отправлять резюме».`)
     apply(await api.saveAiSettings({ preset, roles: clean, prices: Object.fromEntries(models.map((m) => [m, prices[m] ?? { in: 0, out: 0 }])), ...limits, pd_policy: policy }))
     api.aiBudget().then(setBudget).catch(() => {})
   }
@@ -139,7 +141,7 @@ export function AISettings({ view, onClose }: { view: 'models' | 'limits'; onClo
   const dirty = !!s && state(s) !== state({ roles, preset, prices, pd_policy: policy, ...limits })
   useUnsaved(dirty, save, () => { if (s) { apply(s); setTests({}) } })
 
-  if (!s) return <Sheet title={title} onClose={onClose} size="wide"><div className="empty">{error || 'Загрузка…'}</div></Sheet>
+  if (!s) return <Sheet title={title} onClose={onClose} size="wide"><div className="empty">{error || tr('Загрузка…')}</div></Sheet>
 
   const setRole = (role: AIRole, patch: Partial<AIRoleSetting>) => {
     const cur = roles[role] ?? { provider_id: '', model: '' }
@@ -165,49 +167,48 @@ export function AISettings({ view, onClose }: { view: 'models' | 'limits'; onClo
   const own = s.source === 'organization'
   // Мок-модель: анализ по ключевым словам без нейросети (демо). Говорим об этом прямо.
   const demo = !own && Object.values(s.server_roles).every((v) => v.provider === 'mock')
-  const builtIn = local ? 'встроенные модели программы' : 'модели сервера'
+  const builtIn = local ? tr('встроенные модели программы') : tr('модели сервера')
   const providerName = (id: string) => s.providers.find((p) => p.id === id)?.name ?? '—'
 
   if (view === 'limits') return (
     <Sheet title={title} onClose={onClose} size="wide">
       {budget && <div className="stats">
-        <div><div className="score">{rub(budget.spent)}</div><div className="muted small">потрачено в этом месяце{budget.budget ? ` из ${rub(budget.budget)}` : ''}</div>
+        <div><div className="score">{rub(budget.spent)}</div><div className="muted small">{tr`потрачено в этом месяце${budget.budget ? tr` из ${rub(budget.budget)}` : ''}`}</div>
           {budget.budget > 0 && <div style={{ marginTop: 10 }}><BudgetBar b={budget} /></div>}</div>
-        <div><div className="score">{usage ? usage.total.calls : '—'}</div><div className="muted small">{usage ? plural(usage.total.calls, 'вызов', 'вызова', 'вызовов') : 'вызовов'} модели</div></div>
-        <div><div className="score">{usage ? tokens(usage.total.tokens_in + usage.total.tokens_out) : '—'}</div><div className="muted small">токенов: вход и выход</div></div>
+        <div><div className="score">{usage ? usage.total.calls : '—'}</div><div className="muted small">{tr`${usage ? plural(usage.total.calls, 'вызов', 'вызова', 'вызовов') : tr('вызовов')} модели`}</div></div>
+        <div><div className="score">{usage ? tokens(usage.total.tokens_in + usage.total.tokens_out) : '—'}</div><div className="muted small">{tr('токенов: вход и выход')}<Info about={tr('Что такое токены')} text={HELP.tokens} /></div></div>
       </div>}
 
       <section className="stack-s">
-        <h2>Ограничения</h2>
+        <h2>{tr('Ограничения')}</h2>
         <div className="ai-limits">
-          <label className="field">Сколько можно потратить в месяц, ₽
+          <label className="field"><span className="lim-t">{tr('Бюджет на месяц, ₽')}<Info about={tr('Месячный бюджет')} text={HELP.budget} /></span>
             <input type="number" min={0} value={limits.monthly_budget} onChange={(e) => { setLimits({ ...limits, monthly_budget: Math.max(0, Number(e.target.value) || 0) }) }} />
-            <span className="muted small">0 — без ограничения. Когда сумма потрачена, новые резюме не оцениваются до следующего месяца.</span>
+            <span className="muted small">{tr('0 — без ограничения')}</span>
           </label>
-          <label className="field">Предупредить, когда потрачено, %
+          <label className="field"><span className="lim-t">{tr('Предупредить при расходе, %')}<Info about={tr('Предупреждение о расходе')} text={HELP.warnPercent} /></span>
             <input type="number" min={1} max={100} value={limits.warn_percent} onChange={(e) => { setLimits({ ...limits, warn_percent: Math.min(100, Math.max(1, Number(e.target.value) || 80)) }) }} />
-            <span className="muted small">Предупреждение увидят все пользователи.</span>
           </label>
-          <label className="field">Сколько резюме один человек может оценить за сутки
+          <label className="field"><span className="lim-t">{tr('Резюме в сутки на человека')}<Info about={tr('Лимит на человека')} text={HELP.dailyLimit} /></span>
             <input type="number" min={0} value={limits.user_daily_limit} onChange={(e) => { setLimits({ ...limits, user_daily_limit: Math.max(0, Number(e.target.value) || 0) }) }} />
-            <span className="muted small">0 — без ограничения. Считаются и новые резюме, и повторные оценки.</span>
+            <span className="muted small">{tr('0 — без ограничения')}</span>
           </label>
         </div>
       </section>
 
       {models.length > 0 && <section className="stack-s">
-        <h2>Цены моделей</h2>
-        <p className="muted small">Сколько рублей провайдер берёт за 1 млн токенов — смотрите в его тарифах. Нужно, чтобы программа считала расход в рублях. Можно не заполнять.</p>
+        <h2>{tr('Цены моделей')}<Info about={tr('Цены моделей')} text={HELP.prices} /></h2>
+        <p className="muted small">{tr('За 1 млн токенов, из тарифов провайдера.')}</p>
         <table className="users ai-prices">
-          <thead><tr><th>Модель</th><th>Текст, который отправляем, ₽</th><th>Ответ модели, ₽</th></tr></thead>
+          <thead><tr><th>{tr('Модель')}</th><th>{tr('Текст, который отправляем, ₽')}</th><th>{tr('Ответ модели, ₽')}</th></tr></thead>
           <tbody>{models.map((m) => {
             const p = prices[m] ?? { in: 0, out: 0 }
             const set = (k: keyof AIPrice, v: string) => { setPrices({ ...prices, [m]: { ...p, [k]: Math.max(0, Number(v) || 0) } }) }
             return (
               <tr key={m}>
                 <td className="mono small">{m}</td>
-                <td><input type="number" min={0} step="any" aria-label={`Цена входа ${m}`} value={p.in} onChange={(e) => set('in', e.target.value)} style={{ width: 120 }} /></td>
-                <td><input type="number" min={0} step="any" aria-label={`Цена выхода ${m}`} value={p.out} onChange={(e) => set('out', e.target.value)} style={{ width: 120 }} /></td>
+                <td><input type="number" min={0} step="any" aria-label={tr`Цена входа ${m}`} value={p.in} onChange={(e) => set('in', e.target.value)} style={{ width: 120 }} /></td>
+                <td><input type="number" min={0} step="any" aria-label={tr`Цена выхода ${m}`} value={p.out} onChange={(e) => set('out', e.target.value)} style={{ width: 120 }} /></td>
               </tr>
             )
           })}</tbody>
@@ -215,10 +216,10 @@ export function AISettings({ view, onClose }: { view: 'models' | 'limits'; onClo
       </section>}
 
       {usage && usage.total.calls > 0 && <section className="stack-s">
-        <h2>Расход за {new Date(usage.month + '-01').toLocaleString('ru-RU', { month: 'long', year: 'numeric' })}</h2>
-        <UsageTable title="Модель" rows={usage.by_model} />
-        <UsageTable title="Задача" rows={usage.by_task.map((r) => ({ ...r, key: TASKS[r.key] ?? r.key }))} />
-        <UsageTable title="Пользователь" rows={usage.by_user} />
+        <h2>{tr`Расход за ${new Date(usage.month + '-01').toLocaleString(LOCALE, { month: 'long', year: 'numeric' })}`}</h2>
+        <UsageTable title={tr('Модель')} rows={usage.by_model} />
+        <UsageTable title={tr('Задача')} rows={usage.by_task.map((r) => ({ ...r, key: TASKS[r.key] ?? r.key }))} />
+        <UsageTable title={tr('Пользователь')} rows={usage.by_user} />
       </section>}
       {error && <p className="error-box" role="alert">{error}</p>}
     </Sheet>
@@ -228,12 +229,12 @@ export function AISettings({ view, onClose }: { view: 'models' | 'limits'; onClo
     <Sheet title={title} onClose={onClose} size="wide">
       <div className={own ? 'ok-box' : 'notice n-info'}>
         {own
-          ? <>ИИ подключён: {ROLES.filter((r) => s.roles[r.id]).map((r) => `${r.label.toLowerCase()} модель — ${providerName(s.roles[r.id]!.provider_id)} · ${s.roles[r.id]!.model}`).join('; ')}.</>
+          ? <>{tr`ИИ подключён: ${ROLES.filter((r) => s.roles[r.id]).map((r) => tr`${r.label.toLowerCase()} модель — ${providerName(s.roles[r.id]!.provider_id)} · ${s.roles[r.id]!.model}`).join('; ')}.`}</>
           : Object.keys(s.server_roles).length === 0
-            ? <span><b>ИИ не подключён.</b> Резюме не оцениваются. Нажмите «Добавить провайдера» ниже — это пара минут.</span>
+            ? <span><b>{tr('ИИ не подключён.')}</b> {tr('Резюме не оцениваются. Добавьте провайдера: это займёт пару минут.')}</span>
             : demo
-            ? <span><b>Сейчас работает демонстрационный режим.</b> Он сверяет резюме с требованиями по ключевым словам, без нейросети, поэтому оценки приблизительные. Для настоящего анализа нажмите «Добавить провайдера» ниже.</span>
-            : <>Сейчас работают {builtIn}: {Object.entries(s.server_roles).map(([k, v]) => `${ROLES.find((r) => r.id === k)?.label.toLowerCase() ?? k} — ${v.provider} · ${v.model}`).join('; ')}. Чтобы платить своему провайдеру и видеть расход в рублях, нажмите «Добавить провайдера» ниже.</>}
+            ? <span><b>{tr('Сейчас работает демонстрационный режим.')}</b> {tr('Оценки приблизительные: нейросеть не подключена.')}</span>
+            : <>{tr`Сейчас работают ${builtIn}: ${Object.entries(s.server_roles).map(([k, v]) => `${ROLES.find((r) => r.id === k)?.label.toLowerCase() ?? k} — ${v.provider} · ${v.model}`).join('; ')}.`}</>}
       </div>
 
       <AccountsSection providers={s.providers} catalog={catalog} secretReady={s.secret_ready}
@@ -241,10 +242,10 @@ export function AISettings({ view, onClose }: { view: 'models' | 'limits'; onClo
         onConnected={() => { setLists({}); api.aiSettings().then(apply).catch(fail) }} onError={setError} />
 
       <section className="stack-s">
-          <h2>Куда можно отправлять резюме</h2>
-          <div className="seg-pick" role="radiogroup" aria-label="Куда можно отправлять резюме">
-            {([['ru_only', 'Только в Россию', 'зарубежные сервисы не получают резюме, даже без имён и контактов (152-ФЗ)'],
-               ['any', 'В любую страну', 'только если передача данных за границу у вас оформлена по закону']] as const).map(([id, label, hint]) => (
+          <h2>{tr('Куда можно отправлять резюме')}<Info about={tr('Куда можно отправлять резюме')} text={HELP.policy} /></h2>
+          <div className="seg-pick" role="radiogroup" aria-label={tr('Куда можно отправлять резюме')}>
+            {([['ru_only', tr('Только в Россию'), tr('зарубежные сервисы резюме не получат')],
+               ['any', tr('В любую страну'), tr('если передача за границу оформлена по закону')]] as const).map(([id, label, hint]) => (
               <button key={id} role="radio" aria-checked={policy === id} className={policy === id ? 'on' : ''}
                 onClick={() => { setPolicy(id) }}>
                 <span className="b">{label}</span><span className="small muted">{hint}</span>
@@ -254,9 +255,8 @@ export function AISettings({ view, onClose }: { view: 'models' | 'limits'; onClo
       </section>
 
       <section className="stack-s">
-        <h2>Какие модели что делают</h2>
-        <p className="muted small" style={{ margin: 0 }}>При подключении программа выбирает модели сама. Меняйте здесь, только если хотите другие.</p>
-        <div className="seg-pick" role="radiogroup" aria-label="Как распределять задачи">
+        <h2>{tr('Какие модели что делают')}<Info about={tr('Какие модели что делают')} text={HELP.models} /></h2>
+        <div className="seg-pick" role="radiogroup" aria-label={tr('Как распределять задачи')}>
           {PRESETS.map((p) => (
             <button key={p.id} role="radio" aria-checked={preset === p.id} className={preset === p.id ? 'on' : ''}
               onClick={() => { setPreset(p.id) }}>
@@ -265,7 +265,7 @@ export function AISettings({ view, onClose }: { view: 'models' | 'limits'; onClo
           ))}
         </div>
         <table className="users ai-roles">
-          <thead><tr><th>Модель</th><th>Провайдер</th><th>Название модели</th><th /></tr></thead>
+          <thead><tr><th>{tr('Модель')}</th><th>{tr('Провайдер')}</th><th>{tr('Название модели')}</th><th /></tr></thead>
           <tbody>{ROLES.map((r) => {
             const cur = roles[r.id]
             const t = tests[r.id]
@@ -273,11 +273,11 @@ export function AISettings({ view, onClose }: { view: 'models' | 'limits'; onClo
               <tr key={r.id}>
                 <td><div className="b">{r.label}</div><div className="muted small">{r.hint}</div></td>
                 <td>
-                  <select aria-label={`Провайдер: ${r.label}`} value={cur?.provider_id ?? ''} onChange={(e) => setRole(r.id, { provider_id: e.target.value })}>
-                    <option value="">{r.id === 'fallback' ? 'не нужна' : local ? 'встроенная' : 'модель сервера'}</option>
+                  <select aria-label={tr`Провайдер: ${r.label}`} value={cur?.provider_id ?? ''} onChange={(e) => setRole(r.id, { provider_id: e.target.value })}>
+                    <option value="">{r.id === 'fallback' ? tr('не нужна') : local ? tr('встроенная') : tr('модель сервера')}</option>
                     {s.providers.map((p) => {
                       const blocked = policy === 'ru_only' && p.region === 'foreign'
-                      return <option key={p.id} value={p.id} disabled={blocked}>{p.name}{blocked ? ' (за рубежом)' : p.status === 'down' ? ' (недоступен)' : ''}</option>
+                      return <option key={p.id} value={p.id} disabled={blocked}>{p.name}{blocked ? tr(' (за рубежом)') : p.status === 'down' ? tr(' (недоступен)') : ''}</option>
                     })}
                   </select>
                 </td>
@@ -288,7 +288,7 @@ export function AISettings({ view, onClose }: { view: 'models' | 'limits'; onClo
                   onChange={(model) => setRole(r.id, { model })} /></td>
                 <td>
                   <button className="btn" disabled={!cur?.provider_id || !cur.model.trim() || t === 'run'} onClick={() => test(r.id)}>
-                    {t === 'run' ? 'Проверяю…' : 'Проверить'}</button>
+                    {t === 'run' ? tr('Проверяю…') : tr('Проверить')}</button>
                   {t && t !== 'run' && <div className={`small ${t.ok ? 'tag-good-fg' : 'tag-bad-fg'}`}>{t.message}</div>}
                 </td>
               </tr>
@@ -309,15 +309,15 @@ function ModelPicker({ role, value, disabled, list, hint, onChange, onReload }: 
   return (
     <div className="stack-s" style={{ gap: 4 }}>
       {models.length > 0
-        ? <ModelSelect key={models.join('|')} label={`Модель: ${role}`} value={value} models={models} onChange={onChange} disabled={disabled} />
-        : <input aria-label={`Модель: ${role}`} disabled={disabled} value={value} placeholder={hint || 'название модели'} className="mono"
+        ? <ModelSelect key={models.join('|')} label={tr`Модель: ${role}`} value={value} models={models} onChange={onChange} disabled={disabled} />
+        : <input aria-label={tr`Модель: ${role}`} disabled={disabled} value={value} placeholder={hint || tr('название модели')} className="mono"
           onChange={(e) => onChange(e.target.value)} />}
       {!disabled && <span className="muted small">
-        {list === 'run' ? 'Загружаю список моделей…'
+        {list === 'run' ? tr('Загружаю список моделей…')
           : list && !list.ok ? <span className="tag-bad-fg">{list.message}</span>
-          : list && models.length ? `${models.length} ${plural(models.length, 'модель', 'модели', 'моделей')} у провайдера`
+          : list && models.length ? tr`${models.length} ${plural(models.length, 'модель', 'модели', 'моделей')} у провайдера`
           : list ? list.message : null}
-        {list && list !== 'run' && <> <button type="button" className="btn-link small" onClick={onReload}>Обновить список</button></>}
+        {list && list !== 'run' && <> <button type="button" className="btn-link small" onClick={onReload}>{tr('Обновить список')}</button></>}
       </span>}
     </div>
   )
@@ -326,7 +326,7 @@ function ModelPicker({ role, value, disabled, list, hint, onChange, onReload }: 
 function UsageTable({ title, rows }: { title: string; rows: AIUsage['by_model'] }) {
   return (
     <table className="users ai-usage">
-      <thead><tr><th>{title}</th><th className="num">Вызовов</th><th className="num">Токенов</th><th className="num">Стоимость</th></tr></thead>
+      <thead><tr><th>{title}</th><th className="num">{tr('Вызовов')}</th><th className="num">{tr('Токенов')}</th><th className="num">{tr('Стоимость')}</th></tr></thead>
       <tbody>{rows.map((r) => (
         <tr key={r.key}><td>{r.key}</td><td className="num">{r.calls}</td><td className="num">{tokens(r.tokens_in + r.tokens_out)}</td><td className="num">{rub(r.cost)}</td></tr>
       ))}</tbody>

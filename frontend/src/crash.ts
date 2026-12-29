@@ -1,3 +1,4 @@
+import { tr } from './i18n'
 import { desktopCommand, desktopState, isDesktop } from './desktop'
 
 // Отчёты о сбоях. Устроено как в Customers: программа сама собирает отчёт и показывает его, а отправляет человек —
@@ -12,7 +13,7 @@ const ISSUE_URL = 'https://github.com/xop1tt/HR-Assistant/issues/new'
 const MAX_URL = 7000 // длинные адреса GitHub не принимает
 const MAX_PER_SESSION = 3
 const KINDS: Record<string, string> = {
-  ui: 'интерфейс', api: 'запрос к серверу', job: 'фоновая задача', start: 'запуск движка', desktop: 'программа для Windows',
+  ui: tr('интерфейс'), api: tr('запрос к серверу'), job: tr('фоновая задача'), start: tr('запуск движка'), desktop: tr('программа для Windows'),
 }
 
 // ---------- Очередь отчётов, о которых ещё не спросили ----------
@@ -94,13 +95,13 @@ export function crashTitle(r: CrashReport): string {
   // Место в нашем коде понятнее, чем в библиотеке; ближе к ошибке — в конце у Python и в начале у остальных.
   const own = r.frames.filter((f) => /^(app\.|assets\/|src\/)/.test(f))
   const at = r.kind === 'api' || r.kind === 'job' || r.kind === 'start' ? own.at(-1) ?? r.frames.at(-1) : own[0] ?? r.frames[0]
-  return `Сбой: ${r.type}${at ? ` в ${at}` : ''}`
+  return tr`Сбой: ${r.type}${at ? tr` в ${at}` : ''}`
 }
 
 export function crashText(r: CrashReport): string {
   return [
-    `Версия: ${r.version || 'не определена'}`, `Где: ${KINDS[r.kind]}`, `Система: ${r.os || 'не определена'}`, `Ошибка: ${r.type}`,
-    'Места в коде:', ...r.frames.map((f) => `  ${f}`),
+    tr`Версия: ${r.version || tr('не определена')}`, tr`Где: ${KINDS[r.kind]}`, tr`Система: ${r.os || tr('не определена')}`, tr`Ошибка: ${r.type}`,
+    tr('Места в коде:'), ...r.frames.map((f) => `  ${f}`),
   ].join('\n')
 }
 

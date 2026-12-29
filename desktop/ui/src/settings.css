@@ -6,6 +6,13 @@
   color-scheme: dark;
   font: 14px/1.5 Inter, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; color: var(--ink);
 }
+/* Светлая тема: те же цвета, что у рабочего места (data-theme ставит look.ts). */
+:root[data-theme=light] {
+  --ink: #1B1C20; --muted: #5C5F6C; --line: #DCDFE6; --line2: #858A98; --soft: #E9EBF0; --bg: #F5F6F8; --card: #FFFFFF;
+  --accent: #1A56C4; --accent-soft: #DBE7FF; --on-accent: #FFFFFF; --warn: #7F4C00; --warn-bg: #FBEFD9;
+  --bad: #A9261F; --bad-bg: #FBE3E1; --good: #1C6B3C;
+  color-scheme: light;
+}
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); }
@@ -36,7 +43,7 @@ progress { width: 100%; height: 6px; margin: 10px 0 8px; accent-color: var(--acc
 .mode.on { border-color: var(--accent); background: var(--accent-soft); }
 .mode input { margin-top: 3px; }
 /* Стартовая страница главного окна. */
-.start { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+.start { min-height: calc(100vh - 44px); display: grid; place-items: center; padding: 24px; }
 .start-card { max-width: 560px; width: 100%; }
 .brand { color: var(--accent); font-weight: 600; letter-spacing: .02em; }
 .spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--line2); border-top-color: var(--accent); animation: spin 0.9s linear infinite; }
@@ -44,3 +51,10 @@ progress { width: 100%; height: 6px; margin: 10px 0 8px; accent-color: var(--acc
 .pre { white-space: pre-wrap; word-break: break-word; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 input[type=radio], input[type=checkbox] { accent-color: var(--accent); }
+/* Заголовок окна: рамки Windows нет, окно тянут за эту полосу. */
+.titlebar { position: sticky; top: 0; z-index: 1; height: 44px; display: flex; justify-content: flex-end; background: var(--bg); user-select: none; -webkit-app-region: drag; app-region: drag; }
+.win-controls { display: flex; -webkit-app-region: no-drag; app-region: no-drag; }
+.win-controls button { width: 46px; height: 100%; padding: 0; border: 0; background: none; color: var(--ink); display: grid; place-items: center; }
+.win-controls button:hover { background: var(--soft); }
+.win-controls button.close:hover { background: #E81123; color: #fff; }
+.win-controls path { fill: none; stroke: currentColor; }

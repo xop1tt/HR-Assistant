@@ -12,6 +12,7 @@ from ..ai.base import LLMRequest, ProviderError
 from ..ai.router import NO_MODEL, AIRouter, RouterError
 from ..ai.schemas import CandidateAnalysis, ChatAnswer, ExtractedRequirements, RequirementCheck, VacancySummaryAI
 from ..config import get_settings
+from ..i18n import current, tr
 from ..models import Analysis, Candidate
 
 log = logging.getLogger(__name__)
@@ -68,7 +69,7 @@ def extract_requirements(description: str, router: AIRouter | None = None, db: S
                          org: str | None = None, user_id: str | None = None) -> ExtractedRequirements:
     router = router or router_for(db, org)
     req = LLMRequest(
-        task="extract_requirements", system=prompts.EXTRACT_SYSTEM,
+        task="extract_requirements", system=prompts.localized(prompts.EXTRACT_SYSTEM),
         user=prompts.extract_user(description), payload={"description": description},
     )
     return _run(db, org, router, "fast", req, ExtractedRequirements, user_id=user_id).data
@@ -110,7 +111,7 @@ def normalize_checks(result: CandidateAnalysis, requirements: list[dict]) -> Can
     for r in requirements:
         c = by_id.get(r["id"])
         if c is None:
-            c = RequirementCheck(requirement_id=r["id"], status="unknown", comment="Модель не дала оценку.")
+            c = RequirementCheck(requirement_id=r["id"], status="unknown", comment=tr("Модель не дала оценку."))
         fixed.append(c)
     result.requirements = fixed
     return result
@@ -151,7 +152,7 @@ def _request(candidate: Candidate) -> tuple[list[dict], LLMRequest]:
     requirements = [{"id": r.id, "text": r.text, "kind": r.kind} for r in vacancy.requirements]
     return requirements, LLMRequest(
         task="analyze_candidate",
-        system=prompts.ANALYZE_SYSTEM,
+        system=prompts.localized(prompts.ANALYZE_SYSTEM),
         user=prompts.analyze_user(vacancy.title, requirements, candidate.anonymized_text),
         payload={"requirements": requirements, "resume_text": candidate.anonymized_text},
     )
@@ -279,13 +280,14 @@ def summarize_vacancy(db: Session, vacancy, user_id: str | None = None) -> dict:
     pool = _pool(vacancy)
     if len(pool) < 2:
         raise SummaryError("Для сводки нужно хотя бы два проанализированных кандидата по текущим требованиям")
-    labels = {f"К{i + 1}": c.id for i, (c, _) in enumerate(pool)}
+    prefix = "C" if current() == "en" else "К"
+    labels = {f"{prefix}{i + 1}": c.id for i, (c, _) in enumerate(pool)}
     requirements = [{"id": r.id, "text": r.text, "kind": r.kind, "weight": r.weight or 1} for r in vacancy.requirements]
-    cands = [{"label": f"К{i + 1}", "score": a.score, "recommendation": a.recommendation,
+    cands = [{"label": f"{prefix}{i + 1}", "score": a.score, "recommendation": a.recommendation,
               "statuses": {x["requirement_id"]: x["status"] for x in (a.result or {}).get("requirements", [])},
               "summary": (a.result or {}).get("summary", "")[:600]}
              for i, (_, a) in enumerate(pool)]
-    request = LLMRequest(task="summarize_vacancy", system=prompts.SUMMARY_SYSTEM,
+    request = LLMRequest(task="summarize_vacancy", system=prompts.localized(prompts.SUMMARY_SYSTEM),
                          user=prompts.summary_user(vacancy.title, requirements, cands),
                          payload={"requirements": requirements, "candidates": cands}, max_tokens=1500)
     router = router_for(db, vacancy.organization_id)
@@ -322,7 +324,7 @@ def chat_candidate(db: Session, candidate: Candidate, question: str, user) -> li
         analysis = {"score": a.score, "recommendation": a.recommendation, "summary": res.get("summary", ""),
                     "statuses": {x["requirement_id"]: x["status"] for x in res.get("requirements", [])}}
     history = [{"role": m["role"], "text": m["text"]} for m in (candidate.chat or [])][-CHAT_HISTORY:]
-    request = LLMRequest(task="chat_candidate", system=prompts.CHAT_SYSTEM,
+    request = LLMRequest(task="chat_candidate", system=prompts.localized(prompts.CHAT_SYSTEM),
                          user=prompts.chat_user(vacancy.title, requirements, analysis, candidate.anonymized_text,
                                                 history, question),
                          payload={"question": question, "resume_text": candidate.anonymized_text},

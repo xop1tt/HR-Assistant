@@ -48,6 +48,10 @@ class Appearance(BaseModel):
     font_scale: int = Field(default=100, ge=85, le=130)
     motion: Literal["system", "reduce"] = "system"
     contrast: Literal["normal", "high"] = "normal"
+    # Тёмная по умолчанию: у тех, кто уже работает в программе, вид сам не меняется.
+    theme: Literal["light", "dark", "system"] = "dark"
+    # None — язык ещё не выбирали: интерфейс берёт выбранный на экране входа (cookie hra_lang).
+    language: Literal["ru", "en"] | None = None
 
     @field_validator("bg_image")
     @classmethod
@@ -71,7 +75,14 @@ class UIState(BaseModel):
     evidence_open: bool = True
     # Предлагать отправить отчёт после сбоя. Без согласия человека отчёт не уходит в любом случае.
     crash_reports: bool = True
+    # Просмотренные уведомления: идентификатор → сколько было (кандидатов, ошибок). Стало больше — снова новое.
+    seen_notes: dict[str, int] = Field(default_factory=dict)
     columns: list[str] = Field(default_factory=lambda: list(COLUMNS), max_length=len(COLUMNS))
+
+    @field_validator("seen_notes")
+    @classmethod
+    def _seen(cls, v: dict[str, int]) -> dict[str, int]:
+        return {k[:64]: n for k, n in list(v.items())[:500]}
 
     @field_validator("columns")
     @classmethod

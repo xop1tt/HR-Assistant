@@ -1,3 +1,6 @@
+import { tr } from '../i18n'
+import { HELP } from '../help'
+import { Info } from './Info'
 import { useState } from 'react'
 import { api } from '../api'
 import type { Vacancy } from '../types'
@@ -23,20 +26,19 @@ export function RequirementsEditor({ vacancy, onClose, onSaved }: { vacancy: Vac
     <div className="wizard" role="dialog" aria-modal="true" aria-labelledby="req-title">
       <div className="wizard-card wide">
         <header className="wizard-head">
-          <h1 id="req-title">Вакансия и требования</h1>
-          <button className="btn-link" onClick={onClose}>Отмена</button>
+          <h1 id="req-title">{tr('Вакансия и требования')}<Info about={tr('Что будет после изменения требований')} text={HELP.reqEdit} /></h1>
+          <button className="btn-link" onClick={onClose}>{tr('Отмена')}</button>
         </header>
         <div className="wizard-body stack">
-          <label className="field">Название
+          <label className="field">{tr('Название')}
             <input value={title} onChange={(e) => setTitle(e.target.value)} />
           </label>
-          <p className="muted small">Если изменить текст или тип требования, уже проанализированные резюме будут отмечены как устаревшие: их можно пересчитать одной кнопкой. Важность меняет только балл, он пересчитывается сразу и без обращения к модели.</p>
           <RequirementFields value={draft} onChange={setDraft} weights />
           {error && <p className="error-box" role="alert">{error}</p>}
         </div>
         <footer className="wizard-foot">
           <span className="grow" />
-          <button className="btn primary" disabled={busy || !clean.length || !title.trim()} onClick={save}>Сохранить</button>
+          <button className="btn primary" disabled={busy || !clean.length || !title.trim()} onClick={save}>{tr('Сохранить')}</button>
         </footer>
       </div>
     </div>
