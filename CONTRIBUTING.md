@@ -1,5 +1,11 @@
 # Как вносить изменения
 
+## Ошибки и предложения
+
+Об ошибке или идее напишите в [Issues](https://github.com/xop1tt/HR-Assistant/issues/new/choose): там есть формы
+для ошибки, отчёта о сбое и предложения. Настоящие резюме не прикладывайте. Об уязвимостях сообщайте
+приватно, как описано в [SECURITY.md](SECURITY.md).
+
 ## Ветки
 
 - `beta` — ветка разработки и ветка по умолчанию. Все изменения приходят сюда через pull request.
@@ -22,8 +28,25 @@
 ```bash
 pip install pre-commit && pre-commit install   # gitleaks и базовые проверки перед коммитом
 cd backend && pytest
-cd frontend && npm run build
+cd frontend && npm run build && npm run lint
 ```
+
+## Тесты
+
+- Новая функция бэкенда приходит вместе с тестами в `backend/tests`, в том же pull request.
+- Исправление ошибки приходит с тестом, который без исправления падает, если ошибку можно так проверить.
+- Покрытие бэкенда тестами не ниже 87 %: за этим следит проверка `python-coverage`.
+
+## Стиль кода
+
+Стиль проверяют линтеры, их настройки лежат в репозитории. Перед релизом в `main` все они обязательны:
+
+- Python: `ruff` ([ruff.toml](ruff.toml)) и `mypy` ([backend/mypy.ini](backend/mypy.ini));
+- TypeScript и React: строгий `tsc` и `oxlint` ([.oxlintrc.json](.oxlintrc.json));
+- Rust: `rustfmt` и `clippy` (раздел `[lints]` в [Cargo.toml](desktop/src-tauri/Cargo.toml));
+- скрипты: `shellcheck`.
+
+Предупреждения исправляйте, а не отключайте. Если отключение всё же нужно, рядом напишите причину.
 
 ## Секреты и персональные данные
 
