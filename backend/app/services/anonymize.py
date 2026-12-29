@@ -22,7 +22,7 @@ URL = re.compile(r"(?:https?://|www\.)\S+|\b(?:t\.me|vk\.com|github\.com|linkedi
 TELEGRAM = re.compile(r"(?<![\w.])@[A-Za-z][\w]{3,}")
 PHONE = re.compile(r"(?:\+7|\b8)[\s\-()]*\d{3}[\s\-()]*\d{3}[\s\-]*\d{2}[\s\-]*\d{2}\b|\+\d{1,3}[\s\-()]*\d[\d\s\-()]{7,}\d")
 BIRTH = re.compile(
-    r"(?:дата\s+рождения|родил(?:ся|ась)|д\.?\s?р\.?|date\s+of\s+birth|born)[\s:]*[\w\s.,/-]{0,40}?\d{4}(?:\s*г(?:ода|\.)?)?",
+    r"(?:дата\s+рождения|родил(?:ся|ась)|д\.?\s?р\.?|date\s+of\s+birth|born)[\s:]*[\w\s:().,/-]{0,40}?\d{4}(?:\s*г(?:ода|\.)?)?",
     re.IGNORECASE,
 )
 AGE = re.compile(r"\b(?:возраст|age)[\s:]*\d{1,3}(?:\s*(?:год|года|лет|years?))?", re.IGNORECASE)
@@ -42,6 +42,8 @@ GENDER_LINE = re.compile(r"^.*\b(?:мужчина|женщина|male|female)\b.
 NAME_LINE = re.compile(r"^\s*([А-ЯЁA-Z][а-яёa-z\-]+(?:\s+[А-ЯЁA-Z][а-яёa-z\-]+){1,2})\s*$")
 NAME_LABEL = re.compile(r"^[^\S\n]*(?:ФИО|Имя|Name)\s*:\s*(.+)$", re.IGNORECASE | re.MULTILINE)
 
+WORD = re.compile(r"\w+")
+# Полное имя ищется целиком и без учёта регистра; длинная строка «ФИО:» не должна раздувать это выражение.
 MAX_NAME_PARTS = 10
 
 # Слова, с которых часто начинаются заголовки — это не имя.
@@ -72,6 +74,27 @@ def guess_name(text: str) -> str:
     return ""
 
 
+def _mask_name_words(text: str, name: str, removed: dict[str, int]) -> str:
+    """Скрыть отдельные части имени. Текст проходится один раз, сколько бы слов ни стояло после «ФИО:»."""
+    parts = {w for w in WORD.findall(name) if len(w) > 1}
+    folded = {w.casefold() for w in parts}
+    hits = 0
+
+    def repl(m: re.Match) -> str:
+        nonlocal hits
+        word = m.group()
+        # «ИВАНОВ» и «Иванов» — одно имя, а строчное «роман» или «вера» — обычное слово.
+        if word in parts or (word[0].isupper() and word != "ФИО" and word.casefold() in folded):
+            hits += 1
+            return "[ФИО]"
+        return word
+
+    out = WORD.sub(repl, text)
+    if hits:
+        removed["name"] = removed.get("name", 0) + hits
+    return out
+
+
 def anonymize(text: str) -> AnonymizedText:
     removed: dict[str, int] = {}
 
@@ -85,12 +108,9 @@ def anonymize(text: str) -> AnonymizedText:
     out = text
     out = sub(NAME_LABEL, "[ФИО]", out, "name")
     if name:
-        # Каждая часть имени ищется по всему тексту, поэтому их число ограничено: в строке «ФИО:» может стоять что угодно.
-        parts = list(dict.fromkeys(p for p in name.split() if len(p) > 1))[:MAX_NAME_PARTS]
-        full = re.compile(r"\s+".join(map(re.escape, parts)), re.IGNORECASE)
+        full = re.compile(r"\s+".join(map(re.escape, name.split()[:MAX_NAME_PARTS])), re.IGNORECASE)
         out = sub(full, "[ФИО]", out, "name")
-        for part in parts:
-            out = sub(re.compile(rf"\b{re.escape(part)}\b"), "[ФИО]", out, "name")
+        out = _mask_name_words(out, name, removed)
     out = sub(EMAIL, "[EMAIL]", out, "email")
     out = sub(URL, "[ССЫЛКА]", out, "url")
     out = sub(TELEGRAM, "[КОНТАКТ]", out, "contact")
