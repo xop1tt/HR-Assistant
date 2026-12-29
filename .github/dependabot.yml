@@ -1,7 +1,8 @@
 version: 2
 updates:
   - package-ecosystem: pip
-    directory: /backend
+    # Версии и SHA-256 во всех списках обновляются одним PR: общие пакеты не расходятся.
+    directories: [/backend, /backend/fuzz, /desktop/engine, /.github/requirements]
     target-branch: beta
     schedule: { interval: weekly }
     groups:

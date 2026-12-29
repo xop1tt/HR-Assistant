@@ -14,7 +14,7 @@ WORKDIR /app
 COPY requirements.txt requirements-ner.txt requirements-lock.txt ./
 # После установки pip удаляется: серверу он не нужен, а его встроенные копии библиотек (urllib3,
 # msgpack, setuptools) отстают от исправлений и попадают в отчёт сканера образа.
-RUN pip install --no-cache-dir -r requirements.txt -r requirements-ner.txt -c requirements-lock.txt \
+RUN pip install --no-cache-dir --require-hashes -r requirements.txt -r requirements-ner.txt -c requirements-lock.txt \
  && pip uninstall -y pip \
  && rm -rf /usr/local/lib/python3.13/ensurepip/_bundled
 COPY app ./app

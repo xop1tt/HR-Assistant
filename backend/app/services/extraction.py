@@ -78,12 +78,13 @@ def _from_docx(data: bytes) -> str:
 
     try:
         doc = Document(io.BytesIO(data))
+        # Текст читается здесь же: python-docx разбирает части документа по мере обращения к ним.
+        parts = [p.text for p in doc.paragraphs]
+        for table in doc.tables:
+            for row in table.rows:
+                parts.append(" | ".join(cell.text for cell in row.cells))
     except Exception as exc:
         raise ExtractionError(f"Не удалось прочитать DOCX: {exc}") from exc
-    parts = [p.text for p in doc.paragraphs]
-    for table in doc.tables:
-        for row in table.rows:
-            parts.append(" | ".join(cell.text for cell in row.cells))
     return "\n".join(parts)
 
 
@@ -97,6 +98,9 @@ def _from_txt(data: bytes) -> str:
 
 
 def normalize(text: str) -> str:
+    # Эмодзи в RTF записаны двумя половинами (суррогатами): соединяем, одиночные заменяем. Их, как и
+    # нулевой символ, база данных не принимает.
+    text = text.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace").replace("\x00", "")
     text = text.replace("\r\n", "\n").replace("\r", "\n").replace(" ", " ")
     text = re.sub(r"[ \t]+", " ", text)
     text = re.sub(r"\n{3,}", "\n\n", text)

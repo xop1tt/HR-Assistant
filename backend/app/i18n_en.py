@@ -342,6 +342,7 @@ EN: dict[str, str] = {
     "DTD и объявления сущностей в документе запрещены": "DTD and entity declarations are not allowed in the document",
     "Файл не похож на ODT": "The file doesn’t look like ODT",
     "Не удалось прочитать ODT: {}": "Could not read the ODT: {}",
+    "Не удалось прочитать ODT: слишком большая вложенность": "Could not read the ODT: nested too deeply",
     "LibreOffice не смог прочитать DOC": "LibreOffice could not read the DOC",
     "рекомендован": "recommended",
     "под вопросом": "uncertain",
