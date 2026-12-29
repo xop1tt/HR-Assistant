@@ -23,7 +23,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: { python-version: "3.13", cache: pip, cache-dependency-path: backend/requirements*.txt }
       - run: sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-rus
-      - run: pip install --only-binary :all: --no-binary docopt --require-hashes -r requirements-dev.txt -c requirements-lock.txt
+      - run: "pip install --only-binary :all: --no-binary docopt --require-hashes -r requirements-dev.txt -c requirements-lock.txt"
       - run: pytest -q
       - name: Тест качества на эталонном наборе (мок, проверка конвейера)
         run: python -m app.quality --runs 2 --out quality-report.json >> "$GITHUB_STEP_SUMMARY"
@@ -66,7 +66,7 @@ jobs:
       - name: Роль приложения без владения таблицами
         env: { PGPASSWORD: owner-dev }
         run: psql -h localhost -U hra_owner -d hra_test -c "CREATE ROLE hra_app LOGIN PASSWORD 'app-dev'"
-      - run: pip install --only-binary :all: --no-binary docopt --require-hashes -r requirements-dev.txt -c requirements-lock.txt
+      - run: "pip install --only-binary :all: --no-binary docopt --require-hashes -r requirements-dev.txt -c requirements-lock.txt"
       - run: pytest -q
 
   frontend:

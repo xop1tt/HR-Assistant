@@ -53,7 +53,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: { python-version: "3.13" }
       - name: Установить инструменты
-        run: python -m pip install --only-binary :all: --require-hashes -r .github/requirements/python-audit.txt
+        run: "python -m pip install --only-binary :all: --require-hashes -r .github/requirements/python-audit.txt"
       - name: Bandit — ошибка на средней и высокой серьёзности
         # -ll -ii: средняя и высокая серьёзность при средней и высокой уверенности. Низкие (например,
         # «subprocess импортирован») — шум для этого кода; они в полном отчёте ниже.
@@ -90,7 +90,7 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: { python-version: "3.13" }
-      - run: python -m pip install --only-binary :all: --require-hashes -r .github/requirements/semgrep.txt
+      - run: "python -m pip install --only-binary :all: --require-hashes -r .github/requirements/semgrep.txt"
       - name: Тесты своих правил
         run: semgrep --test scripts/semgrep/
       - name: Свои правила — ошибка на любом срабатывании
@@ -221,7 +221,7 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: { python-version: "3.13" }
-      - run: python -m pip install --only-binary :all: --require-hashes -r .github/requirements/zizmor.txt
+      - run: "python -m pip install --only-binary :all: --require-hashes -r .github/requirements/zizmor.txt"
       - name: zizmor — опасные настройки workflow
         # Инъекции в run:, опасные триггеры, лишние права токена, незакреплённые actions, утечка
         # учётных данных checkout. Ошибка на средней и высокой серьёзности.
