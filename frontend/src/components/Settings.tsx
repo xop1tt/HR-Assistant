@@ -20,6 +20,9 @@ import { SetGroup, SetRow, Toggle } from './SettingsUI'
 import { CrashSettings } from './Crash'
 import { UnsavedArea, useUnsaved } from './Unsaved'
 
+// Названия каналов одинаковы везде: здесь, в подсказке, в окне настроек программы (desktop/ui) и в политике Windows.
+const CHANNEL_NAME: Record<Channel, string> = { stable: tr('Стабильные'), beta: tr('Beta (предварительные версии)') }
+
 // Настройки — окно поверх рабочего места с затемнённым фоном, как в Customers: слева разделы по категориям,
 // справа выбранный раздел с заголовком и кнопкой закрытия. Разделы для организации видит только владелец;
 // в режиме «на этом компьютере» нет пользователей. В настольной программе обновления есть у всех.
@@ -170,7 +173,7 @@ function ProgramSection({ onUpdates }: { onUpdates: () => void }) {
       </SetRow>}
     </SetGroup>
     <SetGroup title={tr('Обновления')}>
-      <SetRow title={tr`Версия ${s.app_version}`} hint={tr`Канал ${s.settings.channel === 'beta' ? 'Beta' : tr('стабильный')}`}>
+      <SetRow title={tr`Версия ${s.app_version}`} hint={tr`Канал обновлений: ${CHANNEL_NAME[s.settings.channel]}`}>
         <button className="btn" onClick={onUpdates}>{tr('Открыть обновления')}</button>
       </SetRow>
     </SetGroup>
@@ -209,7 +212,7 @@ function UpdatesBlock() {
   const setChannel = async (ch: Channel) => {
     if (ch === v.channel) return
     if (ch === 'beta' && s.settings.channel !== 'beta' && !await ask({ title: tr('Перейти на канал Beta?'), ok: tr('Перейти на Beta'),
-      text: tr('Программа будет получать предварительные версии (pre-release), в них возможны ошибки. Вернуться на стабильный канал можно в любой момент: стабильная версия придёт, когда станет новее установленной.') })) return
+      text: tr('Программа будет получать предварительные версии, в них возможны ошибки. Вернуться на стабильный канал можно в любой момент: стабильная версия придёт, когда станет новее установленной.') })) return
     set({ channel: ch })
   }
   const lk = lockedOf(s)
@@ -241,11 +244,11 @@ function UpdatesBlock() {
       <div className="mode-pick" role="radiogroup" aria-label={tr('Канал обновлений')}>
         <label className={v.channel === 'stable' ? 'mode-opt on' : 'mode-opt'} title={lk.channel ? MANAGED_HINT : undefined}>
           <input type="radio" name="channel" checked={v.channel === 'stable'} disabled={!on || lk.channel} onChange={() => setChannel('stable')} />
-          <span><b>{tr('Стабильный')}</b><span className="muted small">{tr('Проверенные выпуски. Рекомендуем для работы.')}</span></span>
+          <span><b>{CHANNEL_NAME.stable}</b><span className="muted small">{tr('Проверенные выпуски. Рекомендуем для работы.')}</span></span>
         </label>
         <label className={v.channel === 'beta' ? 'mode-opt on' : 'mode-opt'} title={lk.channel ? MANAGED_HINT : undefined}>
           <input type="radio" name="channel" checked={v.channel === 'beta'} disabled={!on || lk.channel} onChange={() => setChannel('beta')} />
-          <span><b>Beta (pre-release)</b><span className="muted small">{tr('Новые возможности раньше, но возможны ошибки.')}</span></span>
+          <span><b>{CHANNEL_NAME.beta}</b><span className="muted small">{tr('Новые возможности раньше, но возможны ошибки.')}</span></span>
         </label>
       </div>
       {!notifyOnly && <SetRow title={tr('Проверять и скачивать обновления автоматически')} info={HELP.autoDownload}>
