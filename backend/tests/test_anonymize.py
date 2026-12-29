@@ -63,6 +63,21 @@ def test_birth_year_after_very_wide_gap_is_removed():
     assert "1992" not in anonymize("Родился:" + "\u00a0" * 200 + "12.05.1992").text
 
 
+@pytest.mark.parametrize("line", ["Дата рождения указана: 12.05.1992", "Дата рождения (полная): 12.05.1992"])
+def test_birth_date_after_words_and_colon_is_removed(line):
+    assert "1992" not in anonymize(line).text
+
+
+def test_every_name_word_is_removed(monkeypatch):
+    """Без модели: слово в конце длинной строки «ФИО:», повтор слова и другой регистр."""
+    monkeypatch.setattr(rules, "_ner_models", lambda: None)
+    long = anonymize("ФИО: " + " ".join(f"слово{i}" for i in range(12)) + " Смирнова\nОтчёт готовила Смирнова").text
+    assert "Смирнова" not in long
+    assert "иван" not in anonymize("ФИО: Иван Иван\nанкета: иван иван").text
+    text = anonymize("ФИО: Иванов Роман\nИВАНОВ пишет роман").text
+    assert "ИВАНОВ" not in text and "пишет роман" in text
+
+
 def test_long_name_line_is_fast(monkeypatch):
     """Тысячи слов после «ФИО:» не превращаются в тысячи проходов по тексту."""
     # Модель Natasha проходит текст один раз, но занимает почти всё время и прячет то, что здесь измеряется.
