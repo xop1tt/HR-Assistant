@@ -1,3 +1,9 @@
+import re
+import time
+
+import pytest
+
+from app.services import anonymize as rules
 from app.services.anonymize import anonymize
 
 
@@ -45,3 +51,22 @@ def test_ner_masks_names_anywhere():
     out = a.anonymize(text).text
     assert "Смирнова" not in out and "Анна" not in out
     assert "FastAPI, PostgreSQL" in out and "Python-разработчик" in out
+
+
+def test_wide_spacing_is_still_removed():
+    res = anonymize("Дата рождения  :   12 мая 1992\nВозраст :  34\n\n  Адрес: Москва, Тверская 1\nпочта: a.b+c@mail.example.ru")
+    for leaked in ["1992", "34", "Тверская", "example"]:
+        assert leaked not in res.text, leaked
+
+
+@pytest.mark.parametrize("text", [
+    "a" * 30_000, "www." * 7_500, "родился" + " " * 30_000 + "!", "возраст" + " " * 30_000 + "!",
+    "\n" * 30_000, "+7" + " " * 30_000, "ФИО:" + " " * 30_000, "ул. " * 7_500,
+], ids=["слово", "www", "родился", "возраст", "пустые строки", "телефон", "имя", "улица"])
+def test_hostile_text_is_fast(text):
+    """Резюме, составленное так, чтобы регулярные выражения перебирали варианты, не должно занимать сервер."""
+    for name, rule in vars(rules).items():
+        if isinstance(rule, re.Pattern):
+            start = time.perf_counter()
+            assert sum(1 for _ in rule.finditer(text)) >= 0
+            assert time.perf_counter() - start < 0.5, name
