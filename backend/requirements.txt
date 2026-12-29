@@ -1,4 +1,4 @@
-fastapi>=0.168.4
+fastapi>=0.168.5
 uvicorn[standard]>=0.58.0
 sqlalchemy>=2.1.10
 alembic>=1.20.1
@@ -8,7 +8,7 @@ python-multipart>=0.0.37
 httpx>=0.29.0
 argon2-cffi>=25.1.0
 pypdf>=7.4.2
-pypdfium2>=5.16.0
+pypdfium2>=5.16.1
 pytesseract>=0.3.13
 pillow>=13.0.0
 python-docx>=1.2.0
