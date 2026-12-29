@@ -45,7 +45,7 @@ api -X PUT "repos/$REPO/actions/permissions" --input - >/dev/null <<'JSON'
 {"enabled": true, "allowed_actions": "selected", "sha_pinning_required": true}
 JSON
 api -X PUT "repos/$REPO/actions/permissions/selected-actions" --input - >/dev/null <<'JSON'
-{"github_owned_allowed": true, "verified_allowed": false, "patterns_allowed": ["ossf/scorecard-action@*"]}
+{"github_owned_allowed": true, "verified_allowed": false, "patterns_allowed": ["ossf/scorecard-action@*", "SonarSource/sonarqube-auth-action@*"]}
 JSON
 api -X PUT "repos/$REPO/actions/permissions/workflow" --input - >/dev/null <<'JSON'
 {"default_workflow_permissions": "read", "can_approve_pull_request_reviews": false}
