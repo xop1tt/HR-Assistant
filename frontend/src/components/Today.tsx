@@ -16,7 +16,7 @@ export function TodayPage({ user, vacancies, go, onNew }: { user: User; vacancie
   const [data, setData] = useState<TodayData | null>(null)
   useEffect(() => {
     const load = () => api.today().then(setData).catch(() => setData(null))
-    load()
+    void load()
     const t = setInterval(load, 30000)
     return () => clearInterval(t)
   }, [])

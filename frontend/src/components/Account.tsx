@@ -136,7 +136,7 @@ export function LocalAuth({ notice, onSignedIn }: { notice?: string; onSignedIn:
           <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />{tr('Запомнить меня на этом компьютере')}
         </label>}
         {error && <p className="error-box" role="alert">{error}</p>}
-        <button className="btn primary" disabled={busy}>{busy ? tr('Подождите…') : mode === 'login' ? tr('Войти') : tr('Сменить пароль и войти')}</button>
+        <button type="submit" className="btn primary" disabled={busy}>{busy ? tr('Подождите…') : mode === 'login' ? tr('Войти') : tr('Сменить пароль и войти')}</button>
         <div className="auth-links">
           {mode === 'login'
             ? <button type="button" className="btn-link" onClick={() => switchTo('recover')}>{tr('Забыли пароль?')}</button>
@@ -303,7 +303,7 @@ export function FirstRun({ user, onDone }: { user: User; onDone: (u: User, openA
           {canBack && <button type="button" className="btn" disabled={busy} onClick={() => { setError(''); setStep(step - 1) }}>{tr('Назад')}</button>}
           <span style={{ flex: 1 }} />
           {step === 0 && <button className="btn primary" onClick={() => setStep(1)}>{tr('Начать')}</button>}
-          {step === 1 && <button className="btn primary" form="account-form" disabled={busy}>{busy ? tr('Создаю…') : tr('Создать учётную запись')}</button>}
+          {step === 1 && <button type="submit" className="btn primary" form="account-form" disabled={busy}>{busy ? tr('Создаю…') : tr('Создать учётную запись')}</button>}
           {step === 2 && <button className="btn primary" disabled={!codeSaved} title={codeSaved ? undefined : tr('Сначала сохраните код и отметьте это')}
             onClick={() => setStep(3)}>{tr('Дальше')}</button>}
           {step === 3 && <button className="btn primary" onClick={() => setStep(4)}>{me.avatar_version ? tr('Дальше') : tr('Пропустить')}</button>}
@@ -359,7 +359,7 @@ export function AccountSettings({ user, onUser, onChangePassword, onSignedOut }:
       {local && <button className="btn danger" onClick={() => { if (canLeave()) onSignedOut() }}><Icon name="logout" />{tr('Выйти')}</button>}
     </div>
 
-    <form onSubmit={(e) => { e.preventDefault(); saveAll() }}>
+    <form onSubmit={(e) => { e.preventDefault(); void saveAll() }}>
       <SetGroup title={tr('Профиль')}>
         <SetRow anchor="photo" title={tr('Фото')} hint={tr('JPG, PNG или WebP. Обрежется до квадрата.')}>
           <AvatarPicker user={user} onUser={onUser} buttonsOnly />
@@ -396,7 +396,7 @@ export function AccountSettings({ user, onUser, onChangePassword, onSignedOut }:
           : <form className="row" onSubmit={regenerate}>
             <input type="password" required value={codePw} onChange={(e) => setCodePw(e.target.value)} placeholder={tr('Текущий пароль')}
               aria-label={tr('Текущий пароль')} autoComplete="current-password" style={{ flex: 1, minWidth: 200 }} />
-            <button className="btn" disabled={busy || !codePw}><Icon name="refresh" />{tr('Выпустить новый код')}</button>
+            <button type="submit" className="btn" disabled={busy || !codePw}><Icon name="refresh" />{tr('Выпустить новый код')}</button>
           </form>}
       </SetRow>}
     </SetGroup>

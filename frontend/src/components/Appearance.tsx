@@ -69,7 +69,7 @@ export const PRESETS: { id: string; label: string; patch: Partial<Appearance> }[
 ]
 
 // ---------- Применение к странице ----------
-const channel = (h: string, i: number) => parseInt(h.slice(i, i + 2), 16)
+const channel = (h: string, i: number) => Number.parseInt(h.slice(i, i + 2), 16)
 const hexRgb = (h: string): [number, number, number] => [channel(h, 1), channel(h, 3), channel(h, 5)]
 const rgba = (h: string, a: number) => `rgba(${hexRgb(h).join(', ')}, ${a})`
 // Относительная яркость по WCAG: по ней выбираем тёмный или светлый текст на кнопках с акцентом.
@@ -188,7 +188,7 @@ export function PrefsProvider({ children }: { children: React.ReactNode }) {
       if (syncLanguage(p)) return
       rememberTheme(p.appearance.theme)
       setPrefs(p); setSaved(p.appearance)
-      shareLook(p.appearance)
+      void shareLook(p.appearance)
     })
       .catch(() => { loaded.current = true }).finally(() => setReady(true))
   }, [])
@@ -325,7 +325,7 @@ export function AppearanceSettings() {
             <button className="btn sm" disabled={busy} onClick={() => file.current?.click()}>{busy ? tr('Загружаю…') : prefs.background_version ? tr('Заменить свою картинку') : tr('Загрузить свою картинку')}</button>
             {prefs.background_version > 0 && <button className="btn ghost sm danger-text" onClick={removeUpload}>{tr('Удалить свою картинку')}</button>}
           </div>
-          <input ref={file} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => { upload(e.target.files?.[0]); e.target.value = '' }} />
+          <input ref={file} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = '' }} />
         </SetRow>}
 
         {a.bg_mode === 'color' && <SetRow title={tr('Цвет фона')}>

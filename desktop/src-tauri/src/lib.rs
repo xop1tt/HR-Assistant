@@ -47,7 +47,6 @@
 use std::{
     collections::HashMap,
     fs,
-    io::Write,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -66,6 +65,7 @@ use tauri::{
     Wry,
 };
 use tauri_plugin_opener::OpenerExt;
+use tokio::io::AsyncWriteExt;
 
 mod applog;
 mod crashes;
@@ -685,8 +685,10 @@ async fn download_verified(
     name: &str,
     mut progress: impl FnMut(u64, u64),
 ) -> Result<PathBuf, String> {
-    let _ = fs::remove_dir_all(dir); // прежние скачанные версии больше не нужны
-    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let _ = tokio::fs::remove_dir_all(dir).await; // прежние скачанные версии больше не нужны
+    tokio::fs::create_dir_all(dir)
+        .await
+        .map_err(|e| e.to_string())?;
     let part = dir.join(format!("{name}.part"));
     let dest = dir.join(name);
     let result = async {
@@ -699,7 +701,9 @@ async fn download_verified(
         if resp.content_length().is_some_and(|n| n != asset.size) {
             return Err("размер файла не совпадает с манифестом".to_string());
         }
-        let mut file = fs::File::create(&part).map_err(|e| e.to_string())?;
+        let mut file = tokio::fs::File::create(&part)
+            .await
+            .map_err(|e| e.to_string())?;
         let mut hasher = Sha256::new();
         let mut done = 0u64;
         while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
@@ -708,21 +712,24 @@ async fn download_verified(
                 return Err("файл больше, чем указано в манифесте".to_string());
             }
             hasher.update(&chunk);
-            file.write_all(&chunk).map_err(|e| e.to_string())?;
+            file.write_all(&chunk).await.map_err(|e| e.to_string())?;
             progress(done, asset.size);
         }
-        file.sync_all().map_err(|e| e.to_string())?;
+        file.sync_all().await.map_err(|e| e.to_string())?;
         if done != asset.size {
             return Err("файл скачан не полностью".to_string());
         }
         if engine::hex(&hasher.finalize()) != asset.sha256 {
             return Err("контрольная сумма SHA-256 не совпала".to_string());
         }
-        fs::rename(&part, &dest).map_err(|e| e.to_string())
+        drop(file);
+        tokio::fs::rename(&part, &dest)
+            .await
+            .map_err(|e| e.to_string())
     }
     .await;
     if let Err(e) = result {
-        let _ = fs::remove_file(&part);
+        let _ = tokio::fs::remove_file(&part).await;
         return Err(e);
     }
     Ok(dest)

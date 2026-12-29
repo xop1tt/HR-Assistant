@@ -17,7 +17,7 @@ const STARTERS = [
 
 const time = (iso: string) => {
   const d = new Date(iso)
-  return isNaN(d.getTime()) ? '' : d.toLocaleString(LOCALE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(LOCALE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 }
 
 export function ResumeChat({ cand }: { cand: CandidateDetail }) {
@@ -74,15 +74,15 @@ export function ResumeChat({ cand }: { cand: CandidateDetail }) {
         {error && <p className="error-box small" role="alert">{error}</p>}
         <div ref={end} />
       </div>
-      <form className="chat-input" onSubmit={(e) => { e.preventDefault(); send(text) }}>
+      <form className="chat-input" onSubmit={(e) => { e.preventDefault(); void send(text) }}>
         <textarea ref={input} rows={2} value={text} maxLength={2000} disabled={noText} placeholder={tr('Вопрос о кандидате…')} title={tr('Enter — отправить, Shift+Enter — новая строка')}
           aria-label={tr('Вопрос модели о резюме')} onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(text) } }} />
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(text) } }} />
         <div className="row between" style={{ flexWrap: 'nowrap' }}>
           <span className="muted small" title={tr('Shift+Enter — новая строка')}>{tr('Enter — отправить')}</span>
           <div className="row" style={{ gap: 4 }}>
             {!!msgs?.length && <button type="button" className="icon-btn" title={tr('Очистить переписку')} aria-label={tr('Очистить переписку')} onClick={clear}><Icon name="trash" /></button>}
-            <button className="btn primary sm" disabled={!text.trim() || !!pending || noText}>{tr('Спросить')}</button>
+            <button type="submit" className="btn primary sm" disabled={!text.trim() || !!pending || noText}>{tr('Спросить')}</button>
           </div>
         </div>
       </form>

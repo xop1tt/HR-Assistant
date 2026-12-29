@@ -40,7 +40,7 @@ export const emptyDraft = (): RequirementDraft => ({
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 // «английский язык» и «Английский» дают одно и то же название.
-const langName = (s: string) => cap(s.trim().replace(/\s+(?:язык|language)$/i, '').trim())
+const langName = (s: string) => cap(s.trim().replace(/(?<!\s)\s+(?:язык|language)$/i, ''))
 const levelLabel = (id: string) => LEVELS.find((l) => l.id === id)?.label.split(' — ')[1] ?? ''
 
 export const experienceText = (e: Experience) =>

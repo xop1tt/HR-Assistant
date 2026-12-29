@@ -15,7 +15,7 @@ export function CrashPrompt() {
   const { prefs, ready } = usePrefs()
   const queue = useSyncExternalStore(onCrash, crashQueue)
   const ask = prefs.ui.crash_reports
-  useEffect(() => { if (ready) loadSaved() }, [ready])
+  useEffect(() => { if (ready) void loadSaved() }, [ready])
   useEffect(() => { if (ready && !ask && queue.length) dropAll() }, [ready, ask, queue])
   const r = queue[0]
   if (!ready || !ask || !r) return null

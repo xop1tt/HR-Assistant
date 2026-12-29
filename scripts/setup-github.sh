@@ -58,7 +58,7 @@ echo "4. Правила для веток и тегов (rulesets)"
 upsert_ruleset() {
   local name="$1" body="$2" id
   id=$(api "repos/$REPO/rulesets" --jq ".[] | select(.name == \"$name\") | .id")
-  if [ -n "$id" ]; then
+  if [[ -n "$id" ]]; then
     api -X PUT "repos/$REPO/rulesets/$id" --input - >/dev/null <<<"$body"
   else
     api -X POST "repos/$REPO/rulesets" --input - >/dev/null <<<"$body"

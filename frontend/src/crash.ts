@@ -48,7 +48,7 @@ export async function loadSaved() {
   desktopState()?.crashes?.forEach(addCrash)
   if (!queue.length) forgetSaved()
 }
-const forgetSaved = () => { if (desktopState()?.crashes?.length) desktopCommand('crashes-clear') }
+const forgetSaved = () => { if (desktopState()?.crashes?.length) void desktopCommand('crashes-clear') }
 
 const CODE = /^[\w .,:;<>()[\]'`/#&+-]{1,160}$/
 function clean(raw: unknown): CrashReport | null {
