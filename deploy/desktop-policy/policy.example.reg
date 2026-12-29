@@ -1,6 +1,6 @@
 Windows Registry Editor Version 5.00
 
-; HR Assistant: example machine policy (see docs/ADMIN.md). Remove the lines you do not need.
+; HR Assistant: example machine policy (see https://github.com/xop1tt/HR-Assistant/wiki). Remove the lines you do not need.
 [HKEY_LOCAL_MACHINE\SOFTWARE\Policies\HR Assistant]
 "ServerUrl"="https://hr.example.ru"
 "UpdateChannel"="stable"

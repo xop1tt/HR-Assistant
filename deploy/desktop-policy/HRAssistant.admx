@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Шаблон групповой политики настольной программы HR Assistant (см. docs/ADMIN.md).
+<!-- Шаблон групповой политики настольной программы HR Assistant (см. wiki, «Установка в компании»).
      Скопируйте HRAssistant.admx в %SystemRoot%\PolicyDefinitions (или в центральное хранилище
      \\домен\SYSVOL\домен\Policies\PolicyDefinitions), а ru-RU\HRAssistant.adml и en-US\HRAssistant.adml —
      в одноимённые подпапки. Параметры пишутся в HKLM или HKCU\SOFTWARE\Policies\HR Assistant. -->

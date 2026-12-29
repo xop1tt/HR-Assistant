@@ -7,7 +7,7 @@ name: Release
 # Установщики для Windows (NSIS, в стабильном канале ещё MSI), манифест обновления update.json (адрес, размер и
 # SHA-256 каждого установщика), SHA256SUMS всех файлов и аттестация происхождения сборки.
 # Ключа подписи обновлений нет: программа скачивает установщик только из релизов этого
-# репозитория по HTTPS и сверяет SHA-256 (см. docs/RELEASING.md).
+# репозитория по HTTPS и сверяет SHA-256 (см. wiki, «Выпуск релизов»).
 on:
   push:
     branches: [main, beta]
@@ -91,7 +91,7 @@ jobs:
     # Программа выпускается только для Windows.
     runs-on: windows-latest
     timeout-minutes: 60
-    # Секреты подписи: их можно перенести из секретов репозитория в окружение release (docs/SECURITY_AUDIT.md).
+    # Секреты подписи: их можно перенести из секретов репозитория в окружение release (wiki, «Аудит безопасности»).
     environment: { name: release, deployment: false }
     defaults: { run: { shell: bash, working-directory: desktop } }
     env:

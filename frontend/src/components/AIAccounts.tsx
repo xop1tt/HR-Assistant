@@ -56,7 +56,7 @@ export function AccountsSection({ providers, catalog, secretReady, onChanged, on
         <h2>{tr('Провайдеры ИИ')}<Info about={tr('Провайдер и ключ')} text={HELP.provider} /></h2>
         <button className="btn primary" disabled={!catalog} onClick={() => setDialog('connect')}>{tr('Добавить провайдера')}</button>
       </div>
-      {!secretReady && <div className="notice n-warn">{tr('Ключи пока негде хранить: на сервере не задан HRA_SECRET_KEY. Его задаёт тот, кто устанавливал сервер (см. docs/DEPLOY.md).')}</div>}
+      {!secretReady && <div className="notice n-warn">{tr('Ключи пока негде хранить: на сервере не задан HRA_SECRET_KEY. Его задаёт тот, кто устанавливал сервер (см. «Установка на сервер» в wiki проекта).')}</div>}
       {providers.length === 0
         ? null
         : <table className="users ai-accounts">

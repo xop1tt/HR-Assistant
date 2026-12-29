@@ -2,7 +2,7 @@
 #   cp .env.example .env && nano .env
 #   docker compose -f docker-compose.prod.yml --profile local-db up -d --build   # PostgreSQL на этом же сервере
 #   docker compose -f docker-compose.prod.yml up -d --build                      # managed PostgreSQL
-# Подробно: docs/DEPLOY.md. Наружу открыты только 80 и 443 (Caddy).
+# Подробно: wiki, «Установка на сервер». Наружу открыты только 80 и 443 (Caddy).
 name: hra
 
 x-backend: &backend
