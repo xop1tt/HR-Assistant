@@ -19,7 +19,7 @@ _SKIP = {"fonttbl", "colortbl", "stylesheet", "info", "pict", "object", "header"
          "headerr", "footerl", "footerr", "listtable", "listoverridetable", "rsidtbl", "generator",
          "themedata", "colorschememapping", "datastore", "latentstyles", "xmlnstbl", "filetbl",
          "revtbl", "pgdsctbl", "fldinst", "bkmkstart", "bkmkend"}
-_TOKEN = re.compile(r"\\([a-zA-Z]+)(-?\d+)? ?|\\'([0-9a-fA-F]{2})|\\([^a-zA-Z])|([{}])|([^\\{}\r\n]+)|[\r\n]+")
+_TOKEN = re.compile(r"\\([a-zA-Z]+)(-?\d{1,10})? ?|\\'([0-9a-fA-F]{2})|\\([^a-zA-Z])|([{}])|([^\\{}\r\n]+)|[\r\n]+")
 _BREAKS = {"par": "\n", "line": "\n", "row": "\n", "sect": "\n", "page": "\n", "tab": "\t", "cell": " | "}
 _SPECIAL = {"emdash": "—", "endash": "–", "bullet": "•", "lquote": "‘", "rquote": "’",
             "ldblquote": "“", "rdblquote": "”", "~": "\u00a0", "_": "-"}
@@ -27,6 +27,13 @@ _SPECIAL = {"emdash": "—", "endash": "–", "bullet": "•", "lquote": "‘", 
 
 class DocFormatError(Exception):
     pass
+
+
+def _char(code: int) -> str:
+    """Символ из \\uN. Отрицательное N — тот же код минус 65536; несуществующий код — знак замены."""
+    if code < 0:
+        code += 65536
+    return chr(code) if 0 <= code <= 0x10FFFF else "\ufffd"
 
 
 def rtf_to_text(data: bytes) -> str:
@@ -74,11 +81,10 @@ def rtf_to_text(data: bytes) -> str:
             if word in _SKIP:
                 skip = True
             elif word == "uc" and arg:
-                uc = int(arg)
+                uc = max(int(arg), 0)
             elif word == "u" and arg:
-                code = int(arg)
                 if not skip:
-                    out.append(chr(code + 65536 if code < 0 else code))
+                    out.append(_char(int(arg)))
                 to_skip = uc
             elif not skip:
                 if word in _BREAKS:
@@ -98,6 +104,12 @@ def rtf_to_text(data: bytes) -> str:
 _NS_TEXT = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"
 _NS_TABLE = "urn:oasis:names:tc:opendocument:xmlns:table:1.0"
 MAX_XML = 20 * 1024 * 1024
+# <text:s text:c="N"/> — N пробелов подряд. Число задаёт файл: без предела он занял бы всю память.
+MAX_SPACES = 1000
+
+
+def _spaces(count: str) -> str:
+    return " " * min(int(count), MAX_SPACES) if re.fullmatch(r"[0-9]{1,9}", count) else " "
 
 
 class _DTDForbidden(Exception):
@@ -130,11 +142,14 @@ def odt_to_text(data: bytes) -> str:
     try:
         zf = zipfile.ZipFile(io.BytesIO(data))
         info = zf.getinfo("content.xml")
-    except (zipfile.BadZipFile, KeyError) as exc:
+    except Exception as exc:  # zipfile бросает разные исключения на битых архивах (нашёл фаззинг)
         raise DocFormatError("Файл не похож на ODT") from exc
     if info.file_size > MAX_XML:
         raise DocFormatError("Документ слишком большой")
-    raw = zf.read(info)
+    try:
+        raw = zf.read(info)
+    except Exception as exc:  # архив повреждён, зашифрован или сжат неизвестным способом
+        raise DocFormatError(f"Не удалось прочитать ODT: {exc}") from exc
     if len(raw) > MAX_XML:
         raise DocFormatError("Документ слишком большой")
     # В content.xml настоящего ODT нет DTD. <!DOCTYPE>/<!ENTITY> — признак XML-бомбы («billion laughs»)
@@ -150,7 +165,7 @@ def odt_to_text(data: bytes) -> str:
         for ch in el:
             tag = ch.tag
             if tag == f"{{{_NS_TEXT}}}s":
-                parts.append(" " * int(ch.get(f"{{{_NS_TEXT}}}c", "1")))
+                parts.append(_spaces(ch.get(f"{{{_NS_TEXT}}}c", "1")))
             elif tag == f"{{{_NS_TEXT}}}tab":
                 parts.append("\t")
             elif tag == f"{{{_NS_TEXT}}}line-break":
@@ -172,7 +187,10 @@ def odt_to_text(data: bytes) -> str:
             else:
                 walk(ch)
 
-    walk(root)
+    try:
+        walk(root)
+    except RecursionError as exc:  # тысячи вложенных тегов: у настоящих документов такого не бывает
+        raise DocFormatError("Не удалось прочитать ODT: слишком большая вложенность") from exc
     return "\n".join(lines)
 
 

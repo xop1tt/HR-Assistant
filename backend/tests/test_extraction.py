@@ -1,4 +1,5 @@
 import io
+import zipfile
 
 import pytest
 
@@ -144,3 +145,51 @@ def test_doc_through_libreoffice(tmp_path):
                     "--outdir", str(tmp_path), str(tmp_path / "r.txt")], check=True, capture_output=True, timeout=120)
     text = extract_text((tmp_path / "r.doc").read_bytes(), "cv.DOC")
     assert "Python 5 лет, FastAPI" in text
+
+
+# ---------- Битые и нарочно испорченные файлы (находки фаззинга, fuzz/fuzz_resume.py) ----------
+
+def _odt(body: str) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("content.xml", f'<o xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0">{body}</o>')
+    return buf.getvalue()
+
+
+@pytest.mark.parametrize("rtf", [rb"\u9999999 ?", rb"\u-9999999 ?", rb"\u" + b"9" * 5000 + b" ", rb"\uc-5\u1055 ?"])
+def test_rtf_with_bad_numbers_is_read(rtf):
+    assert "Python" in extract_text(rb"{\rtf1 Python " + rtf + b"}", "a.rtf")
+
+
+def test_rtf_emoji_and_nul_are_safe_for_database():
+    # Эмодзи в RTF — две половины; половина без пары и нулевой символ в базу не записались бы.
+    assert extract_text(rb"{\rtf1\uc0 Python \u-10179\u-8704}", "a.rtf") == "Python \U0001f600"
+    text = extract_text(rb"{\rtf1\uc0 Python \u-10179 \'00!}", "a.rtf")
+    assert text.encode() and "\x00" not in text
+
+
+def test_odt_with_bad_space_count_is_read():
+    assert extract_text(_odt('<text:p>a<text:s text:c="zz"/>b</text:p>'), "a.odt") == "a b"
+    assert extract_text(_odt('<text:p>a<text:s text:c="999999999"/>b</text:p>'), "a.odt") == "a b"
+
+
+def test_odt_with_deep_nesting_is_rejected():
+    with pytest.raises(ExtractionError):
+        extract_text(_odt("<text:span>" * 50_000 + "</text:span>" * 50_000), "a.odt")
+
+
+def test_damaged_file_in_zip_does_not_stop_others():
+    from app.services.zipupload import ZipError, unpack_zip
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("bad.txt", b"first resume")
+        zf.writestr("good.txt", b"second resume")
+    data = buf.getvalue().replace(b"first resume", b"FIRST resume")  # не сходится контрольная сумма
+    assert [name for name, _, _ in unpack_zip(data)] == ["good.txt"]
+    # Сдвинутое оглавление архива: zipfile отвечает не BadZipFile, а ValueError.
+    shifted = bytearray(buf.getvalue())
+    end = shifted.rfind(b"PK\x05\x06")
+    shifted[end + 18] = 0xFF
+    with pytest.raises(ZipError):
+        unpack_zip(bytes(shifted))

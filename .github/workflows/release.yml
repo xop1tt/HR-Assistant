@@ -66,7 +66,7 @@ jobs:
       - name: Тесты сервера
         run: |
           sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-rus
-          pip install -r backend/requirements-dev.txt -c backend/requirements-lock.txt
+          pip install --require-hashes -r backend/requirements-dev.txt -c backend/requirements-lock.txt
           (cd backend && pytest -q)
       - name: Архивы сервера
         env:
@@ -109,7 +109,7 @@ jobs:
         # Тот же backend, упакованный PyInstaller вместе с интерфейсом: программа запускает его,
         # когда сервер в настройках не указан.
         run: |
-          python -m pip install -r ../backend/requirements.txt -c ../backend/requirements-lock.txt -r engine/requirements.txt
+          python -m pip install --require-hashes -r ../backend/requirements.txt -c ../backend/requirements-lock.txt -r engine/requirements.txt
           python engine/build.py
           python engine/smoke.py engine/dist/hra-engine
       - run: npm ci --ignore-scripts
