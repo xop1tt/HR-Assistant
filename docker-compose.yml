@@ -1,6 +1,6 @@
 # Локальный стенд: PostgreSQL + S3 (SeaweedFS) + миграции + API + воркер + фронтенд.
 # Только для разработки: пароли и ключи ниже тестовые, в проде — свои, из deploy/.env.
-# Прод на одном VPS: deploy/docker-compose.prod.yml и docs/DEPLOY.md.
+# Прод на одном VPS: deploy/docker-compose.prod.yml и wiki, «Установка на сервер».
 x-api-env: &api-env
   HRA_DATABASE_URL: postgresql+psycopg://hra_app:hra-app-dev-only@db:5432/hra
   HRA_MIGRATIONS_DATABASE_URL: postgresql+psycopg://hra:hra-dev-only@db:5432/hra

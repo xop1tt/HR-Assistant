@@ -106,7 +106,7 @@ export function SourcesSettings({ onClose }: { onClose: () => void }) {
         <p className="muted small" style={{ margin: 0 }}>
           {tr('Нужны платный доступ к базе резюме и своё приложение на площадке.')}
         </p>
-        {catalog && !catalog.keys_storable && <div className="notice n-warn">{tr('На сервере не задан HRA_SECRET_KEY, поэтому ключи площадок сохранить нельзя. Его задаёт тот, кто разворачивал сервер (см. docs/DEPLOY.md).')}</div>}
+        {catalog && !catalog.keys_storable && <div className="notice n-warn">{tr('На сервере не задан HRA_SECRET_KEY, поэтому ключи площадок сохранить нельзя. Его задаёт тот, кто разворачивал сервер (см. «Установка на сервер» в wiki проекта).')}</div>}
         {error && <p className="error-box" role="alert">{error}</p>}
         {rows === null && !error && <p className="muted">{tr('Загрузка…')}</p>}
         {rows?.length === 0 && <div className="empty small">{tr('Площадки пока не подключены.')}</div>}

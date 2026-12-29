@@ -20,7 +20,7 @@ api -X PATCH "repos/$REPO" --input - >/dev/null <<'JSON'
   "delete_branch_on_merge": true,
   "squash_merge_commit_title": "PR_TITLE",
   "squash_merge_commit_message": "PR_BODY",
-  "has_wiki": false,
+  "has_wiki": true,
   "has_projects": false,
   "security_and_analysis": {
     "secret_scanning": {"status": "enabled"},
@@ -136,4 +136,4 @@ else
 fi
 api -X PUT "repos/$REPO/pages" -F https_enforced=true >/dev/null 2>&1 || true
 
-echo "Готово. Проверьте вручную пункты из docs/REPO_SETUP.md, которые нельзя задать через API."
+echo "Готово. Проверьте вручную пункты из wiki, «Параметры репозитория», которые нельзя задать через API."

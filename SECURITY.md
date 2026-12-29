@@ -31,4 +31,4 @@ GitHub Security Advisory; если хотите, укажем вас в благ
 Каждый pull request и еженедельное расписание проверяют код, зависимости, образы Docker и сами
 workflow: CodeQL, Bandit, Semgrep (свои правила `scripts/semgrep/hra.yml`), pip-audit, npm audit,
 cargo deny и cargo audit, gitleaks, Trivy, zizmor и actionlint. Что именно проверяется, пороги,
-результаты последнего аудита и оставшиеся риски — [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md).
+результаты последнего аудита и оставшиеся риски — [Аудит безопасности](https://github.com/xop1tt/HR-Assistant/wiki/Аудит-безопасности).
