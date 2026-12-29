@@ -1,6 +1,6 @@
 # Сборка локального движка настольной программы. Зависимости самого движка — backend/requirements.txt.
 # Пересобрать (файла .in нет нарочно: Dependabot собрал бы список только для Linux):
-#   printf '%s\n' 'pyinstaller==6.17.0' | uv pip compile - --universal --python-version 3.13 --no-header --no-annotate --generate-hashes -o requirements.txt
+#   printf '%s\n' 'pyinstaller==6.22.3' | uv pip compile - --universal --python-version 3.13 --no-header --no-annotate --generate-hashes -o requirements.txt
 altgraph==0.17.5 \
     --hash=sha256:c87b395dd12fabde9c99573a9749d67da8d29ef9de0125c7f536699b4a9bc9e7 \
     --hash=sha256:f3a22400bce1b0c701683820ac4f3b159cd301acab067c51c653e06961600597
@@ -13,7 +13,7 @@ packaging==26.4 \
 pefile==2024.8.26 ; sys_platform == 'win32' \
     --hash=sha256:3ff6c5d8b43e8c37bb6e6dd5085658d658a7a0bdcd20b6a07b1fcfc1c4e9d632 \
     --hash=sha256:76f8b485dcd3b1bb8166f1128d395fa3d87af26360c2358fb75b80019b957c6f
-pyinstaller==6.17.0 \
+pyinstaller==6.22.3 \
     --hash=sha256:060b122e43e7c0b23e759a4153be34bd70914135ab955bb18a67181e0dca85a2 \
     --hash=sha256:2a147b83cdebb07855bd5a663600891550062373a2ca375c58eacead33741a27 \
     --hash=sha256:3c92a335e338170df7e615f75279cfeea97ade89e6dd7694943c8c185460f7b7 \
