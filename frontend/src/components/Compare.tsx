@@ -66,7 +66,7 @@ export function Compare({ matrix, filters, selected, onToggle, onOpen }: {
                     </th>
                     <td className="b">{c.score !== null ? c.score : '…'}</td>
                     {cols.map(({ r, i }) => {
-                      const x = cells[i]
+                      const x = cells[i]!
                       return (
                         <td key={r.id} className={`cell s-${x.status}`} title={x.evidence || STATUS_LABEL[x.status]}>
                           <StatusIcon status={x.status} /><span className="sr-only">{STATUS_LABEL[x.status]}</span>

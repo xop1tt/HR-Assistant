@@ -242,7 +242,7 @@ function Workspace({ user, onUser, onLogout, onChangePassword }: {
       case 'vacancies':
         if (!vacancyId) return [{ label: tr('Вакансии') }]
         if (candId) return [...vacCrumbs, { label: detail ? candName(detail) : '…' }]
-        return [vacCrumbs[0], { label: vacancy?.title ?? '…' }]
+        return [...vacCrumbs.slice(0, 1), { label: vacancy?.title ?? '…' }]
     }
   })()
 

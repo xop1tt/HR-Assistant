@@ -62,7 +62,7 @@ function clean(raw: unknown): CrashReport | null {
 }
 
 // ---------- Ошибки интерфейса ----------
-const ERROR_NAMES = ['Error', 'TypeError', 'ReferenceError', 'RangeError', 'SyntaxError', 'URIError', 'EvalError']
+const ERROR_NAMES = new Set(['Error', 'TypeError', 'ReferenceError', 'RangeError', 'SyntaxError', 'URIError', 'EvalError'])
 const ID = '[A-Za-z_$][\\w$.]{0,60}'
 const SAFE_MESSAGES = [
   /^Cannot (?:read|set) properties of (?:undefined|null)/, // без имени свойства: ключом могут быть данные
@@ -72,7 +72,7 @@ const SAFE_MESSAGES = [
 ]
 
 export function reportOf(e: unknown): CrashReport | null {
-  if (!(e instanceof Error) || !ERROR_NAMES.includes(e.name)) return null
+  if (!(e instanceof Error) || !ERROR_NAMES.has(e.name)) return null
   // Только наши файлы: ошибки расширений браузера и обрывы связи («Failed to fetch») сюда не попадают.
   const frames = [...(e.stack ?? '').matchAll(/\/((?:assets|src)\/[\w./-]+)(?:\?[\w=&.]*)?:(\d+):(\d+)/g)].map((m) => `${m[1]}:${m[2]}:${m[3]}`)
   if (!frames.length || /fetch|network|load failed/i.test(e.message)) return null

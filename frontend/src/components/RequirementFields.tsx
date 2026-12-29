@@ -85,9 +85,9 @@ export function fromRequirements(reqs: RequirementIn[]): RequirementDraft {
     if (!exp && (x = text.match(EXP_RE)) && Number(x[1]) > 0) {
       d.experience = { years: Number(x[1]), area: x[2] ?? '', ...m }
       exp = true
-    } else if ((x = text.match(LANG_RE))) {
+    } else if ((x = text.match(LANG_RE)) && x[1]) {
       d.languages.push({ name: x[1], level: x[2] ?? 'native', ...m })
-    } else if (!edu && (x = text.match(EDU_RE)) && EDUCATION.includes(x[1])) {
+    } else if (!edu && (x = text.match(EDU_RE)) && x[1] && EDUCATION.includes(x[1])) {
       d.education = { level: x[1], field: x[2] ?? '', ...m }
       edu = true
     } else d.custom.push({ ...r, weight: r.weight ?? 1 })
@@ -119,7 +119,7 @@ export function RequirementFields({ value, onChange, weights = false }: {
   const set = (patch: Partial<RequirementDraft>) => onChange({ ...value, ...patch })
   const setLang = (i: number, patch: Partial<Language>) => set({ languages: languages.map((l, j) => (j === i ? { ...l, ...patch } : l)) })
   const setCustom = (i: number, patch: Partial<RequirementIn>) => set({ custom: custom.map((r, j) => (j === i ? { ...r, ...patch } : r)) })
-  const yearOptions = YEARS.includes(exp.years) || exp.years === 0 ? YEARS : [...YEARS, exp.years].sort((a, b) => a - b)
+  const yearOptions = YEARS.includes(exp.years) || exp.years === 0 ? YEARS : [...YEARS, exp.years].toSorted((a, b) => a - b)
   const cls = `req-basic${weights ? ' with-weight' : ''}`
 
   return <div className="stack">

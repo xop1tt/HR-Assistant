@@ -28,13 +28,13 @@ for (const f of files) {
   const name = relative('.', f).replaceAll('\\', '/')
   if (SKIP.has(name)) continue
   const { program, line } = parse(f)
-  const use = (key, n) => { if (!used.has(key)) used.set(key, `${name}:${line(n.start)}`) }
+  const note = (key, n) => { if (!used.has(key)) used.set(key, `${name}:${line(n.start)}`) }
   const walk = (n, parent) => {
     if (!n || typeof n !== 'object') return
     if (Array.isArray(n)) { n.forEach((x) => walk(x, parent)); return }
-    if (n.type === 'CallExpression' && n.callee.name === 'tr' && n.arguments[0]?.type === 'Literal') { use(n.arguments[0].value, n); return }
-    if (n.type === 'TaggedTemplateExpression' && n.tag.name === 'tr') { use(joined(cooked(n.quasi)), n); walk(n.quasi.expressions, n); return }
-    if (n.type === 'CallExpression' && n.callee.name === 'plural') { use(n.arguments.slice(1).map((a) => a.value).join('|'), n); walk(n.arguments[0], n); return }
+    if (n.type === 'CallExpression' && n.callee.name === 'tr' && n.arguments[0]?.type === 'Literal') { note(n.arguments[0].value, n); return }
+    if (n.type === 'TaggedTemplateExpression' && n.tag.name === 'tr') { note(joined(cooked(n.quasi)), n); walk(n.quasi.expressions, n); return }
+    if (n.type === 'CallExpression' && n.callee.name === 'plural') { note(n.arguments.slice(1).map((a) => a.value).join('|'), n); walk(n.arguments[0], n); return }
     const text = n.type === 'Literal' && typeof n.value === 'string' ? n.value : n.type === 'JSXText' ? n.value : n.type === 'TemplateLiteral' ? cooked(n).join('') : ''
     if (RU.test(text) && !(DATA.has(text) && parent?.type === 'ArrayExpression')) loose.push(`${name}:${line(n.start)}: ${text.trim().slice(0, 80)}`)
     for (const k in n) if (k !== 'type' && k !== 'start' && k !== 'end') walk(n[k], n)
@@ -51,7 +51,7 @@ const dictionary = (f, variable) => {
   return map
 }
 const en = dictionary('i18n.en.ts', 'EN')
-const holes = (s) => (s.match(/\{\d+\}/g) ?? []).sort().join()
+const holes = (s) => (s.match(/\{\d+\}/g) ?? []).toSorted().join()
 const missing = [...used].filter(([k]) => !en.has(k))
 if (process.argv.includes('--list')) { console.log(JSON.stringify(missing.map(([k]) => k), null, 1)); process.exit(0) }
 const extra = [...en.keys()].filter((k) => !used.has(k))
@@ -87,7 +87,7 @@ for (const [id, ru] of ruDesk) {
   if (!e) { desk.push(`${id}: нет перевода`); continue }
   if (RU.test(e.q + e.k + e.a.replace(/\[\[wiki:.+?\|/g, '['))) desk.push(`${id}: русские буквы в переводе`)
   const [a, b] = [links(ru.a), links(e.a)]
-  const same = (x, y) => [...x].sort().join() === [...y].sort().join()
+  const same = (x, y) => x.toSorted().join() === y.toSorted().join()
   if (!same(a.map((x) => x[0]), b.map((x) => x[0]))) desk.push(`${id}: в переводе другие ссылки`)
   const inlined = (t) => [...t.matchAll(/^@(.+)$/gm)].map((m) => m[1])
   if (!same(inlined(ru.a), inlined(e.a))) desk.push(`${id}: в переводе другие подсказки «@»`)

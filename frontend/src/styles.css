@@ -6,9 +6,9 @@
   --line-control: #737376; --line-control-hover: #8D8D91;
   --bg: #1C1C1D; --card: #232324; --soft: #282829; --rail: #171718; --hover: #323233; --input: #19191A; --raised: #222223;
   --accent: #4C8DFF; --on-accent: #FFFFFF;
-  --accent-soft: rgba(76, 141, 255, .16); --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
-  --accent-line: rgba(76, 141, 255, .45); --accent-line: color-mix(in srgb, var(--accent) 45%, transparent);
-  --accent-ink: #6AA0FF; --accent-ink: color-mix(in srgb, var(--accent) 80%, var(--mix));
+  --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
+  --accent-line: color-mix(in srgb, var(--accent) 45%, transparent);
+  --accent-ink: color-mix(in srgb, var(--accent) 80%, var(--mix));
   --good: #52B476; --good-bg: #1F3228; --good-tag: #24402F;
   --warn: #DC9A45; --warn-bg: #3A2F1F; --warn-tag: #46381F;
   --bad: #EF7A72; --bad-bg: #3A2224; --bad-tag: #4A2A2C;

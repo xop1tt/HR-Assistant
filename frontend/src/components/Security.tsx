@@ -30,7 +30,7 @@ const parseDomains = (text: string) => text.split(/[\s,;]+/).map((x) => x.trim()
 
 // В списке должно быть и значение, заданное раньше через API, иначе select покажет чужое.
 const withCurrent = (list: { v: number; l: string }[], v: number, unit: string) =>
-  list.some((x) => x.v === v) ? list : [...list, { v, l: `${v} ${unit}` }].sort((a, b) => a.v - b.v)
+  list.some((x) => x.v === v) ? list : [...list, { v, l: `${v} ${unit}` }].toSorted((a, b) => a.v - b.v)
 
 export function SecuritySettings({ onClose }: { onClose: () => void }) {
   const [policy, setPolicy] = useState<SecurityPolicy | null>(null)

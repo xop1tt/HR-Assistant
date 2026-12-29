@@ -24,9 +24,9 @@ export function useDialogFocus(ref: React.RefObject<HTMLElement | null>, onEscap
       if (e.key !== 'Tab') return
       const items = Array.from(node.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((x) => x.offsetParent !== null)
       if (!items.length) return
-      const a = items[0], b = items[items.length - 1]
-      if (e.shiftKey && document.activeElement === a) { e.preventDefault(); b.focus() }
-      else if (!e.shiftKey && document.activeElement === b) { e.preventDefault(); a.focus() }
+      const a = items[0], b = items.at(-1)
+      if (e.shiftKey && document.activeElement === a) { e.preventDefault(); b?.focus() }
+      else if (!e.shiftKey && document.activeElement === b) { e.preventDefault(); a?.focus() }
     }
     node?.addEventListener('keydown', onKey)
     return () => { node?.removeEventListener('keydown', onKey); prev?.focus?.() }
@@ -94,13 +94,13 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
   const confirm = useCallback<ConfirmFn>((o) => new Promise((done) => setAsk({ ...o, done })), [])
   const close = (v: boolean) => { ask?.done(v); setAsk(null) }
 
-  const drop = (id: number) => setToasts((t) => t.filter((x) => x.id !== id))
+  const drop = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), [])
   const toast = useCallback<ToastFn>((text, kind = 'ok') => {
     const id = ++seq.current
     setToasts((t) => [...t.slice(-3), { id, text, kind }])
     // Ошибки висят, пока их не закроют: их нужно успеть прочитать.
     if (kind !== 'error') setTimeout(() => drop(id), 4500)
-  }, [])
+  }, [drop])
 
   return (
     <ConfirmCtx.Provider value={confirm}>

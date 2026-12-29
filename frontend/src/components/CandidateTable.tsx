@@ -84,12 +84,13 @@ export function CandidateTable({ candidates, requirements, matrix, filters, onFi
     const names = { invite: tr('пригласить на интервью'), reserve: tr('отправить в резерв'), reject: tr('отказать') }[d]
     if (!ready.length) return
     if (d !== 'reject' && !await confirm({
-      title: `${names[0].toUpperCase()}${names.slice(1)}: ${ready.length} ${plural(ready.length, 'кандидат', 'кандидата', 'кандидатов')}?`,
+      title: `${names.charAt(0).toUpperCase()}${names.slice(1)}: ${ready.length} ${plural(ready.length, 'кандидат', 'кандидата', 'кандидатов')}?`,
       text: <>{tr('Решение запишется в журнал действий от вашего имени.')}{ready.length < picked.length && tr` Ещё не проанализированы: ${picked.length - ready.length}, их решение не изменится.`}</>,
       ok: tr('Подтвердить'),
     })) return
     setBusy(true)
     let fails = 0
+    // oxlint-disable-next-line no-await-in-loop -- по очереди: журнал действий и SQLite в локальном режиме
     for (const c of ready) { try { await api.decide(c.id, d, why) } catch { fails++ } }
     setBusy(false)
     onSelected([])
@@ -217,7 +218,7 @@ export function CandidateTable({ candidates, requirements, matrix, filters, onFi
           <button className="btn sm ghost" onClick={() => onSelected([])}>{tr('Снять выбор')}</button>
         </div>
       )}
-      {rejecting && <RejectDialog name={ready.length === 1 ? candName(ready[0]) : `${ready.length} ${plural(ready.length, 'кандидат', 'кандидата', 'кандидатов')}`}
+      {rejecting && <RejectDialog name={ready.length === 1 && ready[0] ? candName(ready[0]) : `${ready.length} ${plural(ready.length, 'кандидат', 'кандидата', 'кандидатов')}`}
         onCancel={() => setRejecting(false)} onConfirm={(reason, comment) => { setRejecting(false); decide('reject', { reason, comment }) }} />}
     </div>
   )

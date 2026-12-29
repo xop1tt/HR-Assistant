@@ -35,7 +35,7 @@ export function applyFilters<T extends Candidate>(list: T[], f: Filters): T[] {
     return true
   })
   const byName = (a: T, b: T) => candName(a).localeCompare(candName(b), LOCALE)
-  if (f.sort === 'name') return out.sort(byName)
-  if (f.sort === 'date') return out.sort((a, b) => b.created_at.localeCompare(a.created_at))
-  return out.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || byName(a, b))
+  if (f.sort === 'name') return out.toSorted(byName)
+  if (f.sort === 'date') return out.toSorted((a, b) => b.created_at.localeCompare(a.created_at))
+  return out.toSorted((a, b) => (b.score ?? -1) - (a.score ?? -1) || byName(a, b))
 }
