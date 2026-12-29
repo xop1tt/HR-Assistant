@@ -182,21 +182,21 @@ export function AISettings({ view, onClose }: { view: 'models' | 'limits'; onClo
       <section className="stack-s">
         <h2>{tr('Ограничения')}</h2>
         <div className="ai-limits">
-          <label className="field"><span className="lim-t">{tr('Бюджет на месяц, ₽')}<Info about={tr('Месячный бюджет')} text={HELP.budget} /></span>
+          <label className="field" data-set="budget"><span className="lim-t">{tr('Бюджет на месяц, ₽')}<Info about={tr('Месячный бюджет')} text={HELP.budget} /></span>
             <input type="number" min={0} value={limits.monthly_budget} onChange={(e) => { setLimits({ ...limits, monthly_budget: Math.max(0, Number(e.target.value) || 0) }) }} />
             <span className="muted small">{tr('0 — без ограничения')}</span>
           </label>
-          <label className="field"><span className="lim-t">{tr('Предупредить при расходе, %')}<Info about={tr('Предупреждение о расходе')} text={HELP.warnPercent} /></span>
+          <label className="field" data-set="budget-warn"><span className="lim-t">{tr('Предупредить при расходе, %')}<Info about={tr('Предупреждение о расходе')} text={HELP.warnPercent} /></span>
             <input type="number" min={1} max={100} value={limits.warn_percent} onChange={(e) => { setLimits({ ...limits, warn_percent: Math.min(100, Math.max(1, Number(e.target.value) || 80)) }) }} />
           </label>
-          <label className="field"><span className="lim-t">{tr('Резюме в сутки на человека')}<Info about={tr('Лимит на человека')} text={HELP.dailyLimit} /></span>
+          <label className="field" data-set="daily-limit"><span className="lim-t">{tr('Резюме в сутки на человека')}<Info about={tr('Лимит на человека')} text={HELP.dailyLimit} /></span>
             <input type="number" min={0} value={limits.user_daily_limit} onChange={(e) => { setLimits({ ...limits, user_daily_limit: Math.max(0, Number(e.target.value) || 0) }) }} />
             <span className="muted small">{tr('0 — без ограничения')}</span>
           </label>
         </div>
       </section>
 
-      {models.length > 0 && <section className="stack-s">
+      {models.length > 0 && <section data-set="prices" className="stack-s">
         <h2>{tr('Цены моделей')}<Info about={tr('Цены моделей')} text={HELP.prices} /></h2>
         <p className="muted small">{tr('За 1 млн токенов, из тарифов провайдера.')}</p>
         <table className="users ai-prices">
@@ -241,7 +241,7 @@ export function AISettings({ view, onClose }: { view: 'models' | 'limits'; onClo
         onChanged={() => { setLists({}); reloadProviders() }}
         onConnected={() => { setLists({}); api.aiSettings().then(apply).catch(fail) }} onError={setError} />
 
-      <section className="stack-s">
+      <section data-set="policy" className="stack-s">
           <h2>{tr('Куда можно отправлять резюме')}<Info about={tr('Куда можно отправлять резюме')} text={HELP.policy} /></h2>
           <div className="seg-pick" role="radiogroup" aria-label={tr('Куда можно отправлять резюме')}>
             {([['ru_only', tr('Только в Россию'), tr('зарубежные сервисы резюме не получат')],
@@ -254,7 +254,7 @@ export function AISettings({ view, onClose }: { view: 'models' | 'limits'; onClo
           </div>
       </section>
 
-      <section className="stack-s">
+      <section data-set="models" className="stack-s">
         <h2>{tr('Какие модели что делают')}<Info about={tr('Какие модели что делают')} text={HELP.models} /></h2>
         <div className="seg-pick" role="radiogroup" aria-label={tr('Как распределять задачи')}>
           {PRESETS.map((p) => (

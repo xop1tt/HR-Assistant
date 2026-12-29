@@ -42,7 +42,7 @@ export function CrashSettings() {
   const on = draft ?? saved
   useUnsaved(on !== saved, async () => { await saveUI({ crash_reports: on }); setDraft(null) }, () => setDraft(null))
   return (
-    <SetGroup title={tr('Отчёты о сбоях')} info={HELP.crash}>
+    <SetGroup anchor="crash" title={tr('Отчёты о сбоях')} info={HELP.crash}>
       <SetRow title={tr('Предлагать отправить отчёт после сбоя')} hint={tr('Без вашего согласия ничего не отправляется.')}>
         <Toggle label={tr('Предлагать отправить отчёт после сбоя')} checked={on} onChange={setDraft} />
       </SetRow>

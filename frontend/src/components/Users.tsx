@@ -123,7 +123,7 @@ export function Users({ me, onClose }: { me: User; onClose: () => void }) {
               ))}</tbody>
             </table>
           </section>}
-          <table className="users">
+          <table className="users" data-set="members">
             <thead><tr><th>{tr('Пользователь')}</th><th>{tr('Роль')}</th><th>{tr('Статус')}</th></tr></thead>
             <tbody>
               {members.map((u) => (
@@ -154,7 +154,7 @@ export function Users({ me, onClose }: { me: User; onClose: () => void }) {
             </tbody>
           </table>
 
-          <form className="stack-s" onSubmit={invite}>
+          <form data-set="invite" className="stack-s" onSubmit={invite}>
             <h2>{tr('Пригласить по ссылке')}<Info about={tr('Приглашения и роли')} text={HELP.invite} /></h2>
             <p className="muted small" style={{ margin: 0 }}>{tr('Ссылка одноразовая и действует 7 дней.')}</p>
             <div className="req-edit">
@@ -189,7 +189,7 @@ export function Users({ me, onClose }: { me: User; onClose: () => void }) {
             </table>
           )}
 
-          <form className="stack-s" onSubmit={add}>
+          <form data-set="add-user" className="stack-s" onSubmit={add}>
             <h2>{tr('Добавить с временным паролем')}</h2>
             <div className="req-edit">
               <input type="email" required aria-label="Email" placeholder="email@company.ru" value={email} onChange={(e) => setEmail(e.target.value)} />

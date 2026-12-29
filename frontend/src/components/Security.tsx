@@ -56,7 +56,7 @@ export function SecuritySettings({ onClose }: { onClose: () => void }) {
     <Sheet title={tr('Безопасность')} onClose={onClose}>
       {!d ? <p className="muted">{error || tr('Загрузка…')}</p> : <form noValidate onSubmit={(e) => { e.preventDefault(); saveAll() }}>
         <SetGroup title={tr('Сеансы входа')}>
-          <SetRow title={tr('Выход при бездействии')} labelFor="sec-idle" hint={<>{tr`В любом случае не дольше ${policy?.session_hours} ч.`}</>} info={HELP.idle}>
+          <SetRow anchor="idle" title={tr('Выход при бездействии')} labelFor="sec-idle" hint={<>{tr`В любом случае не дольше ${policy?.session_hours} ч.`}</>} info={HELP.idle}>
             <select id="sec-idle" value={d.idle_minutes} onChange={(e) => set({ idle_minutes: Number(e.target.value) })}>
               {withCurrent(IDLE, d.idle_minutes, tr('мин')).map((x) => <option key={x.v} value={x.v}>{x.l}</option>)}
             </select>
@@ -64,16 +64,16 @@ export function SecuritySettings({ onClose }: { onClose: () => void }) {
         </SetGroup>
 
         <SetGroup title={tr('Пароли')}>
-          <SetRow title={tr('Минимальная длина')} hint={tr('От 10 до 64 символов.')} labelFor="sec-len">
+          <SetRow anchor="pw-length" title={tr('Минимальная длина')} hint={tr('От 10 до 64 символов.')} labelFor="sec-len">
             <input id="sec-len" type="number" min={10} max={64} required value={d.password_min_length} style={{ width: 120 }}
               onChange={(e) => set({ password_min_length: Number(e.target.value) })} />
           </SetRow>
-          <SetRow title={tr('Состав пароля')} info={HELP.pwClasses} labelFor="sec-classes">
+          <SetRow anchor="pw-classes" title={tr('Состав пароля')} info={HELP.pwClasses} labelFor="sec-classes">
             <select id="sec-classes" value={d.password_classes} onChange={(e) => set({ password_classes: Number(e.target.value) })}>
               {CLASSES.map((x) => <option key={x.v} value={x.v}>{x.l}</option>)}
             </select>
           </SetRow>
-          <SetRow title={tr('Срок действия пароля')} info={HELP.pwAge} labelFor="sec-age">
+          <SetRow anchor="pw-age" title={tr('Срок действия пароля')} info={HELP.pwAge} labelFor="sec-age">
             <select id="sec-age" value={d.password_max_age_days} onChange={(e) => set({ password_max_age_days: Number(e.target.value) })}>
               {withCurrent(MAX_AGE, d.password_max_age_days, tr('дн.')).map((x) => <option key={x.v} value={x.v}>{x.l}</option>)}
             </select>
@@ -81,12 +81,12 @@ export function SecuritySettings({ onClose }: { onClose: () => void }) {
         </SetGroup>
 
         <SetGroup title={tr('Регистрация сотрудников')}>
-          <SetRow title={tr('Кто может создать учётную запись')} hint={SIGNUP.find((x) => x.v === d.signup_mode)?.hint} info={HELP.signup} labelFor="sec-signup">
+          <SetRow anchor="signup" title={tr('Кто может создать учётную запись')} hint={SIGNUP.find((x) => x.v === d.signup_mode)?.hint} info={HELP.signup} labelFor="sec-signup">
             <select id="sec-signup" value={d.signup_mode} onChange={(e) => set({ signup_mode: e.target.value as SignupMode })}>
               {SIGNUP.map((x) => <option key={x.v} value={x.v}>{x.l}</option>)}
             </select>
           </SetRow>
-          {d.signup_mode !== 'off' && <SetRow title={tr('Домены рабочей почты')} labelFor="sec-domains" hint={tr('Несколько — через запятую.')} info={HELP.domains}>
+          {d.signup_mode !== 'off' && <SetRow anchor="domains" title={tr('Домены рабочей почты')} labelFor="sec-domains" hint={tr('Несколько — через запятую.')} info={HELP.domains}>
             <input id="sec-domains" className="srow-input" value={d.domains} placeholder="company.ru, company.com" onChange={(e) => set({ domains: e.target.value })} />
           </SetRow>}
         </SetGroup>

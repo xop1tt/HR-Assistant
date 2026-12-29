@@ -51,7 +51,7 @@ export function AccountsSection({ providers, catalog, secretReady, onChanged, on
   }
 
   return (
-    <section className="stack-s">
+    <section data-set="providers" className="stack-s">
       <div className="row" style={{ justifyContent: 'space-between' }}>
         <h2>{tr('Провайдеры ИИ')}<Info about={tr('Провайдер и ключ')} text={HELP.provider} /></h2>
         <button className="btn primary" disabled={!catalog} onClick={() => setDialog('connect')}>{tr('Добавить провайдера')}</button>

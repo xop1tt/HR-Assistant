@@ -4,10 +4,10 @@ import { Info } from './Info'
 // Строительные блоки страниц настроек в стиле Customers: группа с заголовком и строки
 // «название и пояснение слева — элемент управления справа», разделённые тонкой линией.
 
-export function SetGroup({ title, note, info, children }: { title: string; note?: ReactNode; info?: string; children: ReactNode }) {
+export function SetGroup({ title, note, info, anchor, children }: { title: string; note?: ReactNode; info?: string; anchor?: string; children: ReactNode }) {
   const id = useId()
   return (
-    <section className="sgroup" aria-labelledby={id}>
+    <section className="sgroup" data-set={anchor} aria-labelledby={id}>
       <h2 id={id} className="sgroup-title">{title}{info && <Info about={title} text={info} />}</h2>
       <div className="sgroup-body">{children}</div>
       {note && <p className="sgroup-note">{note}</p>}
@@ -15,12 +15,12 @@ export function SetGroup({ title, note, info, children }: { title: string; note?
   )
 }
 
-/** Строка настройки. hint — коротко, что произойдёт; info — подробности под значком «i» (help.ts). stack — элемент управления под текстом (широкие наборы кнопок, плитки, формы). */
-export function SetRow({ title, hint, info, children, stack, labelFor }: {
-  title: string; hint?: ReactNode; info?: string; children?: ReactNode; stack?: boolean; labelFor?: string
+/** Строка настройки. hint — коротко, что произойдёт; info — подробности под значком «i» (help.ts). stack — элемент управления под текстом (широкие наборы кнопок, плитки, формы). anchor — имя для ссылок из «Помощи» (helpTargets.ts). */
+export function SetRow({ title, hint, info, children, stack, labelFor, anchor }: {
+  title: string; hint?: ReactNode; info?: string; children?: ReactNode; stack?: boolean; labelFor?: string; anchor?: string
 }) {
   return (
-    <div className={stack ? 'srow stack' : 'srow'}>
+    <div className={stack ? 'srow stack' : 'srow'} data-set={anchor}>
       <div className="srow-text">
         <div className="srow-title">{labelFor ? <label htmlFor={labelFor}>{title}</label> : title}{info && <Info about={title} text={info} />}</div>
         {hint && <div className="srow-hint">{hint}</div>}

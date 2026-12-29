@@ -140,6 +140,7 @@ function CommandPalette({ user, vacancies, go, onNewVacancy, onChangePassword, o
       { id: 'cand', group: tr('Действия'), label: tr('Все кандидаты'), icon: 'users', run: () => go({ page: 'candidates' }) },
       { id: 'rep', group: tr('Действия'), label: tr('Отчёты'), icon: 'chart', run: () => go({ page: 'reports' }) },
       { id: 'look', group: tr('Действия'), label: tr('Внешний вид'), hint: tr('Настройки'), icon: 'palette', run: () => go({ page: 'settings', section: 'appearance' }) },
+      { id: 'help', group: tr('Действия'), label: tr('Помощь'), hint: tr('Настройки'), icon: 'help', run: () => go({ page: 'settings', section: 'help' }) },
     ]
     if (admin) a.push({ id: 'ai', group: tr('Действия'), label: tr('ИИ: провайдеры и модели'), hint: tr('Настройки'), icon: 'chip', run: () => go({ page: 'settings', section: 'ai' }) },
       { id: 'ai-limits', group: tr('Действия'), label: tr('ИИ: бюджеты и лимиты'), hint: tr('Настройки'), icon: 'wallet', run: () => go({ page: 'settings', section: 'ai-limits' }) })

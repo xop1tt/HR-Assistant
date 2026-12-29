@@ -95,7 +95,7 @@ export function SourcesSettings({ onClose }: { onClose: () => void }) {
 
   return (
     <Sheet title={tr('Площадки с резюме')} onClose={onClose}>
-      <section className="stack-s">
+      <section data-set="sources" className="stack-s">
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <h2>{tr('Учётные записи работодателя')}<Info about={tr('Поиск резюме на площадках')} text={HELP.sources} /></h2>
           <div className="row">
@@ -135,7 +135,7 @@ export function SourcesSettings({ onClose }: { onClose: () => void }) {
           ))}</tbody>
         </table>}
       </section>
-      {catalog && <section className="stack-s">
+      {catalog && <section data-set="source-apps" className="stack-s">
         <h2>{tr('Какие площадки можно подключить')}<Info about={tr('Регистрация приложения')} text={HELP.sourceApps} /></h2>
         <ul className="src-cat small">
           {catalog.available.map((x) => (

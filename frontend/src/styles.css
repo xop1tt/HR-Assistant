@@ -1208,3 +1208,54 @@ html.bg-blur .titlebar { -webkit-backdrop-filter: blur(14px) saturate(1.1); back
 .info-pop b { display: block; margin-bottom: 4px; color: var(--ink); font-weight: 600; }
 .info-pop p { margin: 0; } .info-pop p + p { margin-top: 8px; }
 @media print { .info, .info-pop { display: none; } }
+
+/* ---------- Помощь (Help.tsx) ---------- */
+.help { display: flex; flex-direction: column; gap: 14px; }
+.help-search { position: relative; display: flex; align-items: center; }
+.help-search > .ic { position: absolute; left: 12px; width: 16px; height: 16px; color: var(--muted); pointer-events: none; }
+.help-search input { width: 100%; min-height: 42px; padding: 0 40px 0 38px; font-size: calc(14px * var(--fs)); }
+.help-clear { position: absolute; right: 7px; width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); cursor: pointer; }
+.help-clear:hover { background: var(--hover); color: var(--ink); }
+.help-clear .ic { width: 14px; height: 14px; }
+.help-topics { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 8px; margin-bottom: 10px; }
+.help-topic { display: flex; align-items: center; gap: 12px; min-height: 58px; padding: 9px 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--card); color: var(--ink); text-align: left; cursor: pointer; transition: background-color var(--t), border-color var(--t); }
+.help-topic:hover { background: var(--soft); border-color: var(--line2); }
+.help-topic > .ic { flex: none; width: 20px; height: 20px; color: var(--accent-ink); }
+.help-topic > span { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.help-topic b { font-weight: 550; }
+.help-crumb { margin-bottom: -6px; }
+.help-crumb .btn-link, .help-back .btn-link { display: inline-flex; align-items: center; gap: 6px; padding: 4px 0; }
+.help-crumb .ic, .help-back .ic { flex: none; width: 14px; height: 14px; }
+.help-list { border-top: 1px solid var(--line); }
+.help-item { border-bottom: 1px solid var(--line); scroll-margin: 62px 0 24px; }
+.help-item h3 { font-size: calc(14px * var(--fs)); }
+.help-q { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 46px; padding: 9px 4px; border: 0; background: none; color: var(--ink); font-weight: 500; text-align: left; cursor: pointer; }
+.help-q > span { flex: 1 1 auto; min-width: 0; }
+.help-q > .ic { flex: none; width: 15px; height: 15px; color: var(--muted); transition: transform var(--t); }
+.help-q:hover { color: var(--accent-ink); }
+.help-item.on .help-q { font-weight: 620; }
+.help-item.on .help-q > .ic { transform: rotate(90deg); }
+.help-snip { margin: -7px 40px 11px 4px; color: var(--muted); font-size: calc(12px * var(--fs)); line-height: 1.5; }
+.help-a { max-width: 680px; padding: 0 4px 18px; display: flex; flex-direction: column; gap: 9px; font-size: calc(14px * var(--fs)); line-height: 1.6; color: var(--ink); overflow-wrap: anywhere; }
+.help-a p { margin: 0; }
+.help-a .help-sub { margin-top: 7px; }
+.help-a ol, .help-a ul { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; }
+.help-a li::marker { color: var(--muted); }
+/* Ссылка на настройку: подчёркнута и выделена фоном, чтобы её было видно в тексте. */
+.help-link { display: inline; padding: 1px 4px; border: 0; border-radius: 4px; background: var(--accent-soft); color: var(--accent-ink); font: inherit; font-weight: 500; text-align: left;
+  text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; cursor: pointer; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.help-link:hover { text-decoration-thickness: 2px; background: color-mix(in srgb, var(--accent) 26%, transparent); }
+.help-link .ic { width: 12px; height: 12px; margin-left: 4px; vertical-align: -1px; }
+.help mark { background: var(--warn-tag); color: inherit; border-radius: 3px; padding: 0 1px; }
+.help-why { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: var(--r-md); background: var(--soft); color: var(--ink2); font-size: calc(13px * var(--fs)); }
+.help-why .ic { flex: none; width: 15px; height: 15px; }
+.help-none { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 18px 4px; }
+.help-none p { margin: 0; color: var(--ink2); line-height: 1.6; }
+/* Настройка, на которую привела ссылка. Рамка статичная: видна и без анимаций. */
+[data-set]:focus { outline: none; }
+[data-set][data-flash] { border-radius: 2px; background: var(--accent-soft); box-shadow: 0 0 0 7px var(--accent-soft); outline: 2px solid var(--accent); outline-offset: 7px; }
+[data-set] { transition: background-color .3s, box-shadow .3s; }
+.help-back { flex: none; padding: 7px 28px; border-top: 1px solid var(--line); background: var(--rail); }
+.help-back .btn-link { max-width: 100%; text-align: left; }
+.settings-main:has(> .unsaved) > .help-back { display: none; }
+@media print { .help-back { display: none; } }

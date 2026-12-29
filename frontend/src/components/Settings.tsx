@@ -7,7 +7,12 @@ import type { TransferProgress, User } from '../types'
 import type { Route, SettingsSection } from '../router'
 import { Icon, type IconName } from './Icon'
 import { desktopCommand, isDesktop, lockedOf, MANAGED_HINT, useDesktop, type Channel, type DesktopSettings } from '../desktop'
-import { Sheet, SheetMode, useConfirm, useDialogFocus } from './Overlay'
+import { Sheet, SheetMode, useConfirm, useDialogFocus, useToast } from './Overlay'
+import { missing } from '../access'
+import { ANSWERS, type AnswerId } from '../helpdesk'
+import { TARGETS } from '../helpTargets'
+import { spotlight } from '../spotlight'
+import { Help } from './Help'
 import { AppearanceSettings } from './Appearance'
 import { AISettings } from './AISettings'
 import { Users } from './Users'
@@ -31,21 +36,21 @@ type Group = 'me' | 'app' | 'org' | 'resumes' | 'support'
 type Sec = { id: SettingsSection; label: string; icon: IconName; group: Group; subs?: { id: SettingsSection; label: string }[] }
 
 export function sectionsFor(user: User): Sec[] {
-  const admin = user.role === 'admin'
-  const all: (Sec | false | undefined)[] = [
+  const all: Sec[] = [
     { id: 'account', label: tr('Учётная запись'), icon: 'user', group: 'me' },
     { id: 'appearance', label: tr('Внешний вид'), icon: 'palette', group: 'app' },
-    isDesktop() && { id: 'app', label: tr('Программа'), icon: 'monitor', group: 'app' },
-    admin && !user.local_mode && { id: 'users', label: tr('Пользователи'), icon: 'org', group: 'org' },
-    admin && !user.local_mode && { id: 'security', label: tr('Безопасность'), icon: 'lock', group: 'org' },
-    admin && { id: 'ai', label: tr('ИИ'), icon: 'chip', group: 'app',
+    { id: 'app', label: tr('Программа'), icon: 'monitor', group: 'app' },
+    { id: 'users', label: tr('Пользователи'), icon: 'org', group: 'org' },
+    { id: 'security', label: tr('Безопасность'), icon: 'lock', group: 'org' },
+    { id: 'ai', label: tr('ИИ'), icon: 'chip', group: 'app',
       subs: [{ id: 'ai', label: tr('Провайдеры и модели') }, { id: 'ai-limits', label: tr('Бюджеты и лимиты') }] },
-    admin && { id: 'sources', label: tr('Площадки с резюме'), icon: 'search', group: 'resumes' },
-    admin && { id: 'data', label: tr('Журнал и хранение резюме'), icon: 'shield', group: 'resumes' },
-    admin && user.local_mode && { id: 'transfer', label: tr('Перенос на сервер'), icon: 'server', group: 'resumes' },
+    { id: 'sources', label: tr('Площадки с резюме'), icon: 'search', group: 'resumes' },
+    { id: 'data', label: tr('Журнал и хранение резюме'), icon: 'shield', group: 'resumes' },
+    { id: 'transfer', label: tr('Перенос на сервер'), icon: 'server', group: 'resumes' },
+    { id: 'help', label: tr('Помощь'), icon: 'help', group: 'support' },
     { id: 'about', label: tr('О программе'), icon: 'code', group: 'support' },
   ]
-  return all.filter(Boolean) as Sec[]
+  return all.filter((x) => !missing(user, x.id))
 }
 
 const GROUPS: { id: Group; title: string }[] = [
@@ -56,8 +61,8 @@ const GROUPS: { id: Group; title: string }[] = [
   { id: 'support', title: tr('Поддержка') },
 ]
 
-export function SettingsModal({ user, section, go, onClose, onChangePassword, onSignedOut, onUser }: {
-  user: User; section?: SettingsSection; go: (r: Route) => void; onClose: () => void
+export function SettingsModal({ user, section, focus, go, onClose, onChangePassword, onSignedOut, onUser }: {
+  user: User; section?: SettingsSection; focus?: string; go: (r: Route, replace?: boolean) => void; onClose: () => void
   onChangePassword: () => void; onSignedOut: () => void; onUser: (u: User) => void
 }) {
   const secs = sectionsFor(user)
@@ -69,6 +74,16 @@ export function SettingsModal({ user, section, go, onClose, onChangePassword, on
   const desktop = useDesktop()
   useDialogFocus(ref, onClose)
   const open = (id: SettingsSection) => go({ page: 'settings', section: id })
+  // Ссылка из «Помощи»: показываем и подсвечиваем настройку, а внизу оставляем путь назад к ответу.
+  const toast = useToast()
+  const [query, setQuery] = useState('')
+  const [from, setFrom] = useState<AnswerId | null>(null)
+  const spot = cur.id === section && cur.id !== 'help' ? focus : undefined
+  useEffect(() => {
+    if (!spot || !content.current) return
+    const alt = TARGETS[spot]?.orElse
+    return spotlight(content.current, spot, alt?.anchor, () => { if (alt) toast(alt.why, 'info') })
+  }, [spot, cur.id, toast])
   return (
     <div className="settings-layer" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <div ref={ref} className="settings-card" role="dialog" aria-modal="true" aria-label={tr('Настройки')}>
@@ -112,6 +127,9 @@ export function SettingsModal({ user, section, go, onClose, onChangePassword, on
               {cur.id === 'security' && <SecuritySettings onClose={onClose} />}
               {cur.id === 'data' && <Sheet title={tr('Журнал и хранение резюме')} onClose={onClose}><OrgView /></Sheet>}
               {cur.id === 'transfer' && <TransferDialog onClose={onClose} onProgram={() => open('app')} />}
+              {cur.id === 'help' && <Sheet title={tr('Помощь')} onClose={onClose}>
+                <Help user={user} focus={section === 'help' ? focus : undefined} go={go} query={query} onQuery={setQuery} onJump={setFrom} />
+              </Sheet>}
               {cur.id === 'about' && <Sheet title={tr('О программе')} onClose={onClose}>
                 <AboutSection />
                 {isDesktop() && <UpdatesBlock />}
@@ -120,6 +138,8 @@ export function SettingsModal({ user, section, go, onClose, onChangePassword, on
               </Sheet>}
             </SheetMode.Provider>
           </div></UnsavedArea>
+          {spot && from && <div className="help-back"><button className="btn-link" onClick={() => go({ page: 'settings', section: 'help', focus: from })}>
+            <Icon name="back" />{tr`К ответу «${ANSWERS[from].q}»`}</button></div>}
         </div>
       </div>
     </div>
@@ -149,7 +169,7 @@ function ProgramSection({ onUpdates }: { onUpdates: () => void }) {
   return <>
     <SetGroup title={tr('Режим работы')}>
       {s.managed && <SetRow title={tr('Настройки администратора')} hint={tr('Часть настроек программы задаёт администратор компании: их нельзя изменить здесь.')} />}
-      <SetRow title={tr('Где хранятся данные')} info={HELP.mode} stack>
+      <SetRow anchor="mode" title={tr('Где хранятся данные')} info={HELP.mode} stack>
         <div className="mode-pick" role="radiogroup" aria-label={tr('Режим работы')}>
           <label className={!server ? 'mode-opt on' : 'mode-opt'} title={urlLocked ? MANAGED_HINT : undefined}>
             <input type="radio" name="mode" checked={!server} disabled={locked || !s.local_available} onChange={() => setMode('local')} />
@@ -162,7 +182,7 @@ function ProgramSection({ onUpdates }: { onUpdates: () => void }) {
         </div>
         {!s.local_available && <p className="notice n-warn small" style={{ margin: 0 }}>{tr('В этой сборке нет локального движка: работа возможна только с сервером компании.')}</p>}
       </SetRow>
-      {server && <SetRow title={tr('Адрес сервера')} info={HELP.serverUrl} stack>
+      {server && <SetRow anchor="server-url" title={tr('Адрес сервера')} info={HELP.serverUrl} stack>
         <form className="row" noValidate onSubmit={(e) => { e.preventDefault(); saveAll() }}>
           <input type="url" required value={url} placeholder="https://hr.company.ru" aria-label={tr('Адрес сервера')} autoComplete="url"
             style={{ flex: 1, minWidth: 240 }} disabled={locked} onChange={(e) => setDraftUrl(e.target.value)} />
@@ -178,7 +198,7 @@ function ProgramSection({ onUpdates }: { onUpdates: () => void }) {
       </SetRow>
     </SetGroup>
     {s.log_dir && <SetGroup title={tr('Поддержка')}>
-      <SetRow title={tr('Журналы программы')} info={HELP.logs} hint={s.log_dir}>
+      <SetRow anchor="logs" title={tr('Журналы программы')} info={HELP.logs} hint={s.log_dir}>
         <button className="btn" onClick={() => desktopCommand('logs')}>{tr('Папка журналов')}</button>
       </SetRow>
     </SetGroup>}
@@ -233,7 +253,7 @@ function UpdatesBlock() {
   else if (a) status = tr`Доступна версия ${a.version}${a.version.includes('-') ? ' (Beta)' : ''}.`
   const notes = a?.notes?.replace(/^#+\s*/gm, '').replace(/\*\*/g, '')
   return (
-    <section className="set-block" aria-labelledby="upd-h">
+    <section className="set-block" data-set="updates" aria-labelledby="upd-h">
       <div className="row between">
         <h2 id="upd-h">{tr('Обновления программы')}<Info about={tr('Каналы обновлений')} text={HELP.channel} /></h2>
         <span className="muted small">{tr`Установлена версия ${s.app_version}`}</span>
@@ -251,16 +271,16 @@ function UpdatesBlock() {
           <span><b>{CHANNEL_NAME.beta}</b><span className="muted small">{tr('Новые возможности раньше, но возможны ошибки.')}</span></span>
         </label>
       </div>
-      {!notifyOnly && <SetRow title={tr('Проверять и скачивать обновления автоматически')} info={HELP.autoDownload}>
+      {!notifyOnly && <SetRow anchor="auto-download" title={tr('Проверять и скачивать обновления автоматически')} info={HELP.autoDownload}>
         <Toggle label={tr('Проверять и скачивать обновления автоматически')} checked={v.auto_download} disabled={!on || lk.auto_download}
           title={lk.auto_download ? MANAGED_HINT : undefined} onChange={(x) => set({ auto_download: x })} />
       </SetRow>}
-      {silent && <SetRow title={tr('Проверять обновления при запуске')}
+      {silent && <SetRow anchor="check-on-start" title={tr('Проверять обновления при запуске')}
         info={HELP.checkOnStart}>
         <Toggle label={tr('Проверять обновления при запуске')} checked={v.check_on_start ?? true} disabled={!on}
           onChange={(x) => set({ check_on_start: x })} />
       </SetRow>}
-      {silent && <SetRow title={tr('Устанавливать обновления автоматически')}
+      {silent && <SetRow anchor="auto-install" title={tr('Устанавливать обновления автоматически')}
         info={HELP.autoInstall}>
         <Toggle label={tr('Устанавливать обновления автоматически')} checked={v.auto_install}
           disabled={!on || !v.auto_download || lk.auto_install} title={lk.auto_install ? MANAGED_HINT : undefined}
@@ -301,7 +321,7 @@ function AboutSection() {
   return (
     <SetGroup title={tr('AI-ассистент рекрутера')}>
       {d && <SetRow title={tr('Версия')}><span className="srow-value">{d.app_version}</span></SetRow>}
-      <SetRow title={tr('Лицензия AGPL-3.0')} hint={tr('Исходный код открыт.')} info={HELP.license}>
+      <SetRow anchor="license" title={tr('Лицензия AGPL-3.0')} hint={tr('Исходный код открыт.')} info={HELP.license}>
         <a className="btn" href={SOURCE_LINK} target="_blank" rel="noreferrer"><Icon name="code" />{tr('Исходный код на GitHub')}</a>
       </SetRow>
     </SetGroup>
@@ -340,7 +360,7 @@ function TransferDialog({ onClose, onProgram }: { onClose: () => void; onProgram
   return (
     <Sheet title={tr('Перенести данные на сервер')} onClose={onClose} closeLabel={running ? tr('Свернуть') : tr('Закрыть')}>
           <p className="muted small" style={{ margin: 0 }}>{tr('Вакансии, резюме, отчёты и решения скопируются на сервер компании, здесь они тоже останутся.')}<Info about={tr('Перенос на сервер')} text={HELP.transfer} /></p>
-          <form className="stack-s" onSubmit={start}>
+          <form className="stack-s" data-set="transfer" onSubmit={start}>
             <label className="field">{tr('Адрес сервера')}
               <input required value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://hr.company.ru" disabled={running} />
             </label>

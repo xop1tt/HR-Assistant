@@ -226,7 +226,7 @@ export function OrgView() {
   }, () => setRetention(stored))
 
   return <>
-    <section className="stack-s">
+    <section data-set="retention" className="stack-s">
       <h2>{tr('Срок хранения резюме')}<Info about={tr('Срок хранения резюме')} text={HELP.retention} /></h2>
       <p className="muted small">{tr('Потом резюме и данные кандидата удалятся сами. 0 — не удалять.')}</p>
       <div className="row">
@@ -237,7 +237,7 @@ export function OrgView() {
       {due !== null && due > 0 && <div className="notice n-warn">{tr`В ближайшие 7 дней будут удалены ${due} ${plural(due, 'кандидат', 'кандидата', 'кандидатов')}. Выгрузите нужные данные заранее.`}</div>}
     </section>
 
-    <section className="stack-s">
+    <section data-set="audit" className="stack-s">
       <h2>{tr('Журнал действий')}<Info about={tr('Журнал действий')} text={HELP.audit} /></h2>
       <div className="row">
         <label className="row small" style={{ gap: 6 }}>{tr('с')}<input type="date" aria-label={tr('Начало периода')} value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} /></label>
