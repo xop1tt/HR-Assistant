@@ -99,7 +99,7 @@ function AnalyticsView({ admin, vacancies }: { admin: boolean; vacancies: { id: 
 
       {Object.keys(data.reject_reasons).length > 0 && <section className="stack-s">
         <h2>{tr('Причины отказов')}</h2>
-        <Bars rows={Object.entries(data.reject_reasons).sort((a, b) => b[1] - a[1])
+        <Bars rows={Object.entries(data.reject_reasons).toSorted((a, b) => b[1] - a[1])
           .map(([k, v]) => ({ label: k === 'none' ? tr('без причины') : REASON_LABEL[k] ?? k, value: v, text: String(v) }))} />
       </section>}
 

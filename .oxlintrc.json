@@ -1,0 +1,56 @@
+{
+  "$schema": "./frontend/node_modules/oxlint/configuration_schema.json",
+  // Линтер интерфейса (frontend) и окна программы (desktop/ui): npm run lint, job web-lint в workflow Quality.
+  // Включены все правила групп correctness, suspicious и perf; любое замечание — ошибка. Ниже выключенные и почему.
+  "plugins": ["typescript", "react", "jsx-a11y", "import", "promise", "unicorn", "oxc"],
+  "categories": { "correctness": "error", "suspicious": "error", "perf": "error" },
+  "options": { "reportUnusedDisableDirectives": "error" },
+  "env": { "browser": true, "es2024": true },
+  "rules": {
+    "eqeqeq": ["error", "always", { "null": "ignore" }],
+    "no-eval": "error",
+    "no-implied-eval": "error",
+    "no-var": "error",
+    "prefer-const": "error",
+    "no-console": ["error", { "allow": ["warn", "error"] }],
+    "typescript/no-explicit-any": "error",
+    "react/no-danger": "error",
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "error",
+    // JSX собирается без импорта React.
+    "react/react-in-jsx-scope": "off",
+    // Требования React Compiler, а он не используется: свежее значение в ref, загрузка данных в эффекте.
+    "react/refs": "off",
+    "react/set-state-in-effect": "off",
+    "react/exhaustive-effect-dependencies": "off",
+    // Списки без перестановок (абзацы, пункты отчёта): индекс здесь — верный ключ.
+    "react/no-array-index-key": "off",
+    // Провайдеры стоят у корня и перерисовываются только при смене своих данных.
+    "react/jsx-no-constructed-context-values": "off",
+    // Свои окна, меню и списки на div с role: управление с клавиатуры и фокус держит Overlay.tsx.
+    "jsx-a11y/prefer-tag-over-role": "off",
+    // Щелчок по фону закрывает окно, с клавиатуры то же делает Esc.
+    "jsx-a11y/click-events-have-key-events": "off",
+    "jsx-a11y/no-static-element-interactions": "off",
+    "jsx-a11y/no-noninteractive-element-interactions": "off",
+    "jsx-a11y/interactive-supports-focus": "off",
+    // Прокручиваемый текст отчёта о сбое должен получать фокус, иначе его не прочитать с клавиатуры.
+    "jsx-a11y/no-noninteractive-tabindex": "off",
+    // Срабатывает на пустые ячейки шапки таблицы и на варианты списка подсказок.
+    "jsx-a11y/control-has-associated-label": "off",
+    // Подпись лежит глубже: <label><input><span><b>текст</b></span></label>.
+    "jsx-a11y/label-has-associated-control": ["error", { "depth": 6 }],
+    // Повторяет react/exhaustive-deps, но не знает про ref.
+    "react/memo-dependencies": "off",
+    // Последний then цепочки меняет состояние, его значение никто не читает.
+    "promise/always-return": "off",
+    // Функция рядом с местом вызова читается лучше, чем вынесенная ради правила.
+    "unicorn/consistent-function-scoping": "off",
+    "import/no-unassigned-import": ["error", { "allow": ["**/*.css"] }],
+    // Имена моста с программой (desktop/src-tauri).
+    "no-underscore-dangle": ["error", { "allow": ["__HRA_DESKTOP__", "__HRA_TITLEBAR__", "__HRA_LOOK__", "__hraTitlebar", "__hraDesktopState", "__hraDesktopOpen", "__hraDesktopKey"] }]
+  },
+  "overrides": [
+    { "files": ["frontend/scripts/**"], "env": { "node": true, "browser": false }, "rules": { "no-console": "off" } }
+  ]
+}

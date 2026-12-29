@@ -56,7 +56,7 @@ export function Coverage({ vacancy, candidates }: { vacancy: Vacancy; candidates
     const n = Object.fromEntries(SEG.map((s) => [s, rows.filter((x) => x.cells[i]?.status === s).length])) as Record<typeof SEG[number], number>
     return { r, n }
   })
-  const rare = stats.filter((x) => x.r.kind === 'must').sort((a, b) => a.n.yes - b.n.yes)[0]
+  const rare = stats.filter((x) => x.r.kind === 'must').toSorted((a, b) => a.n.yes - b.n.yes)[0]
 
   return (
     <section className="card stack-s" aria-labelledby="cov-h">

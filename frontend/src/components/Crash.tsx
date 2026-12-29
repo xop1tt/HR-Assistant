@@ -52,9 +52,9 @@ export function CrashSettings() {
 
 /** Ошибка отрисовки не оставляет пустое окно: показываем, что случилось, и кнопку «Открыть заново». */
 export class CrashBoundary extends Component<{ children: ReactNode }, { failed: boolean; report: CrashReport | null }> {
-  state = { failed: false, report: null as CrashReport | null }
+  override state = { failed: false, report: null as CrashReport | null }
   static getDerivedStateFromError(e: unknown) { return { failed: true, report: reportOf(e) } }
-  render() {
+  override render() {
     const { failed, report } = this.state
     if (!failed) return this.props.children
     return (

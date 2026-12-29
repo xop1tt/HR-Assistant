@@ -178,7 +178,7 @@ def clean(value) -> str:
         return ""
     text = str(value)
     text = re.sub(r"<\s*(br|/p|/li|/div)\s*/?>", "\n", text, flags=re.IGNORECASE)
-    text = re.sub(r"<[^>]+>", "", text)
+    text = re.sub(r"<[^<>]+>", "", text)
     text = html.unescape(text)
     lines = [re.sub(r"[ \t ]+", " ", ln).strip() for ln in text.splitlines()]
     return "\n".join(ln for ln in lines if ln)

@@ -69,12 +69,14 @@ export const PRESETS: { id: string; label: string; patch: Partial<Appearance> }[
 ]
 
 // ---------- Применение к странице ----------
-const hexRgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16))
+const channel = (h: string, i: number) => parseInt(h.slice(i, i + 2), 16)
+const hexRgb = (h: string): [number, number, number] => [channel(h, 1), channel(h, 3), channel(h, 5)]
 const rgba = (h: string, a: number) => `rgba(${hexRgb(h).join(', ')}, ${a})`
 // Относительная яркость по WCAG: по ней выбираем тёмный или светлый текст на кнопках с акцентом.
 function luminance(h: string) {
-  const [r, g, b] = hexRgb(h).map((v) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 })
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+  const linear = (v: number) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 }
+  const [r, g, b] = hexRgb(h)
+  return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
 }
 
 const mix = (h: string, other: number, share: number) =>
@@ -349,7 +351,7 @@ export function AppearanceSettings() {
                   {a.gradient.length > 2 && <button className="btn ghost sm" aria-label={tr`Убрать цвет ${i + 1}`} onClick={() => setAppearance({ gradient: a.gradient.filter((_, j) => j !== i) })}>×</button>}
                 </span>
               ))}
-              {a.gradient.length < 4 && <button className="btn sm" onClick={() => setAppearance({ gradient: [...a.gradient, a.gradient[a.gradient.length - 1]] })}>{tr('Добавить цвет')}</button>}
+              {a.gradient.length < 4 && <button className="btn sm" onClick={() => setAppearance({ gradient: [...a.gradient, a.gradient.at(-1) ?? a.accent] })}>{tr('Добавить цвет')}</button>}
             </div>
           </SetRow>
           <SetRow title={tr('Угол градиента')}>
@@ -460,7 +462,7 @@ function ThemePicker({ value, onChange }: { value: ThemeChoice; onChange: (v: Th
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]
     if (!step) return
     e.preventDefault()
-    const next = THEMES[(THEMES.findIndex((x) => x.id === value) + step + THEMES.length) % THEMES.length].id
+    const next = THEMES[(THEMES.findIndex((x) => x.id === value) + step + THEMES.length) % THEMES.length]!.id
     onChange(next)
     e.currentTarget.querySelector<HTMLElement>(`[data-theme-id=${next}]`)?.focus()
   }

@@ -87,8 +87,8 @@ export function SourcesSettings({ onClose }: { onClose: () => void }) {
   }
   const add = () => {
     if (!catalog) return
-    if (catalog.available.length === 1) {
-      const item = catalog.available[0]
+    const [item, ...more] = catalog.available
+    if (item && !more.length) {
       setDialog({ id: null, item, draft: draftFor(item, rows?.map((x) => x.name) ?? []) })
     } else setDialog('pick')
   }

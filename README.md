@@ -40,6 +40,7 @@ docker compose up --build
 
 ## Участие и лицензия
 
+Об ошибках и идеях пишите в [Issues](https://github.com/xop1tt/HR-Assistant/issues/new/choose).
 Изменения принимаются в ветку `beta`, правила в [CONTRIBUTING.md](CONTRIBUTING.md).
 Об уязвимостях сообщайте приватно, как описано в [SECURITY.md](SECURITY.md).
 

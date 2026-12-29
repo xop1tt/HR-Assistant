@@ -1,0 +1,62 @@
+name: Sonar
+# Анализ в SonarQube Cloud. Не обязателен ни для beta, ни для main: это внешняя оценка кода, а не ворота.
+# Автоматический анализ самого Sonar не умеет репозитории SHA-256, поэтому сканер запускаем сами
+# (подробности в sonar-project.properties).
+on:
+  push:
+    branches: [beta]
+  pull_request:
+    branches: [main, beta]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  coverage:
+    # Отдельно от сканера: зависимости и тесты не должны видеть право на токен Sonar.
+    # PR из форков и от Dependabot токен не получают, поэтому для них анализ не запускается.
+    if: >-
+      github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.user.login != 'dependabot[bot]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.13", cache: pip, cache-dependency-path: backend/requirements*.txt }
+      - run: sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-rus
+      - run: pip install --require-hashes -r backend/requirements-dev.txt -c backend/requirements-lock.txt
+      - working-directory: backend
+        run: pytest -q --cov=app --cov-branch --cov-report=xml:../coverage.xml
+      # В отчёте пути от backend/, а Sonar ищет файлы от корня репозитория.
+      - run: sed -i -E 's#<source>.*</source>#<source>backend/app</source>#' coverage.xml
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: sonar-coverage, path: coverage.xml, retention-days: 1 }
+
+  scan:
+    needs: coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write   # обменять удостоверение GitHub на токен Sonar, который живёт 30 минут
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.13" }
+      - run: pip install --require-hashes -r .github/requirements/sonar.txt
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: sonar-coverage }
+      - id: auth
+        uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2.0
+        with: { project-key: xop1tt_HR-Assistant, export-env: false }
+      - run: pysonar
+        env:
+          SONAR_TOKEN: ${{ steps.auth.outputs.sonar-token }}

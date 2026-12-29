@@ -33,7 +33,7 @@ export function EvidencePane({ cand, order, active, onActivate, onClose }: {
   const marks: Mark[] = Object.entries(cand.evidence_spans ?? {})
     .map(([id, [start, end]]) => ({ id, start, end, status: statuses.get(id) ?? 'unknown', n: order.indexOf(id) + 1 }))
     .filter((m) => m.start >= 0 && m.end <= text.length && m.start < m.end)
-    .sort((a, b) => a.start - b.start || b.end - a.end)
+    .toSorted((a, b) => a.start - b.start || b.end - a.end)
 
   // Пересекающиеся цитаты не вкладываем друг в друга: побеждает начавшаяся раньше,
   // но выбранная сноска всегда показывается целиком.
