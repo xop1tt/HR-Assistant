@@ -44,7 +44,7 @@ export function AccountsSection({ providers, catalog, secretReady, onChanged, on
   })
   const another = (p: AIProvider) => {
     const template = templateOf(catalog, p)
-    if (template) setDialog({ id: null, template: template, draft: { ...draftFrom(template, names), base_url: p.base_url, region: p.region } })
+    if (template) setDialog({ id: null, template, draft: { ...draftFrom(template, names), base_url: p.base_url, region: p.region } })
   }
   const remove = async (p: AIProvider) => {
     if (!await ask({ title: tr`Отключить «${p.name}»?`, text: tr('Ключ удалится из программы. Если этот провайдер сейчас анализирует резюме, сначала выберите другого в разделе «Какие модели что делают».'), ok: tr('Отключить'), danger: true })) return

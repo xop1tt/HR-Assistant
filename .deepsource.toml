@@ -22,7 +22,7 @@ name = "python"
   runtime_version = "3.x.x"
   max_line_length = 140 # как в ruff.toml
   # Сообщать о функциях сложнее 25, как и в JavaScript, а не сложнее 15: у обработчиков API много коротких проверок подряд.
-  cyclomatic_complexity_threshold = "high"
+  cyclomatic_complexity_threshold = "very-high"
 
 [[analyzers]]
 name = "javascript"

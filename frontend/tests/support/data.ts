@@ -7,7 +7,7 @@ import { must } from './must'
 export type Req = RequirementIn
 export const NOW = '2026-06-15T09:00:00Z'
 // Новый при каждом запуске: пароля, похожего на настоящий, в коде нет.
-export const PASSWORD = `parol-${crypto.randomUUID().slice(0, 8)}`
+export const PASSWORD = crypto.randomUUID()
 
 export const owner = (): User => ({
   id: 'me', email: 'anna@romashka.test', name: 'Анна Смирнова', role: 'admin', is_active: true, must_change_password: false,
