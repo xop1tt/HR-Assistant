@@ -1,15 +1,40 @@
-# Конфигурация DeepSource: статический анализ на стороне сервиса.
-# https://docs.deepsource.com/docs/config-reference
+# DeepSource: https://app.deepsource.com/gh/xop1tt/HR-Assistant (приложение GitHub, без workflow и секретов).
+# Поля файла: https://docs.deepsource.com/docs/configuration
 version = 1
+
+test_patterns = [
+  "backend/tests/**",
+  "backend/fuzz/**",
+  "frontend/tests/**",
+  "scripts/smoke_test.py",
+]
+
+exclude_patterns = [
+  # Нарочно плохой код: примеры для тестов своих правил Semgrep.
+  "scripts/semgrep/hra.py",
+  "scripts/semgrep/hra.tsx",
+]
 
 [[analyzers]]
 name = "python"
 
+  [analyzers.meta]
+  runtime_version = "3.x.x"
+  max_line_length = 140 # как в ruff.toml
+
 [[analyzers]]
 name = "javascript"
 
+  [analyzers.meta]
+  plugins = ["react"]
+  environment = ["browser", "nodejs", "vitest"]
+  dialect = "typescript"
+
 [[analyzers]]
 name = "rust"
+
+  [analyzers.meta]
+  msrv = "1.80" # как rust-version в desktop/src-tauri/Cargo.toml
 
 [[analyzers]]
 name = "secrets"
