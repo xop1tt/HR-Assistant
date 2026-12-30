@@ -1,3 +1,5 @@
 # Прямые зависимости; semgrep.txt со всеми версиями и SHA-256 собирает из них pip-compile (и Dependabot):
-#   uv pip compile semgrep.in --python-version 3.13 --python-platform linux --generate-hashes -o semgrep.txt
+#   uv pip compile semgrep.in --python-version 3.13 --python-platform linux --generate-hashes --override semgrep.overrides -o semgrep.txt
+# semgrep.overrides: исправленные mcp и wcmatch вместо уязвимых. PR Dependabot с новым Semgrep может вернуть старые
+# версии: пересоберите semgrep.txt командой выше.
 semgrep==1.190.0

@@ -1,0 +1,6 @@
+# Исправленные версии пакетов, которые Semgrep 1.190.0 тянет в уязвимом виде (сам он требует mcp==1.29.0 и wcmatch~=8.3).
+# mcp: GHSA-qx49-fqc8-xw99, GHSA-5h93-6whr-6q8j, GHSA-84m7-p3x7-pcfv, GHSA-rwrf-2pqf-9j8j, GHSA-w4fh-qvv9-3v23.
+# wcmatch: GHSA-53pm-wgxf-c6qf, GHSA-5fhc-4v76-7q52.
+# Когда новый Semgrep сам разрешит эти версии или новее, удалите файл, --override в semgrep.in и --no-deps в security.yml.
+mcp==1.30.0
+wcmatch==13.0.2
