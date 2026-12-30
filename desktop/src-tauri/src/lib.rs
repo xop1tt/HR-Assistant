@@ -1929,7 +1929,12 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(p) = &policy.proxy_url {
         applog::info!("Прокси из политики: {p}");
     }
-    let start_hidden_mark = app.path().app_local_data_dir()?.join(START_HIDDEN_FILE);
+    // Отметка нужна только после обновления: без локальной папки держим её рядом с настройками.
+    let start_hidden_mark = app
+        .path()
+        .app_local_data_dir()
+        .or_else(|_| app.path().app_config_dir())?
+        .join(START_HIDDEN_FILE);
     let start_hidden = take_start_hidden(&start_hidden_mark);
     if start_hidden {
         applog::info!("Запуск в трее: программа обновилась, пока окно было спрятано");

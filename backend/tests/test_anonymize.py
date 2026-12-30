@@ -138,6 +138,9 @@ def test_name_words_do_not_break_marks(monkeypatch):
 def test_every_name_word_is_removed(monkeypatch):
     """Без модели: слово в конце длинной строки «ФИО:», повтор слова и другой регистр."""
     monkeypatch.setattr(rules, "_ner_models", lambda: None)
+    # Анкеты в две строки: метка с пробелами на конце, имя под ней.
+    below = anonymize("ФИО:  \nсмирнова анна\nPython, анна смирнова").text
+    assert "анна" not in below and "смирнова" not in below and "Python" in below
     long = anonymize("ФИО: " + " ".join(f"слово{i}" for i in range(12)) + " Смирнова\nОтчёт готовила Смирнова").text
     assert "Смирнова" not in long
     assert "иван" not in anonymize("ФИО: Иван Иван\nанкета: иван иван").text
