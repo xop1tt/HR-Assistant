@@ -12,7 +12,7 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
-use crate::Channel;
+use crate::settings::Channel;
 
 /// Параметры политики. None — не задан, решает пользователь.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -69,7 +69,7 @@ impl Policy {
     pub fn validated(mut self) -> (Policy, Vec<String>) {
         let mut problems = Vec::new();
         if let Some(url) = self.server_url.take() {
-            match crate::validate_server_url(&url) {
+            match crate::settings::validate_server_url(&url) {
                 Ok(u) => self.server_url = Some(u),
                 Err(e) => problems.push(format!("ServerUrl «{url}» пропущен: {e}")),
             }

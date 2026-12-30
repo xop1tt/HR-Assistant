@@ -95,7 +95,9 @@ fn free_port() -> Result<u16, String> {
 }
 
 pub fn log_path<R: Runtime>(app: &AppHandle<R>) -> PathBuf {
-    app.state::<crate::AppState>().log_dir.join("engine.log")
+    app.state::<crate::state::AppState>()
+        .log_dir
+        .join("engine.log")
 }
 
 /// Последние строки журнала движка: показываются, если он не запустился.
@@ -224,7 +226,7 @@ pub fn spawn<R: Runtime>(app: &AppHandle<R>) -> Result<Running, String> {
     // Прокси компании для запросов движка к провайдерам ИИ и площадкам с резюме: из политики, иначе — как
     // в системе (переменные окружения или настройки прокси Windows). К самому движку — всегда напрямую.
     if let Some(p) = app
-        .try_state::<crate::AppState>()
+        .try_state::<crate::state::AppState>()
         .and_then(|s| s.policy.proxy_url.clone())
     {
         cmd.env("HTTPS_PROXY", &p)
@@ -261,7 +263,7 @@ pub async fn wait_ready(
     base: &str,
     mut exited: impl FnMut() -> Option<String>,
 ) -> Result<(), String> {
-    crate::ensure_crypto();
+    crate::net::ensure_crypto();
     let client = reqwest::Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(3))
