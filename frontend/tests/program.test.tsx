@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { answer, at, button, heading, openApp, press } from './support/app'
+import { answer, button, heading, openApp, press } from './support/app'
 import { startDesktop, stopDesktop } from './support/desktop'
 import { server } from './support/server'
 
@@ -74,20 +74,29 @@ describe('режим работы', () => {
     for (const radio of screen.getAllByRole('radio')) expect(radio).toBeDisabled()
     expect(screen.getByLabelText('Адрес сервера')).toBeDisabled()
   })
-  it('журналы открываются папкой, обновления — своим разделом', async () => {
+  it('журналы — в «Поддержке», про обновления в «Программе» ни слова', async () => {
     const program = startDesktop()
     const { user } = await openApp('#/settings/app')
+    await screen.findByText('Где хранятся данные')
+    expect(screen.queryByRole('button', { name: 'Папка журналов' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Обновления' })).toBeNull()
+    await press(user, 'Поддержка')
     await press(user, 'Папка журналов')
     await waitFor(() => expect(program.names()).toContain('logs'))
-    await press(user, 'Открыть обновления')
-    await at('#/settings/about')
   })
 })
 
 describe('обновления', () => {
+  it('версия написана на странице один раз, лицензии нет', async () => {
+    startDesktop({ app_version: '9.8.7' })
+    await openApp('#/settings/about') // прежний адрес
+    expect(await screen.findByText('Установленная версия')).toBeVisible()
+    expect(screen.getAllByText(/^(?!v).*9\.8\.7/)).toHaveLength(1)
+    expect(screen.queryByText(/Лицензия/)).toBeNull()
+  })
   it('состояние описано словами, пока программа проверяет, качает и ставит', async () => {
     const program = startDesktop({ last_check: null })
-    await openApp('#/settings/about')
+    await openApp('#/settings/updates')
     await waitFor(() => expect(status()).toBe('Ещё не проверялось.'))
     act(() => program.push({ last_check: 1_781_000_000 }))
     expect(status()).toBe('Установлена последняя версия канала.')
@@ -117,7 +126,7 @@ describe('обновления', () => {
   })
   it('проверить, скачать, установить', async () => {
     const program = startDesktop({ available: update })
-    const { user } = await openApp('#/settings/about')
+    const { user } = await openApp('#/settings/updates')
     await press(user, 'Проверить сейчас')
     await waitFor(() => expect(program.last('check')).toEqual({}))
     expect(screen.getByText(/Быстрее поиск/)).toHaveTextContent('Новое Быстрее поиск')
@@ -158,7 +167,7 @@ describe('обновления', () => {
   })
   it('на Beta — только после подтверждения; сохраняется кнопкой', async () => {
     const program = startDesktop({ available: update })
-    const { user } = await openApp('#/settings/about')
+    const { user } = await openApp('#/settings/updates')
     const beta = await screen.findByRole('radio', { name: /^Beta/ })
     await user.click(beta)
     await answer(user, 'Перейти на канал Beta?', 'Отмена')
@@ -176,7 +185,7 @@ describe('обновления', () => {
   })
   it('без скачивания автоустановка недоступна', async () => {
     startDesktop({ settings: { ...settings, auto_install: false }, phase: 'ready', ready_version: '0.7.0' })
-    const { user } = await openApp('#/settings/about')
+    const { user } = await openApp('#/settings/updates')
     expect(await screen.findByText(/скачана и проверена\. Установите, когда удобно/)).toBeVisible()
     const install = screen.getByRole('switch', { name: 'Устанавливать обновления автоматически' })
     expect(install).toBeEnabled()
@@ -185,14 +194,14 @@ describe('обновления', () => {
   })
   it('программу поставил администратор — только сообщает о версии', async () => {
     startDesktop({ update_mode: 'notify', available: update })
-    await openApp('#/settings/about')
+    await openApp('#/settings/updates')
     expect(await screen.findByText(/Программа установлена администратором на этот компьютер/)).toBeVisible()
     expect(screen.queryByRole('button', { name: 'Скачать 0.7.0' })).toBeNull()
     expect(screen.queryByRole('switch', { name: 'Устанавливать обновления автоматически' })).toBeNull()
   })
   it('обновлений для системы нет', async () => {
     startDesktop({ updates_supported: false })
-    await openApp('#/settings/about')
+    await openApp('#/settings/updates')
     expect(await screen.findByText(/Для этой системы автоматических обновлений нет/)).toBeVisible()
     expect(await button('Проверить сейчас')).toBeDisabled()
   })

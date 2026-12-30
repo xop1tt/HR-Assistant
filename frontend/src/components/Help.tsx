@@ -134,7 +134,7 @@ function Body({ id, user, stems, go, onJump, onArticle }: {
   const why = new Set<string>()
   const link = (to: string, label: string, key: number): ReactNode => {
     const text = <Marked text={label} stems={stems} />
-    const ext = to.startsWith('wiki:') ? `${WIKI}/${encodeURIComponent(to.slice(5))}` : to === 'issues' ? `${SOURCE_LINK}/issues` : ''
+    const ext = to.startsWith('wiki:') ? `${WIKI}/${encodeURIComponent(to.slice(5))}` : to === 'issues' ? `${SOURCE_LINK}/issues` : to === 'source' ? SOURCE_LINK : ''
     if (ext) return <a key={key} className="help-link" href={ext} target="_blank" rel="noreferrer">{text}<Icon name="external" /></a>
     let run: () => void
     if (to.startsWith('?')) run = () => onArticle(to.slice(1) as AnswerId)

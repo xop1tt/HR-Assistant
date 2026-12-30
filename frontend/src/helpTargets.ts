@@ -35,7 +35,6 @@ export const TARGETS: Record<string, Target> = {
 
   mode: { section: 'app' },
   'server-url': { section: 'app', orElse: { anchor: 'mode', why: tr('Поле адреса появится, когда вы выберете «Сервер компании».') } },
-  logs: { section: 'app', orElse: { anchor: 'mode', why: tr('В этой версии программы кнопки журналов нет. Обновите программу.') } },
 
   providers: { section: 'ai' },
   policy: { section: 'ai' },
@@ -63,12 +62,12 @@ export const TARGETS: Record<string, Target> = {
   audit: { section: 'data' },
   transfer: { section: 'transfer' },
 
-  updates: { section: 'about', needs: ['desktop'] },
-  'auto-download': { section: 'about', needs: ['desktop'], orElse: UPD },
-  'check-on-start': { section: 'about', needs: ['desktop'], orElse: UPD },
-  'auto-install': { section: 'about', needs: ['desktop'], orElse: UPD },
-  crash: { section: 'about' },
-  license: { section: 'about' },
+  updates: { section: 'updates' },
+  'auto-download': { section: 'updates', orElse: UPD },
+  'check-on-start': { section: 'updates', orElse: UPD },
+  'auto-install': { section: 'updates', orElse: UPD },
+  crash: { section: 'support' },
+  logs: { section: 'support', needs: ['desktop'], orElse: { anchor: 'crash', why: tr('В этой версии программы кнопки журналов нет. Обновите программу.') } },
 }
 
 /** Разделы программы, куда тоже можно перейти из ответа: [[page:reports|Отчёты]]. */

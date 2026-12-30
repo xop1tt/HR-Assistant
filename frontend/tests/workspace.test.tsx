@@ -237,7 +237,7 @@ describe('каркас программы', () => {
     await user.click(within(crumbs).getByRole('button', { name: 'Менеджер по продажам' }))
     await at('#/v/v1')
   })
-  it.each([['#/candidates', 'Кандидаты'], ['#/vacancies', 'Вакансии'], ['#/reports', 'Отчёты']])('%s: название раздела одно, строки над ним нет', async (hash, title) => {
+  it.each([['#/today', /Анна/], ['#/candidates', 'Кандидаты'], ['#/vacancies', 'Вакансии'], ['#/reports', 'Отчёты']])('%s: название раздела одно, строки над ним нет', async (hash, title) => {
     await openApp(hash)
     await heading(title)
     expect(screen.queryByRole('navigation', { name: 'Вы здесь' })).toBeNull()

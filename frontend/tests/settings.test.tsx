@@ -27,7 +27,7 @@ describe('окно настроек', () => {
     server.db.owner.role = 'recruiter'
     await openApp('#/settings')
     const nav = await screen.findByRole('navigation', { name: 'Разделы настроек' })
-    expect(within(nav).getAllByRole('button').map((b) => b.textContent)).toEqual(['Учётная запись', 'Внешний вид', 'Помощь', 'О программе'])
+    expect(within(nav).getAllByRole('button').map((b) => b.textContent)).toEqual(['Учётная запись', 'Внешний вид', 'Помощь', 'Поддержка'])
   })
   it('несохранённое не даёт уйти, пока его не сохранят или не сбросят', async () => {
     const { user } = await openApp('#/settings/data')
@@ -428,7 +428,7 @@ describe('«Помощь»', () => {
       const text = view.container.querySelector('.help-a')!
       expect(text.textContent, id).not.toMatch(/\[\[|\]\]|\*\*|^@/)
       for (const b of text.querySelectorAll<HTMLElement>('button.help-link')) { go.mockClear(); fireEvent.click(b); expect(go, `${id}: ${b.textContent}`).toHaveBeenCalled() }
-      for (const a of text.querySelectorAll('a')) expect(a.href).toMatch(/^https:\/\/github\.com\/xop1tt\/HR-Assistant\//)
+      for (const a of text.querySelectorAll('a')) expect(a.href).toMatch(/^https:\/\/github\.com\/xop1tt\/HR-Assistant(\/|$)/)
       view.unmount()
     }
   })
@@ -532,18 +532,18 @@ describe('перенос на сервер', () => {
   })
 })
 
-describe('«О программе»', () => {
+describe('«Поддержка»', () => {
   it('сервер по http — предупреждение о паролях; localhost — нет', async () => {
-    const { unmount } = await openApp('#/settings/about')
-    await heading(/^AI-ассистент рекрутера/)
+    const { unmount } = await openApp('#/settings/support')
+    await heading(/^Отчёты о сбоях/)
     expect(screen.queryByText(/открыт по http без шифрования/)).toBeNull()
     unmount()
     page.address = { hostname: '10.0.0.5' }
-    await openApp('#/settings/about')
+    await openApp('#/settings/support')
     expect(await screen.findByText(/открыт по http без шифрования/)).toBeVisible()
   })
   it('отчёты о сбоях выключаются', async () => {
-    const { user } = await openApp('#/settings/about')
+    const { user } = await openApp('#/settings/support')
     await user.click(await screen.findByRole('switch', { name: 'Предлагать отправить отчёт после сбоя' }))
     await save(user)
     expect(server.sent('PUT /me/prefs')).toMatchObject({ ui: { crash_reports: false } })

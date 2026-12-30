@@ -24,7 +24,7 @@ export function CrashPrompt() {
       foot={<><button className="btn" onClick={dropCrash}>{tr('Не отправлять')}</button><SendLink report={r} onSent={dropCrash} /></>}>
       <p style={{ margin: 0 }}>{tr('Отправьте отчёт разработчику, чтобы ошибку исправили. Откроется GitHub с готовым обращением: проверьте его и нажмите «Create» (нужна учётная запись GitHub). Обращение увидят все.')}</p>
       <CrashText report={r} />
-      <p className="muted small" style={{ margin: 0 }}>{tr`${WHAT} Больше не спрашивать: «Настройки → О программе → Отчёты о сбоях».`}</p>
+      <p className="muted small" style={{ margin: 0 }}>{tr`${WHAT} Больше не спрашивать: «Настройки → Поддержка → Отчёты о сбоях».`}</p>
     </Sheet>
   )
 }
@@ -40,7 +40,7 @@ function SendLink({ report, onSent }: { report: CrashReport; onSent?: () => void
   return <a className="btn primary" href={crashIssueUrl(report)} target="_blank" rel="noreferrer" onClick={() => setTimeout(() => onSent?.())}>{tr('Отправить через GitHub')}</a>
 }
 
-/** «О программе → Отчёты о сбоях». */
+/** «Поддержка → Отчёты о сбоях». */
 export function CrashSettings() {
   const { prefs, saveUI } = usePrefs()
   const [draft, setDraft] = useState<boolean | null>(null)

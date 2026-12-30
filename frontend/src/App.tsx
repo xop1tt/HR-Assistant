@@ -88,14 +88,14 @@ function useSettingsShortcuts(go: (r: Route) => void) {
   }, [go])
 }
 
-// Хлебные крошки над страницей. У «Вакансий», «Кандидатов» и «Отчётов» их нет: крошка повторяла бы заголовок. Пока вакансия или кандидат загружаются, на их месте «…».
+// Хлебные крошки над страницей. У «Сегодня», «Вакансий», «Кандидатов» и «Отчётов» их нет: крошка повторяла бы заголовок. Пока вакансия или кандидат загружаются, на их месте «…».
 function breadcrumbs(route: Route, vacancy: Vacancy | null, detail: CandidateDetail | null): Crumb[] {
   const root: Crumb = { label: tr('Вакансии'), to: { page: 'vacancies' } }
   const title = vacancy?.title ?? '…'
   const inVacancy = (vacancyId: string, last: string): Crumb[] =>
     [root, { label: title, to: { page: 'vacancies', vacancyId } }, { label: last }]
   switch (route.page) {
-    case 'today': return [{ label: tr('Сегодня') }]
+    case 'today':
     case 'candidates':
     case 'reports': return []
     case 'settings': return [{ label: tr('Настройки') }]

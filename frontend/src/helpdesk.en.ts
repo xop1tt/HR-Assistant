@@ -492,6 +492,7 @@ If the app cannot open the server when it starts, the start page has “Work on 
 - [[wiki:Модели-ИИ|AI models]]
 - [[wiki:Площадки-с-резюме|Job boards]]
 For administrators: [[wiki:Установка-в-компании|installing in a company]] and [[wiki:Установка-на-сервер|installing on a server]].
-The terms of use are in the [[license|AGPL-3.0 license]] row.`,
+The [[source|source code and AGPL-3.0 license]] are on GitHub too.
+@license`,
   },
 }

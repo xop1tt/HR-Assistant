@@ -161,7 +161,7 @@ def _cookie_secure(request: Request | None) -> bool:
     исключения даже для localhost. Тогда вход «проходит», но следующий же запрос возвращает на
     экран входа. Поэтому по http cookie выдаётся без Secure, а по https — как задано в
     HRA_COOKIE_SECURE. Пароль в этом случае и так уходил по http: администратор видит
-    предупреждение в «О программе».
+    предупреждение в «Поддержке».
     """
     if not get_settings().cookie_secure:
         return False
