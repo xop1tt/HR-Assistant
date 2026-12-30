@@ -195,9 +195,11 @@ describe('отчёты о сбоях', () => {
 
 it('main.tsx запускает программу в #root', async () => {
   vi.resetModules()
-  document.body.innerHTML = '<div id="root"></div>'
+  const root = document.createElement('div')
+  root.id = 'root'
+  document.body.replaceChildren(root)
   await act(async () => { await import('../src/main') })
   await heading(/Анна/)
-  expect(document.getElementById('root')).not.toBeEmptyDOMElement()
-  document.body.innerHTML = ''
+  expect(root).not.toBeEmptyDOMElement()
+  document.body.replaceChildren()
 })
