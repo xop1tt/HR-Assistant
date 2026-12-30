@@ -19,7 +19,7 @@ The decision is always yours. The app never sends anything to candidates by itse
     k: 'home main start page daily summary attention bell notifications',
     a: `[[page:today|Today]] is a to-do list across all jobs: how many candidates are waiting for a decision, how many resumes arrived in 24 hours, and what is still being processed.
 @attention
-The bell at the top right collects the same things as notifications. A dot on it means there is something new; it disappears when you open the list.`,
+The bell in the title bar, at the top right, collects the same things as notifications. A dot on it means there is something new; it disappears when you open the list.`,
   },
   find: {
     q: 'How to find a job or a candidate quickly',

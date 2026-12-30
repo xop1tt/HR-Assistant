@@ -21,7 +21,7 @@ import { DEFAULT_FILTERS, type Filters } from './listing'
 import { Report } from './components/Report'
 import { Wizard } from './components/Wizard'
 import { Rail } from './components/Rail'
-import { SearchBox, TopBar, type Crumb } from './components/TopBar'
+import { Notifications, SearchBox, TopBar, type Crumb } from './components/TopBar'
 import { AppFrame, TitleBar } from './components/TitleBar'
 import { EvidencePane } from './components/EvidencePane'
 import { VacancyOverview } from './components/VacancyOverview'
@@ -88,7 +88,7 @@ function useSettingsShortcuts(go: (r: Route) => void) {
   }, [go])
 }
 
-// Хлебные крошки над страницей. Пока вакансия или кандидат загружаются, на их месте «…».
+// Хлебные крошки над страницей. У «Вакансий», «Кандидатов» и «Отчётов» их нет: крошка повторяла бы заголовок. Пока вакансия или кандидат загружаются, на их месте «…».
 function breadcrumbs(route: Route, vacancy: Vacancy | null, detail: CandidateDetail | null): Crumb[] {
   const root: Crumb = { label: tr('Вакансии'), to: { page: 'vacancies' } }
   const title = vacancy?.title ?? '…'
@@ -96,13 +96,13 @@ function breadcrumbs(route: Route, vacancy: Vacancy | null, detail: CandidateDet
     [root, { label: title, to: { page: 'vacancies', vacancyId } }, { label: last }]
   switch (route.page) {
     case 'today': return [{ label: tr('Сегодня') }]
-    case 'candidates': return [{ label: tr('Кандидаты') }]
-    case 'reports': return [{ label: tr('Отчёты') }]
+    case 'candidates':
+    case 'reports': return []
     case 'settings': return [{ label: tr('Настройки') }]
     case 'triage': return inVacancy(route.vacancyId, tr('Разбор по одному'))
     case 'compare': return inVacancy(route.vacancyId, route.ids ? tr('Сравнение') : tr('Матрица'))
     case 'vacancies':
-      if (!route.vacancyId) return [{ label: root.label }]
+      if (!route.vacancyId) return []
       if (route.candidateId) return inVacancy(route.vacancyId, detail ? candName(detail) : '…')
       return [root, { label: title }]
   }
@@ -308,8 +308,8 @@ function Workspace({ user, onUser, onLogout, onChangePassword }: {
 
   const loading = <div className="empty">{tr('Загрузка…')}</div>
   const toggleRail = () => setUI({ rail_collapsed: !prefs.ui.rail_collapsed })
-  const topbar = <TopBar user={user} crumbs={crumbs} go={go} />
-  const titlebar = <TitleBar rail={{ hidden: prefs.ui.rail_collapsed, toggle: toggleRail }}>
+  const topbar = <TopBar crumbs={crumbs} go={go} />
+  const titlebar = <TitleBar rail={{ hidden: prefs.ui.rail_collapsed, toggle: toggleRail }} end={<Notifications go={go} admin={admin} />}>
     <SearchBox user={user} vacancies={vacancies} go={go} onNewVacancy={() => setWizard(true)} onChangePassword={onChangePassword} />
   </TitleBar>
 
