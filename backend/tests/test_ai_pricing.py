@@ -70,6 +70,18 @@ def test_pricing_selected_uses_entered_prices(client, secret):
     assert body["analysis_role"] == "fast"
 
 
+def test_pricing_keeps_a_free_side(client, secret):
+    """Введённый ноль — это бесплатно: прикидка обязана совпасть с «Расходом», где он тоже ноль."""
+    p = client.post("/api/ai/providers", json={"name": "Cloud", "base_url": "https://api.example.com/v1",
+                                               "api_key": KEY, "region": "ru"}).json()
+    client.put("/api/ai/settings", json={
+        "preset": "economy", "roles": {"fast": {"provider_id": p["id"], "model": "GigaChat-2"}},
+        "prices": {"GigaChat-2": {"in": 100, "out": 0}}})
+    sel = client.get("/api/ai/pricing").json()["selected"][0]
+    assert (sel["in"], sel["out"], sel["source"]) == (100, 0, "entered")
+    assert sel["costs"]["analyze"] == pytest.approx(2500 * 100 / 1_000_000)
+
+
 def test_pricing_unknown_model_has_no_cost(client, secret):
     p = client.post("/api/ai/providers", json={"name": "Loc", "base_url": "https://api.example.com/v1",
                                                "api_key": KEY, "region": "ru"}).json()
