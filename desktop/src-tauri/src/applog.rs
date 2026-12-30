@@ -118,7 +118,7 @@ mod tests {
 
     #[test]
     fn writes_and_rotates() {
-        let dir = std::env::temp_dir().join(format!("hra-log-{}", std::process::id()));
+        let dir = crate::testing::temp_dir("log");
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         fs::write(

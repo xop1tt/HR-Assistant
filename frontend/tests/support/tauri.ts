@@ -29,12 +29,15 @@ export async function listen(event: string, f: (e: { payload: unknown }) => void
 const html = import.meta.glob<string>('../../../desktop/ui/*.html', { query: '?raw', import: 'default', eager: true })
 const code = import.meta.glob('../../../desktop/ui/src/{start,settings}.ts')
 
+export const pageMarkup = (name: 'start' | 'settings') =>
+  new DOMParser().parseFromString(html[`../../../desktop/ui/${name}.html`] ?? '', 'text/html')
+
 /** Открыть страницу программы: настоящая разметка, настоящий код, состояние — ответ на get_state. */
 export async function openPage(name: 'start' | 'settings', state: unknown, look?: { language?: 'ru' | 'en'; theme?: 'dark' | 'light' | 'system' }) {
   tauri.calls = []
   tauri.events.clear()
   tauri.answer = (cmd) => (cmd === 'get_state' ? state : undefined)
-  const doc = new DOMParser().parseFromString(html[`../../../desktop/ui/${name}.html`] ?? '', 'text/html')
+  const doc = pageMarkup(name)
   document.body.replaceChildren(...doc.body.childNodes)
   document.title = doc.title
   Object.assign(window, { __HRA_LOOK__: look })

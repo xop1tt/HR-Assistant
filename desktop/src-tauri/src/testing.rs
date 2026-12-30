@@ -4,15 +4,18 @@ use std::{
     fs,
     io::{BufRead, BufReader, Write},
     net::TcpListener,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
 
-/// Пустая папка, своя у каждого теста.
+/// Пустая папка, новая при каждом вызове. Не в общей временной папке системы: туда пишут и другие пользователи.
 pub fn temp_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("hra-test-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/test-tmp");
+    fs::create_dir_all(&root).unwrap();
+    let mut id = [0u8; 8];
+    getrandom::fill(&mut id).unwrap();
+    let dir = root.join(format!("{name}-{}", crate::engine::hex(&id)));
+    fs::create_dir(&dir).unwrap();
     dir
 }
 

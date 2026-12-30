@@ -306,7 +306,7 @@ mod tests {
 
     #[test]
     fn secret_key_is_created_once() {
-        let dir = std::env::temp_dir().join(format!("hra-key-{}", std::process::id()));
+        let dir = crate::testing::temp_dir("key");
         fs::create_dir_all(&dir).unwrap();
         let a = secret_key(&dir).unwrap();
         assert_eq!(a.len(), 64);
@@ -316,7 +316,7 @@ mod tests {
 
     #[test]
     fn data_moves_out_of_roaming_profile_once() {
-        let root = std::env::temp_dir().join(format!("hra-migrate-{}", std::process::id()));
+        let root = crate::testing::temp_dir("migrate");
         let _ = fs::remove_dir_all(&root);
         let old = root.join("roaming").join("local");
         let new = root.join("localappdata").join("local");
