@@ -87,6 +87,43 @@ def test_empty_birth_date_keeps_next_section(section):
     assert anonymize(text).text == text
 
 
+@pytest.mark.parametrize("text", [
+    "Дата рожд. 12.05.1992", "Д.р. 12.05.1992", "Д. р.: 12.05.1992", "ДР: 12.05.1992", "др 12.05.1992", "Д/Р\n1992",
+    "Born: 12.05.1992", "DOB 1992-05-12", "Date of birth\n1992-05-12", "Родилась в Казани 12 мая 1992 года",
+])
+def test_birth_date_spellings(text):
+    assert anonymize(text).text == "[ДАТА РОЖДЕНИЯ]"
+
+
+def test_birth_date_label_glued_to_text():
+    """PDF теряет пробелы на границе колонок."""
+    for text in ("Казань.Дата рождения:12.05.1992", "ПетровичДата рождения12.05.1992", "Д.р.12.05.1992", "ДР12.05.1992"):
+        assert "1992" not in anonymize(text).text, text
+
+
+@pytest.mark.parametrize("text", [
+    "Внедрил CRM в 2019 году", "Начальник отдела кадров, 2015–2018", "Подразделение логистики: 2020", "Петров и др. 2015",
+    "Airborne Systems 2016", "Дата рождения:\n2015 – 2020 Вектор",
+])
+def test_years_of_work_stay(text):
+    """«др» внутри слова — не «дата рождения»: по стёртым годам ИИ не смог бы посчитать опыт."""
+    assert anonymize(text).text == text
+
+
+def test_name_equal_to_label_does_not_open_personal_data(monkeypatch):
+    monkeypatch.setattr(rules, "_ner_models", lambda: None)
+    born = anonymize("Name: Max Born\nBorn: 12.05.1992\nBorn writes Python")
+    assert born.text == "[ФИО]\n[ДАТА РОЖДЕНИЯ]\n[ФИО] writes Python"
+    for text in ("Пол Смит\nПол: мужской\nPython", "Имя: Пол\nПол: мужской\nPython"):
+        out = anonymize(text).text
+        assert "мужской" not in out and "Python" in out, text
+
+
+def test_gender_in_table_row_is_removed():
+    out = anonymize("Пол\nМужской\nПродавец в мужском отделе, мужской и женский трикотаж").text
+    assert "Мужской" not in out and "мужской и женский трикотаж" in out
+
+
 def test_lowercase_name_is_removed_only_as_a_pair(monkeypatch):
     monkeypatch.setattr(rules, "_ner_models", lambda: None)
     res = anonymize("ФИО: Петров Роман Ильич\nанкета: роман петров\nнаписал роман\nРодился 12.05.1992")
@@ -122,7 +159,8 @@ def test_long_name_line_is_fast(monkeypatch):
 @pytest.mark.parametrize("text", [
     "a" * 30_000, "www." * 7_500, "родился" + " " * 30_000 + "!", "возраст" + " " * 30_000 + "!",
     "\n" * 30_000, "+7" + " " * 30_000, "ФИО:" + " " * 30_000, "ул. " * 7_500,
-], ids=["слово", "www", "родился", "возраст", "пустые строки", "телефон", "имя", "улица"])
+    "родился\n" * 4_000, "др " * 10_000,
+], ids=["слово", "www", "родился", "возраст", "пустые строки", "телефон", "имя", "улица", "родился в столбик", "др"])
 def test_hostile_text_is_fast(text):
     """Резюме, составленное так, чтобы регулярные выражения перебирали варианты, не должно занимать сервер."""
     for name, rule in vars(rules).items():
