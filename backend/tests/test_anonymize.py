@@ -148,6 +148,12 @@ def test_every_name_word_is_removed(monkeypatch):
     assert "ИВАНОВ" not in text and "пишет роман" in text
 
 
+@pytest.mark.parametrize("address", ["a" * 240 + "@example.com", "ivan@" + "a." * 120 + "example.com", "и.петров+hr@почта.рф"],
+                         ids=["длинное имя", "много точек", "кириллица"])
+def test_longest_address_is_removed_whole(address):
+    assert anonymize(f"Почта: {address}, Python").text == "Почта: [EMAIL], Python"
+
+
 def test_long_name_line_is_fast(monkeypatch):
     """Тысячи слов после «ФИО:» не превращаются в тысячи проходов по тексту."""
     # Модель Natasha проходит текст один раз, но занимает почти всё время и прячет то, что здесь измеряется.

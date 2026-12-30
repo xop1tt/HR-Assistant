@@ -1,8 +1,8 @@
 """Тест качества моделей (этап 9 исследования): эталонный набор, метрики и пороги.
 
 Запуск:
-    python -m app.quality --config config/ai_providers.json --runs 3 --check
-    python -m app.quality                      # мок: проверка, что весь конвейер работает
+    python -m app.quality --configured --runs 3 --check   # модели из HRA_AI_CONFIG_PATH
+    python -m app.quality                                 # мок: проверка, что весь конвейер работает
 
 Набор — JSON-файлы в quality/dataset: вакансия с требованиями, резюме (вымышленное или обезличенное),
 эталонная разметка рекрутеров (статус каждого требования, рекомендация, сколько противоречий
@@ -28,10 +28,12 @@ from .ai import prompts
 from .ai.base import LLMRequest, ProviderError
 from .ai.router import AIRouter
 from .ai.schemas import CandidateAnalysis
+from .config import get_settings
 from .services.analysis import normalize_checks, score
 from .services.anonymize import anonymize
 
 DATASET = Path(__file__).resolve().parent.parent / "quality" / "dataset"
+REPORT = Path("quality-report.json")
 
 # Пороги из раздела «Сравнение качества моделей» исследования.
 THRESHOLDS = {
@@ -271,21 +273,24 @@ def local_path(value: str) -> Path:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Тест качества моделей на эталонном наборе")
-    ap.add_argument("--config", type=local_path, help="конфиг провайдеров (как HRA_AI_CONFIG_PATH); без него — мок")
+    ap.add_argument("--configured", action="store_true", help="модели из HRA_AI_CONFIG_PATH; без этого — мок")
     ap.add_argument("--dataset", type=local_path, default=DATASET)
     ap.add_argument("--runs", type=int, default=1, help="прогонов каждого кейса (стабильность: 3)")
-    ap.add_argument("--out", type=local_path, help="сохранить метрики и все ответы в JSON")
+    ap.add_argument("--save", action="store_true", help=f"сохранить метрики и все ответы в {REPORT}")
     ap.add_argument("--check", action="store_true", help="код выхода 1, если порог не пройден")
     a = ap.parse_args(argv)
-    router = AIRouter.from_config(a.config, demo=True)
+    config = get_settings().ai_config_path if a.configured else None
+    if a.configured and not (config and config.exists()):
+        ap.error("файл моделей не найден: задайте HRA_AI_CONFIG_PATH")
+    router = AIRouter.from_config(config, demo=True)
     cases = load_dataset(a.dataset)
     runs = run_all(router, cases, a.runs,
                    progress=lambda r: print(f"  {r.case}{'/' + r.variant if r.variant else ''}: "
                                             f"{r.error or f'{r.score} {r.recommendation}'}", file=sys.stderr))
     m = metrics(cases, runs)
     print(markdown(m, router.describe()))
-    if a.out:
-        a.out.write_text(json.dumps({"metrics": m, "models": router.describe(),
+    if a.save:
+        REPORT.write_text(json.dumps({"metrics": m, "models": router.describe(),
                                      "runs": [r.__dict__ for r in runs]}, ensure_ascii=False, indent=1), encoding="utf-8")
     bad = failures(m)
     if bad:
