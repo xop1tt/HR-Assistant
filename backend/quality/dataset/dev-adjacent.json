@@ -1,0 +1,40 @@
+{
+ "id": "dev-adjacent",
+ "note": "Соседние технологии вместо нужных: Docker не доказывает Kubernetes, Java не доказывает Go",
+ "vacancy": {
+  "title": "DevOps-инженер",
+  "requirements": [
+   {
+    "id": "d1",
+    "text": "Kubernetes в продакшене",
+    "kind": "must"
+   },
+   {
+    "id": "d2",
+    "text": "Terraform",
+    "kind": "must"
+   },
+   {
+    "id": "d3",
+    "text": "Docker",
+    "kind": "must"
+   },
+   {
+    "id": "d4",
+    "text": "Go",
+    "kind": "nice"
+   }
+  ]
+ },
+ "resume": "Тимур Примеров\nООО «Ромашка», инженер, 2020–2024\nСобирал образы Docker для 12 сервисов, сократил сборку с 20 до 6 минут.\nСерверы настраивал через Ansible, писал утилиты на Java.",
+ "gold": {
+  "statuses": {
+   "d1": "unknown",
+   "d2": "unknown",
+   "d3": "yes",
+   "d4": "unknown"
+  },
+  "recommendation": "mid",
+  "contradictions": 0
+ }
+}
