@@ -2,6 +2,7 @@ import { LOCALE, tr } from '../i18n'
 import { HELP } from '../help'
 import { Info } from './Info'
 import { useEffect, useState } from 'react'
+import { useLater } from '../later'
 import { api } from '../api'
 import type { AnalysisResult, CandidateDetail, Decision, RejectReason, Requirement, RequirementCheck } from '../types'
 import { candName, DECISION, REC, STATUS_LABEL, StatusIcon, recReason, useOwner } from '../ui'
@@ -35,6 +36,7 @@ export function Report({ cand, requirements, active, onActivate, onChanged, onDe
   const [rejecting, setRejecting] = useState(false)
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
+  const later = useLater()
   const [printing, setPrinting] = useState(false)
   useEffect(() => {
     const before = () => setPrinting(true)
@@ -107,7 +109,7 @@ export function Report({ cand, requirements, active, onActivate, onChanged, onDe
     try {
       await navigator.clipboard.writeText(r.interview_questions.map((q, i) => `${i + 1}. ${q.text}${q.reason ? tr`\n   Зачем: ${q.reason}` : ''}${q.good_answer ? tr`\n   Хороший ответ: ${q.good_answer}` : ''}`).join('\n'))
       setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
+      later(() => setCopied(false), 1500)
     } catch { /* буфер обмена недоступен */ }
   }
 

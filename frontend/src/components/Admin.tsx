@@ -2,6 +2,7 @@ import { LOCALE, tr } from '../i18n'
 import { HELP } from '../help'
 import { Info } from './Info'
 import { useEffect, useState } from 'react'
+import { useLater } from '../later'
 import { api } from '../api'
 import { useUnsaved } from './Unsaved'
 import type { Analytics, AuditEvent, Decision, Recommendation, User } from '../types'
@@ -204,6 +205,7 @@ export function OrgView() {
   const [due, setDue] = useState<number | null>(null)
   const [stored, setStored] = useState<number | ''>('')
   const [audit, setAudit] = useState<AuditEvent[]>([])
+  const later = useLater()
   // На этом компьютере работает один человек: столбец «Кто» показывал бы служебный адрес owner@local.
   const local = useLocal()
   const [error, setError] = useState('')
@@ -244,7 +246,7 @@ export function OrgView() {
         <label className="row small" style={{ gap: 6 }}>{tr('по')}<input type="date" aria-label={tr('Конец периода')} value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></label>
         {badRange
           ? <span className="small tag-bad-fg">{tr('Начало позже конца')}</span>
-          : <a className="btn" href={api.auditExportUrl(from, to)} download onClick={() => setTimeout(() => api.audit().then(setAudit).catch(() => {}), 1500)}><Icon name="download" />{tr('Скачать CSV')}</a>}
+          : <a className="btn" href={api.auditExportUrl(from, to)} download onClick={() => later(() => { api.audit().then(setAudit).catch(() => {}) }, 1500)}><Icon name="download" />{tr('Скачать CSV')}</a>}
       </div>
       <div className="audit">
         <table className="users">
