@@ -78,8 +78,7 @@ function KeyStep({ catalog, tpl, onBack, onConnected }: {
   const [scope, setScope] = useState(tpl.options.scope?.default ?? '')
   const [folder, setFolder] = useState('')
   const own = !!tpl.private || tpl.id === 'custom'
-  // Для своего сервера адрес вводит человек; шаблонное «адрес-сервера» — только подсказка.
-  const [url, setUrl] = useState(own && /адрес-сервера/.test(tpl.base_url) ? '' : tpl.base_url)
+  const [url, setUrl] = useState(tpl.base_url)
   const [name, setName] = useState('')
   const [useNow, setUseNow] = useState(true)
   const [more, setMore] = useState(false)
@@ -190,7 +189,7 @@ function KeyStep({ catalog, tpl, onBack, onConnected }: {
         <h3><span className="num">{n}</span>{needsKey ? tr('Вставьте ключ') : own ? tr('Укажите, где работает нейросеть') : tr('Подключите')}</h3>
         {own && <label className="field">{tr('Адрес сервера')}
           <input required value={url} onChange={(e) => setUrl(e.target.value)} className="mono" spellCheck={false}
-            placeholder={/адрес-сервера/.test(tpl.base_url) ? tpl.base_url.replace(/адрес-сервера/, '192.168.1.10') : 'https://…/v1'} />
+            placeholder={tpl.sample_url ?? 'https://…/v1'} />
           <span className="muted small">{tpl.id === 'custom' ? tr('Адрес API из документации сервиса, обычно заканчивается на /v1.') : tr('Его подскажет администратор. Если нейросеть на этом компьютере — localhost.')}</span>
           {fieldErr('url')}
         </label>}

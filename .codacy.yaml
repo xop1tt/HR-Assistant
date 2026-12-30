@@ -4,9 +4,15 @@ exclude_paths:
   # Нарочно плохой код: примеры для тестов своих правил Semgrep (workflow Security, semgrep --test).
   - "scripts/semgrep/hra.py"
   - "scripts/semgrep/hra.tsx"
+  # Списки точных версий пишут npm и cargo, а не человек: длина файла в них ничего не говорит о коде.
+  - "frontend/package-lock.json"
+  - "desktop/package-lock.json"
+  - "desktop/src-tauri/Cargo.lock"
 engines:
   bandit:
     exclude_paths:
+      # B404 ругается на само слово «import subprocess». Каждый вызов в этих файлах проверяет workflow Security (B602–B607).
+      - "desktop/engine/**"
       # B105 принимает за пароли тестовые учётные данные и фразы перевода со словом «ключ».
       # Код программы Bandit проверяет полностью, здесь и в workflow Security.
       - "backend/tests/**"

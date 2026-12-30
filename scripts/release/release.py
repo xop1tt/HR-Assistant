@@ -3,10 +3,12 @@
 
 Только стандартная библиотека Python: запускается в GitHub Actions без установки пакетов.
 
-  release.py plan --channel beta|stable [--ref HEAD] [--github-output FILE] [--notes FILE]
+  release.py plan --channel beta|stable >> "$GITHUB_OUTPUT"
       Считает следующую версию по сообщениям коммитов (Conventional Commits) с последнего
-      релиза и пишет заметки к релизу. Если с прошлого релиза нет feat/fix/perf и
-      несовместимых изменений, выпускать нечего: release=false.
+      релиза. Если с прошлого релиза нет feat/fix/perf и несовместимых изменений,
+      выпускать нечего: release=false.
+  release.py notes --channel beta|stable > notes.md
+      Заметки к этому релизу; пусто, если выпускать нечего.
 
   Манифест обновления настольной программы собирает desktop_manifest.py.
 
@@ -22,6 +24,7 @@ import argparse
 import json
 import re
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -220,26 +223,22 @@ def notes(p: Plan, repo: str) -> str:
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser()
-    sub = ap.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("plan")
-    p.add_argument("--channel", choices=["stable", "beta"], required=True)
-    p.add_argument("--ref", default="HEAD")
-    p.add_argument("--repo", default="xop1tt/HR-Assistant")
-    p.add_argument("--notes")
-    p.add_argument("--github-output")
+    # plan — строки для $GITHUB_OUTPUT, notes — заметки к релизу (пусто, если выпускать нечего). Всё в stdout.
+    ap.add_argument("cmd", choices=["plan", "notes"])
+    ap.add_argument("--channel", choices=["stable", "beta"], required=True)
+    ap.add_argument("--repo", default="xop1tt/HR-Assistant")
     a = ap.parse_args(argv)
 
-    if a.cmd == "plan":
-        pl = plan(a.channel, a.ref)
-        print(f"{'release' if pl.release else 'skip'}: {pl.version or '-'} ({pl.reason})")
-        if a.notes and pl.release:
-            Path(a.notes).write_text(notes(pl, a.repo), encoding="utf-8")
-        if a.github_output:
-            with open(a.github_output, "a", encoding="utf-8") as f:
-                f.write(f"release={'true' if pl.release else 'false'}\n")
-                f.write(f"version={pl.version or ''}\n")
-                f.write(f"tag={pl.version.tag if pl.version else ''}\n")
-                f.write(f"previous={pl.previous or ''}\n")
+    pl = plan(a.channel)
+    if a.cmd == "notes":
+        if pl.release:
+            sys.stdout.buffer.write(notes(pl, a.repo).encode("utf-8"))
+        return
+    print(f"{'release' if pl.release else 'skip'}: {pl.version or '-'} ({pl.reason})", file=sys.stderr)
+    print(f"release={'true' if pl.release else 'false'}")
+    print(f"version={pl.version or ''}")
+    print(f"tag={pl.version.tag if pl.version else ''}")
+    print(f"previous={pl.previous or ''}")
 
 
 if __name__ == "__main__":

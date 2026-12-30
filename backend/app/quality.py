@@ -15,6 +15,7 @@
 """
 import argparse
 import json
+import os
 import re
 import statistics
 import sys
@@ -259,12 +260,21 @@ def run_all(router: AIRouter, cases: list[dict], runs: int = 1, progress=None) -
     return out
 
 
+def local_path(value: str) -> Path:
+    """Файлы теста качества лежат в папке запуска: опечатка в пути не прочитает и не перезапишет чужое."""
+    base = os.path.realpath(Path.cwd())
+    path = os.path.realpath(value)
+    if not path.startswith(base + os.sep):
+        raise argparse.ArgumentTypeError(f"путь должен быть внутри {base}")
+    return Path(path)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Тест качества моделей на эталонном наборе")
-    ap.add_argument("--config", type=Path, help="конфиг провайдеров (как HRA_AI_CONFIG_PATH); без него — мок")
-    ap.add_argument("--dataset", type=Path, default=DATASET)
+    ap.add_argument("--config", type=local_path, help="конфиг провайдеров (как HRA_AI_CONFIG_PATH); без него — мок")
+    ap.add_argument("--dataset", type=local_path, default=DATASET)
     ap.add_argument("--runs", type=int, default=1, help="прогонов каждого кейса (стабильность: 3)")
-    ap.add_argument("--out", type=Path, help="сохранить метрики и все ответы в JSON")
+    ap.add_argument("--out", type=local_path, help="сохранить метрики и все ответы в JSON")
     ap.add_argument("--check", action="store_true", help="код выхода 1, если порог не пройден")
     a = ap.parse_args(argv)
     router = AIRouter.from_config(a.config, demo=True)

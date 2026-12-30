@@ -1,5 +1,6 @@
 """scripts/release: номер версии по Conventional Commits, выбор релизов для каналов."""
 import importlib.util
+import io
 import subprocess
 import sys
 from pathlib import Path
@@ -19,6 +20,10 @@ def _load(name):
         return mod
     finally:
         sys.path.remove(str(SCRIPTS))
+
+
+def stdin(text: str) -> io.TextIOWrapper:
+    return io.TextIOWrapper(io.BytesIO(text.encode("utf-8")), encoding="utf-8")
 
 
 rel = _load("release")
@@ -157,29 +162,30 @@ def test_signable_files(tmp_path):
 
 def test_plan_command_writes_notes_and_outputs(repo, tmp_path, capsys):
     _, commit = repo
-    out, notes = tmp_path / "out.txt", tmp_path / "notes.md"
     commit("feat(поиск): фильтр по городу")
     commit("fix!: новый формат выгрузки")
     commit("security: закрыта дыра")
     commit("заметка без типа")
-    rel.main(["plan", "--channel", "beta", "--notes", str(notes), "--github-output", str(out)])
-    assert capsys.readouterr().out.startswith("release: ")
-    values = dict(x.split("=", 1) for x in out.read_text(encoding="utf-8").splitlines())
+    rel.main(["plan", "--channel", "beta"])
+    printed = capsys.readouterr()
+    assert printed.err.startswith("release: ")
+    values = dict(x.split("=", 1) for x in printed.out.splitlines())
     assert values["release"] == "true" and values["tag"] == "v" + values["version"] and "-beta.1" in values["tag"]
-    text = notes.read_text(encoding="utf-8")
+    rel.main(["notes", "--channel", "beta"])
+    text = capsys.readouterr().out
     places = [text.index(x) for x in ("Предварительный релиз", "### Несовместимые изменения", "### Новое", "### Безопасность")]
     assert places == sorted(places)
     assert "- **поиск:** фильтр по городу (" in text and "заметка без типа" not in text
 
 
-def test_plan_command_skips_when_nothing_to_release(repo, tmp_path, capsys):
+def test_plan_command_skips_when_nothing_to_release(repo, capsys):
     _, commit = repo
-    out = tmp_path / "out.txt"
     commit("docs: опечатка")
-    rel.main(["plan", "--channel", "stable", "--notes", str(tmp_path / "notes.md"), "--github-output", str(out)])
-    assert capsys.readouterr().out.startswith("skip: ")
-    assert out.read_text(encoding="utf-8").startswith("release=false\nversion=\ntag=\n")
-    assert not (tmp_path / "notes.md").exists()
+    rel.main(["plan", "--channel", "stable"])
+    printed = capsys.readouterr()
+    assert printed.err.startswith("skip: ") and printed.out.startswith("release=false\nversion=\ntag=\n")
+    rel.main(["notes", "--channel", "stable"])
+    assert not capsys.readouterr().out
 
 
 def test_notes_without_conventional_commits():
@@ -188,15 +194,14 @@ def test_notes_without_conventional_commits():
     assert "Изменения без описания" in text and "https://github.com/o/r/compare/v0.9.0...v1.0.0" in text
 
 
-def test_channels_command(tmp_path, monkeypatch, capsys):
+def test_channels_command(monkeypatch, capsys):
     import json
     import runpy
 
     asset = [{"name": "update.json"}]
-    f = tmp_path / "releases.json"
     releases = [{"tag_name": "v1.0.0", "assets": asset}, {"tag_name": "v1.1.0-beta.1", "prerelease": True, "assets": asset}]
-    f.write_text(json.dumps(releases), encoding="utf-8")
-    monkeypatch.setattr(sys, "argv", ["channels.py", str(f)])
+    monkeypatch.setattr(sys, "stdin", stdin(json.dumps(releases)))
+    monkeypatch.setattr(sys, "argv", ["channels.py"])
     runpy.run_path(str(SCRIPTS / "channels.py"), run_name="__main__")
     assert capsys.readouterr().out == "stable v1.0.0\nbeta v1.1.0-beta.1\n"
     monkeypatch.setattr(sys, "argv", ["channels.py", "--placeholder", "o/r"])
@@ -205,19 +210,24 @@ def test_channels_command(tmp_path, monkeypatch, capsys):
     assert e.value.code == 0 and json.loads(capsys.readouterr().out)["version"] == "0.0.0"
 
 
-def test_desktop_manifest_command(tmp_path):
+def test_desktop_manifest_command(tmp_path, monkeypatch, capsys):
     import json
 
+    monkeypatch.chdir(tmp_path)
     (tmp_path / "HR_1.0.0_windows_x86_64-setup.exe").write_bytes(b"MZ")
-    (tmp_path / "notes.md").write_text("Новое", encoding="utf-8")
-    args = ["--version", "1.0.0", "--repo", "o/r", "--dir", str(tmp_path), "--notes", str(tmp_path / "notes.md"),
-            "--out", str(tmp_path / "update.json")]
+    (tmp_path / "update.json").touch()  # его уже создало перенаправление вывода
+    args = ["--version", "1.0.0", "--repo", "o/r"]
+    monkeypatch.setattr(sys, "stdin", stdin("Новое"))
     assert desktop.main(args) == 0
-    data = json.loads((tmp_path / "update.json").read_text(encoding="utf-8"))
+    data = json.loads(capsys.readouterr().out)
     assert data["notes"] == "Новое" and data["platforms"]["windows-x86_64"]["size"] == 2
     (tmp_path / "лишний_windows_x86_64-setup.exe").write_bytes(b"MZ")
+    monkeypatch.setattr(sys, "stdin", stdin(""))
     with pytest.raises(SystemExit, match="ровно один файл"):
         desktop.main(args)
+
+
+TIMESTAMP = "https://timestamp.example.com"
 
 
 class SignTool:
@@ -243,6 +253,7 @@ class SignTool:
 def signtool(monkeypatch, tmp_path):
     for k in ("AZURE_ARTIFACT_SIGNING_ENDPOINT", "WINDOWS_CERTIFICATE", "WINDOWS_SIGN_COMMAND", "WINDOWS_TIMESTAMP_URL"):
         monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("WINDOWS_TIMESTAMP_URL", TIMESTAMP)
     return SignTool(monkeypatch, tmp_path)
 
 
@@ -257,7 +268,7 @@ def test_sign_folder_with_pfx(signtool, monkeypatch, tmp_path, capsys):
     assert sign.main(["--dir", str(folder)]) == 0
     signs = [c for c in signtool.calls if "sign" in c]
     assert [len([x for x in c if x.endswith(".dll")]) for c in signs] == [40, 1]
-    assert signs[0][0].endswith(r"10.0.2\signtool.exe") and sign.DEFAULT_TIMESTAMP in signs[0]
+    assert signs[0][0].endswith(r"10.0.2\signtool.exe") and TIMESTAMP in signs[0]
     assert (tmp_path / "work/certificate.pfx").read_bytes() == b"pfx"
     out = capsys.readouterr().out
     assert "41 из 42" in out and "пароль-сертификата" not in out
@@ -270,18 +281,21 @@ def test_sign_with_azure(signtool, monkeypatch, tmp_path):
         monkeypatch.setenv(f"AZURE_ARTIFACT_SIGNING_{k}", k.lower())
     for k in ("AZURE_TENANT_ID", "AZURE_CLIENT_ID", "AZURE_CLIENT_SECRET"):
         monkeypatch.setenv(k, "x")
+    (tmp_path / "setup.exe").write_bytes(b"MZ")
     assert sign.main(["--check"]) == 0
     assert sign.main([str(tmp_path / "setup.exe")]) == 0
     assert sign.main([str(tmp_path / "setup.exe")]) == 0
     assert [c[0] for c in signtool.calls].count("nuget") == 1  # пакет скачивается один раз
     meta = json.loads((tmp_path / "work/metadata.json").read_text(encoding="utf-8"))
     assert (meta["Endpoint"], meta["CodeSigningAccountName"], meta["CertificateProfileName"]) == ("endpoint", "account", "profile")
-    assert str(signtool.dlib) in signtool.calls[-1] and sign.MS_TIMESTAMP in signtool.calls[-1]
+    assert str(signtool.dlib) in signtool.calls[-1] and TIMESTAMP in signtool.calls[-1]
 
 
 def test_sign_failure_stops_release(signtool, monkeypatch, tmp_path, capsys):
     monkeypatch.setenv("WINDOWS_SIGN_COMMAND", "tool sign {file}")
     signtool.codes["sign"] = 7
+    for name in ("a.exe", "b.exe"):
+        (tmp_path / name).write_bytes(b"MZ")
     assert sign.main([str(tmp_path / "a.exe"), str(tmp_path / "b.exe")]) == 7
     assert len(signtool.calls) == 1 and "код 7" in capsys.readouterr().err
 
@@ -295,7 +309,17 @@ def test_sign_tools_missing(signtool, monkeypatch):
         sign.azure_dlib()
 
 
-def test_sign_command_line(tmp_path, capsys):
-    cfg = tmp_path / "tauri.json"
-    assert sign.main(["--tauri-config", str(cfg)]) == 0 and "signCommand" in cfg.read_text(encoding="utf-8")
+def test_sign_needs_timestamp_and_real_file(signtool, monkeypatch, tmp_path):
+    with pytest.raises(SystemExit, match="Нет такого файла"):
+        sign.main([str(tmp_path / "нет.exe")])
+    monkeypatch.setenv("WINDOWS_CERTIFICATE", "cGZ4")
+    monkeypatch.setenv("WINDOWS_CERTIFICATE_PASSWORD", "x")
+    monkeypatch.delenv("WINDOWS_TIMESTAMP_URL")
+    (tmp_path / "a.exe").write_bytes(b"MZ")
+    with pytest.raises(SystemExit, match="WINDOWS_TIMESTAMP_URL"):
+        sign.main([str(tmp_path / "a.exe")])
+
+
+def test_sign_command_line(capsys):
+    assert sign.main(["--tauri-config"]) == 0 and "signCommand" in capsys.readouterr().out
     assert sign.main([]) == 2 and "usage" in capsys.readouterr().out

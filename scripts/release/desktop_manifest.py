@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Манифест обновления настольной программы (update.json релиза).
 
-  desktop_manifest.py --version V --repo OWNER/NAME --dir DIR --notes FILE --out update.json
+  cd DIR && desktop_manifest.py --version V --repo OWNER/NAME < notes.md > update.json
 
-В DIR лежит установщик программы (она выпускается только для Windows):
+Путей среди аргументов нет: заметки приходят на stdin, манифест уходит в stdout.
+В текущей папке лежит установщик программы (она выпускается только для Windows):
   *_windows_x86_64-setup.exe  → windows-x86_64
 Для него в манифест пишутся адрес в GitHub Releases, размер и SHA-256. Программа
 скачивает файл только из релизов этого репозитория по HTTPS и без совпадения размера и
@@ -53,12 +54,9 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--version", required=True)
     ap.add_argument("--repo", required=True)
-    ap.add_argument("--dir", required=True, type=Path)
-    ap.add_argument("--notes", required=True, type=Path)
-    ap.add_argument("--out", required=True, type=Path)
     a = ap.parse_args(argv)
-    data = build(a.version, a.repo, a.dir, a.notes.read_text(encoding="utf-8"))
-    a.out.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    data = build(a.version, a.repo, Path(), sys.stdin.buffer.read().decode("utf-8"))
+    sys.stdout.buffer.write((json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
     return 0
 
 

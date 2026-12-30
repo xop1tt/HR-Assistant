@@ -44,9 +44,9 @@ jobs:
       - name: Версия и заметки
         id: plan
         run: |
-          python3 scripts/release/release.py plan --channel "$CHANNEL" --repo "$GITHUB_REPOSITORY" \
-            --notes notes.md --github-output "$GITHUB_OUTPUT"
-          [ -f notes.md ] && { echo "### $CHANNEL"; cat notes.md; } >> "$GITHUB_STEP_SUMMARY" || echo "### $CHANNEL: выпускать нечего" >> "$GITHUB_STEP_SUMMARY"
+          python3 scripts/release/release.py plan --channel "$CHANNEL" >> "$GITHUB_OUTPUT"
+          python3 scripts/release/release.py notes --channel "$CHANNEL" --repo "$GITHUB_REPOSITORY" > notes.md
+          [ -s notes.md ] && { echo "### $CHANNEL"; cat notes.md; } >> "$GITHUB_STEP_SUMMARY" || echo "### $CHANNEL: выпускать нечего" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.plan.outputs.release == 'true'
         with: { name: notes, path: notes.md }
@@ -77,7 +77,7 @@ jobs:
           mkdir -p out build/"hr-assistant-$VERSION"
           # Исходники этого коммита и файл VERSION: для установки сервера на VPS.
           git archive "$GITHUB_SHA" | tar -x -C build/"hr-assistant-$VERSION"
-          printf '%s\n' "$VERSION" > build/"hr-assistant-$VERSION"/backend/VERSION
+          printf '%s\n' "$VERSION" > build/"hr-assistant-$VERSION"/backend/app/VERSION
           tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$EPOCH" \
             -czf "out/hr-assistant-server-$VERSION.tar.gz" -C build "hr-assistant-$VERSION"
           tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$EPOCH" \
@@ -136,7 +136,7 @@ jobs:
           python ../scripts/release/sign_windows.py --dir engine/dist/hra-engine
           # Программу, установщики и деинсталлятор подписывает сама сборка Tauri (signCommand), если подпись настроена.
           if python ../scripts/release/sign_windows.py --check; then
-            python ../scripts/release/sign_windows.py --tauri-config "$RUNNER_TEMP/sign.json"
+            python ../scripts/release/sign_windows.py --tauri-config > "$RUNNER_TEMP/sign.json"
             EXTRA=(--config "$RUNNER_TEMP/sign.json")
           fi
           npx --no-install tauri build --ci --config "{\"version\":\"$VERSION\"}" --config src-tauri/tauri.engine.json "${EXTRA[@]}" --bundles "$BUNDLES"
@@ -185,10 +185,10 @@ jobs:
       - name: Манифест обновления и контрольные суммы
         run: |
           find dl -type f ! -name notes.md -exec cp {} dist/ \;
-          python3 scripts/release/desktop_manifest.py --version "$VERSION" --repo "$GITHUB_REPOSITORY" \
-            --dir dist --notes dl/notes/notes.md --out dist/update.json
-          (cd dist && sha256sum -- * > SHA256SUMS)
-          cat dist/SHA256SUMS
+          cd dist
+          python3 ../scripts/release/desktop_manifest.py --version "$VERSION" --repo "$GITHUB_REPOSITORY" < ../dl/notes/notes.md > update.json
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         if: env.DRY_RUN != 'true'
         with: { subject-path: "dist/*" }

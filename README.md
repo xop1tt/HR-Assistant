@@ -29,6 +29,7 @@
 **Попробовать в Docker.** Интерфейс откроется на http://localhost:5173:
 
 ```bash
+python3 scripts/dev_env.py    # один раз: случайные пароли стенда в .env
 docker compose up --build
 ```
 

@@ -1,4 +1,6 @@
 """Тест качества (этап 9): метрики считаются правильно, конвейер проходит на моке, набор корректен."""
+import pytest
+
 from app import quality
 from app.ai.router import AIRouter
 from app.config import get_settings
@@ -52,10 +54,14 @@ def test_pipeline_runs_on_mock():
     assert "| Совпадение рекомендации |" in quality.markdown(m, {})
 
 
-def test_cli_check_exit_code(tmp_path):
+def test_cli_check_exit_code(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
     out = tmp_path / "r.json"
     assert quality.main(["--runs", "1", "--out", str(out)]) == 0
     assert out.exists()
+    with pytest.raises(SystemExit):
+        quality.main(["--out", "../r.json"])
+    assert "внутри" in capsys.readouterr().err
 
 
 def test_metrics_endpoint(client, monkeypatch, fixture_bytes):

@@ -27,7 +27,6 @@ EN: dict[str, str] = {
     "В сети компании": "Inside the company network",
     "Нейросеть работает у вас, без интернета. Ollama должна быть уже установлена.":
         "AI runs on your side, without the internet. Ollama must already be installed.",
-    "http://адрес-сервера:11434/v1": "http://server-address:11434/v1",
     "Ключ": "Key",
     "Обычно не нужен: оставьте пустым.": "Usually not needed: leave it empty.",
     "Адрес внутри сети компании работает, только если администратор сервера включил "
@@ -38,7 +37,6 @@ EN: dict[str, str] = {
     "Сервер компании": "Company server",
     "Нейросеть на сервере вашей компании. Адрес подскажет администратор.":
         "AI on your company’s server. Your administrator will tell you the address.",
-    "http://адрес-сервера:8000/v1": "http://server-address:8000/v1",
     "Нужен, только если на сервере задан ключ (--api-key).": "Needed only if a key is set on the server (--api-key).",
     "Другой сервис": "Another service",
     "Любой сервис с API в формате OpenAI. Понадобятся адрес и ключ.":
@@ -111,7 +109,6 @@ EN: dict[str, str] = {
     "Ключ негде хранить: на сервере не задан HRA_SECRET_KEY. Его задаёт тот, кто устанавливал сервер.":
         "There is nowhere to store the key: HRA_SECRET_KEY is not set on the server. It is set by whoever "
         "installed the server.",
-    "адрес-сервера": "server-address",
     "Укажите адрес сервиса: его даёт сам сервис или администратор.":
         "Enter the service address: the service itself or your administrator can give it to you.",
     "Провайдер не сообщил, какие у него есть модели. Откройте «Для опытных» и впишите название модели "
