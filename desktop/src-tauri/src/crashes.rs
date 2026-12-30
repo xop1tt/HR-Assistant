@@ -201,7 +201,7 @@ mod tests {
 
     #[test]
     fn list_and_clear_touch_only_reports() {
-        let dir = std::env::temp_dir().join(format!("hra-crashes-{}", std::process::id()));
+        let dir = crate::testing::temp_dir("crashes");
         let _ = fs::remove_dir_all(&dir);
         assert_eq!(list(&dir), [] as [serde_json::Value; 0]);
         fs::create_dir_all(&dir).unwrap();
