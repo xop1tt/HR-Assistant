@@ -132,6 +132,31 @@ describe('обновления', () => {
     await press(user, 'Установить и перезапустить')
     await waitFor(() => expect(program.names()).toContain('install'))
   })
+  it('кнопка в левом меню появляется, когда обновление скачано, и перезапускает программу', async () => {
+    const program = startDesktop({ available: update })
+    const { user } = await openApp()
+    await heading(/Анна/)
+    const restart = () => screen.queryByRole('button', { name: 'Перезапустить для обновления' })
+    act(() => program.push({ phase: 'downloading', total: 200, downloaded: 50 }))
+    expect(restart()).toBeNull()
+    act(() => program.push({ phase: 'ready', ready_version: '0.7.0' }))
+    expect(restart()).toHaveAttribute('title', 'Перезапустить для обновления: версия 0.7.0 скачана')
+    act(() => program.push({ phase: 'checking' })) // плановая проверка канала: кнопка на месте, но ставить пока нельзя
+    expect(restart()).toBeDisabled()
+    act(() => program.push({ phase: 'ready' }))
+    program.errors.install = 'Нет скачанного обновления'
+    await press(user, 'Перезапустить для обновления')
+    expect(await screen.findByText('Нет скачанного обновления')).toBeVisible()
+    expect(program.last('install')).toEqual({})
+    act(() => program.push({ phase: 'installing', ready_version: null }))
+    expect(await button('Перезапускаю…')).toBeDisabled()
+  })
+  it('если программу обновляет администратор, кнопки перезапуска в меню нет', async () => {
+    startDesktop({ phase: 'ready', ready_version: '0.7.0', update_mode: 'notify' })
+    await openApp()
+    await heading(/Анна/)
+    expect(screen.queryByRole('button', { name: 'Перезапустить для обновления' })).toBeNull()
+  })
   it('на Beta — только после подтверждения; сохраняется кнопкой', async () => {
     const program = startDesktop({ available: update })
     const { user } = await openApp('#/settings/about')

@@ -452,6 +452,7 @@ This keeps changes from being lost by accident. Action buttons such as “Check 
     q: 'How to update the app',
     k: 'new version beta stable channel download install upgrade',
     a: `Open [[updates|App updates]] and click “Check now”. If there is a new version, buttons to download and install it appear.
+Once the new version is downloaded, a blue “Restart to update” button appears at the bottom left, above your account. Click it: the app will close, update and open again.
 To avoid doing this by hand, turn on [[auto-download|Check for and download updates automatically]] and [[auto-install|Install updates automatically]].
 **Which versions to get: “Stable” or “Beta”**
 @channel
