@@ -209,7 +209,7 @@ async def upload_candidates(vacancy_id: str, background: BackgroundTasks, files:
     allowed = _limit(c, MAX_FILES)
     storage = get_storage()
     created: list[Candidate] = []
-    errors, queued = [], []
+    errors = []
     seen: dict[str, Candidate] = {}
     items: list[tuple[str, bytes, str]] = []
     for f in files[:MAX_FILES]:
@@ -262,11 +262,14 @@ async def upload_candidates(vacancy_id: str, background: BackgroundTasks, files:
         cand = Candidate(organization_id=c.org, vacancy_id=v.id, file_name=name, content_type=content_type[:128],
                          storage_key=key, display_name=(anon.name or name.rsplit(".", 1)[0])[:255],
                          raw_text=text, anonymized_text=anon.text, text_hash=fp, status="uploaded")
-        c.db.add(cand)
-        c.db.flush()
         seen[fp] = cand
         created.append(cand)
-        queued.append(jobs.enqueue(c.db, c.org, "analyze_candidate", {"candidate_id": cand.id, "user_id": c.user.id}))
+    # Запись — одной короткой транзакцией после разбора всех файлов: в SQLite она запирает базу. Начатая раньше,
+    # она на всё время разбора (сканы — минуты) не давала бы сохранить решение, а вторая загрузка, ожидая
+    # замок в цикле событий, останавливала бы весь сервер: освободить замок первой было бы некому.
+    c.db.add_all(created)
+    c.db.flush()
+    queued = [jobs.enqueue(c.db, c.org, "analyze_candidate", {"candidate_id": x.id, "user_id": c.user.id}) for x in created]
     audit(c.db, c.org, c.user.id, "candidate.upload", "vacancy", v.id, count=len(created))
     c.db.commit()
     jobs.dispatch(background, queued)

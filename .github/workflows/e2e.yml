@@ -1,0 +1,52 @@
+name: E2E
+# Сквозные сценарии в настоящем браузере с настоящим сервером (frontend/e2e): регистрация, вакансия, резюме, отчёт,
+# решение, роли, изоляция организаций, чужой код в тексте. ИИ — мок, ключи не нужны. Подробнее: docs/QA.md.
+on:
+  push:
+    branches: [main, beta]
+    paths:
+      - "frontend/**"
+      - "backend/app/**"
+      - "backend/alembic/**"
+      - "backend/requirements*.txt"
+      - ".github/workflows/e2e.yml"
+  pull_request:
+    branches: [main, beta]
+    paths:   # тот же список, что у push
+      - "frontend/**"
+      - "backend/app/**"
+      - "backend/alembic/**"
+      - "backend/requirements*.txt"
+      - ".github/workflows/e2e.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults: { run: { working-directory: frontend } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.13", cache: pip, cache-dependency-path: backend/requirements*.txt }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: "22", cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - name: Зависимости сервера
+        working-directory: backend
+        run: "pip install --only-binary :all: --no-binary docopt --require-hashes -r requirements.txt -r requirements-ner.txt -c requirements-lock.txt"
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install playwright install --with-deps --only-shell chromium
+      - run: npm run build
+      - run: npm run e2e
+      - name: Отчёт со снимками и записью шагов упавших сценариев
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: e2e-report, path: "frontend/out/e2e-report", retention-days: 7 }

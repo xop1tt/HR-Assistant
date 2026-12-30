@@ -49,9 +49,14 @@ pip install pre-commit && pre-commit install   # gitleaks и базовые пр
 | `npm test` в `frontend/`: экраны целиком в jsdom с сервером в памяти, и сборка со строгим `tsc` | `frontend` | каждый pull request |
 | те же тесты на PostgreSQL, с миграциями и Row Level Security | `backend-postgres` | после слияния в `beta` и перед релизом в `main` |
 | `npm run visual` в `frontend/`: главные экраны в Chromium, доступность (axe) и снимки для [Argos](https://app.argos-ci.com/xop1tt/HR-Assistant) | `screens` | pull request с изменениями в `frontend/`, не обязателен |
+| `npm run e2e` в `frontend/`: путь рекрутера в браузере с настоящим сервером | `e2e` | pull request с изменениями сервера или интерфейса, не обязателен |
+| эталонный набор резюме: качество и безопасность анализа, модель — мок | `offline` | pull request с изменениями анализа, не обязателен |
+| восстановление из копии, нагрузка и OWASP ZAP на стенде в Docker | `stand` | раз в неделю и перед релизом в `main`, не обязателен |
 | `cargo test` в `desktop/src-tauri/` и сборка движка для Windows | `desktop`, `engine` | так же |
 | весь стенд в Docker, `scripts/smoke_test.py` | `stack` | так же |
 | фаззинг разбора резюме | `fuzz` | раз в неделю и перед релизом в `main` |
+
+Все инструменты, локальный запуск и разбор результатов: [docs/QA.md](docs/QA.md).
 
 Зелёная проверка значит, что прошли все тесты. Если она красная, откройте её журнал: в конце `pytest` перечисляет
 упавшие тесты строками `FAILED`. Один тест локально: `pytest tests/test_api.py -k имя`, в интерфейсе — `npx vitest run tests/auth -t имя`.

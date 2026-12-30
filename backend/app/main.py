@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.exc import DataError
 
 from . import crashes, tasks  # noqa: F401  регистрирует обработчики фоновых задач
 from .api import admin, ai_admin, analytics, auth, health, insights, monitoring, prefs, routes, sources, transfer
@@ -75,6 +76,13 @@ if settings.cors_origins:
     app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=True,
                        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
                        allow_headers=["Content-Type", "X-Requested-With", "X-HRA-Idle"])
+
+
+@app.exception_handler(DataError)
+def bad_value(_request: Request, exc: DataError) -> JSONResponse:
+    """PostgreSQL не принял само значение, например нулевой символ в строке: это ошибка в запросе, а не сбой программы."""
+    logging.getLogger(__name__).warning("database rejected a value: %s", type(exc.orig).__name__)
+    return JSONResponse({"detail": "В тексте есть недопустимые символы"}, 422)
 
 
 @app.exception_handler(Exception)

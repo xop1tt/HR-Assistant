@@ -122,3 +122,30 @@ def test_duplicate_resume_is_not_uploaded_twice(client, fixture_text, fixture_by
     v2 = _create_vacancy(client, fixture_text)
     other = client.post(f"/api/vacancies/{v2['id']}/candidates", files=[("files", ("k.txt", good, "text/plain"))]).json()
     assert len(other["candidates"]) == 1
+
+
+def test_upload_does_not_lock_the_database_while_files_are_parsed(client, fixture_text, fixture_bytes, monkeypatch):
+    """Пока разбирается второй файл пачки, остальные могут писать: решение по кандидату не ждёт конца загрузки."""
+    from sqlalchemy import text
+
+    from app.api import routes
+    from app.db import SessionLocal, is_postgres
+
+    vacancy = _create_vacancy(client, fixture_text)
+    real, parsed = routes.extract_text, []
+
+    def parse(data, name):
+        parsed.append(name)
+        with SessionLocal() as db:
+            if not is_postgres(db):  # в SQLite пишет кто-то один: замок загрузки был бы виден сразу
+                db.execute(text("PRAGMA busy_timeout = 100"))
+                db.execute(text("BEGIN IMMEDIATE"))
+                db.rollback()
+                db.execute(text("PRAGMA busy_timeout = 30000"))  # соединение вернётся в пул
+        return real(data, name)
+
+    monkeypatch.setattr(routes, "extract_text", parse)
+    files = [("files", (f"{i}.txt", fixture_bytes("resume_good.txt") + f"\nПроект {i}".encode(), "text/plain")) for i in range(3)]
+    r = client.post(f"/api/vacancies/{vacancy['id']}/candidates", files=files)
+    assert r.status_code == 201, r.text
+    assert len(parsed) == 3 and [c["file_name"] for c in r.json()["candidates"]] == ["0.txt", "1.txt", "2.txt"]

@@ -10,7 +10,8 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "visual": "playwright test",
-    "lint": "oxlint -c ../.oxlintrc.json src scripts tests visual vite.config.ts playwright.config.ts",
+    "e2e": "playwright test -c playwright.e2e.config.ts",
+    "lint": "oxlint -c ../.oxlintrc.json src scripts tests visual e2e vite.config.ts playwright.config.ts playwright.e2e.config.ts",
     "preview": "vite preview"
   },
   "dependencies": {
