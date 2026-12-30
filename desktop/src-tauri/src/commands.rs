@@ -70,7 +70,7 @@ pub fn apply_settings(
     let old = state.settings.lock().unwrap().clone();
     save_settings_file(&state.config_path, &new)
         .map_err(|e| format!("Не удалось сохранить настройки: {e}"))?;
-    *state.settings.lock().unwrap() = new.clone();
+    state.settings.lock().unwrap().clone_from(&new);
 
     if new.channel != old.channel {
         // Скачанное для другого канала больше не предлагаем.
@@ -105,7 +105,7 @@ pub fn retry_open(app: AppHandle) {
 #[tauri::command]
 pub fn use_local(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     let s = Settings {
-        server_url: String::new(),
+        server_url: String::default(),
         ..state.settings.lock().unwrap().clone()
     };
     localized(&state, apply_settings(&app, &state, s).map(|_| ()))

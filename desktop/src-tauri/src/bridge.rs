@@ -19,67 +19,22 @@ use crate::{
 /// Служебные адреса интерфейса: переход на них программа перехватывает и выполняет команду.
 pub const BRIDGE_PREFIX: &str = "/__desktop/";
 
+const UNKNOWN_COMMAND: &str = "Неизвестная команда программы";
+
 /// Команда интерфейса рабочего места: переход на /__desktop/<команда>?id=…&… (страница остаётся на месте).
 /// Выполняются только команды, которые есть в стартовой странице и окне настроек программы: состояние,
 /// сохранение настроек (адрес сервера проверяется так же), проверка и установка обновлений, повтор.
 pub fn bridge(app: &AppHandle, u: &Url) {
-    let cmd = u.path().trim_start_matches(BRIDGE_PREFIX).to_string();
-    let q: HashMap<String, String> = u.query_pairs().into_owned().collect();
-    let id = q.get("id").cloned().unwrap_or_default();
-    let flag = |k: &str| q.get(k).map(|v| v == "1" || v == "true");
+    let cmd = u.path().trim_start_matches(BRIDGE_PREFIX);
+    let q = Query(u.query_pairs().into_owned().collect());
     let st = app.state::<AppState>();
-    let result: Result<(), String> = match cmd.as_str() {
+    let result = match cmd {
         "state" => Ok(()),
-        "settings" => {
-            // Интерфейс старой версии (сервер компании ещё не обновлён): настройки программы — своей страницей.
-            show_settings_page(app).map_err(|e| e.to_string())
-        }
-        "save" => {
-            let mut s = st.settings.lock().unwrap().clone();
-            if let Some(c) = q.get("channel") {
-                s.channel = match c.as_str() {
-                    "beta" => Channel::Beta,
-                    "stable" => Channel::Stable,
-                    _ => return reply(app, &id, "Неизвестный канал обновлений"),
-                };
-            }
-            if let Some(v) = flag("auto_download") {
-                s.auto_download = v;
-            }
-            if let Some(v) = flag("auto_install") {
-                s.auto_install = v;
-            }
-            if let Some(v) = flag("check_on_start") {
-                s.check_on_start = v;
-            }
-            if let Some(url) = q.get("server_url") {
-                s.server_url.clone_from(url);
-            }
-            apply_settings(app, &st, s).map(|_| ())
-        }
-        // Кнопки заголовка окна: рамку Windows программа не показывает.
-        "win" => window_op(app, q.get("op").map_or("", String::as_str)),
-        "look" => {
-            let value = |k: &str| {
-                q.get(k)
-                    .map(|v| serde_json::Value::String(v.clone()))
-                    .unwrap_or_default()
-            };
-            match (
-                serde_json::from_value(value("language")),
-                serde_json::from_value(value("theme")),
-            ) {
-                (Ok(language), Ok(theme)) => set_look(app, &st, language, theme),
-                _ => Err("Неизвестная команда программы".into()),
-            }
-        }
-        // Страница без своего заголовка окна (сервер старой версии или страница ошибки): вернуть рамку Windows.
-        "frame" => {
-            native_frame(app, true);
-            Ok(())
-        }
+        // Интерфейс старой версии (сервер компании ещё не обновлён): настройки программы — своей страницей.
+        "settings" => show_settings_page(app).map_err(|e| e.to_string()),
+        "save" => save(app, &st, &q),
         "check" => {
-            tauri::async_runtime::spawn(check(app.clone(), flag("download").unwrap_or(false)));
+            tauri::async_runtime::spawn(check(app.clone(), q.flag("download").unwrap_or(false)));
             Ok(())
         }
         "install" => install(app, &st, true),
@@ -98,9 +53,71 @@ pub fn bridge(app: &AppHandle, u: &Url) {
             st.crashes.lock().unwrap().clear();
             Ok(())
         }
+        _ => window_command(app, &st, cmd, &q),
+    };
+    reply(app, q.text("id"), result.err().as_deref().unwrap_or(""));
+}
+
+/// Параметры команды из адреса.
+struct Query(HashMap<String, String>);
+
+impl Query {
+    fn text(&self, name: &str) -> &str {
+        self.0.get(name).map_or("", String::as_str)
+    }
+
+    fn flag(&self, name: &str) -> Option<bool> {
+        self.0.get(name).map(|v| v == "1" || v == "true")
+    }
+
+    /// Значение для разбора через serde; нет параметра — null.
+    fn json(&self, name: &str) -> serde_json::Value {
+        self.0
+            .get(name)
+            .map(|v| serde_json::Value::String(v.clone()))
+            .unwrap_or_default()
+    }
+}
+
+/// Сохранить настройки программы: меняются только присланные.
+fn save(app: &AppHandle, st: &AppState, q: &Query) -> Result<(), String> {
+    let mut s = st.settings.lock().unwrap().clone();
+    if let Some(c) = q.0.get("channel") {
+        s.channel = match c.as_str() {
+            "beta" => Channel::Beta,
+            "stable" => Channel::Stable,
+            _ => return Err("Неизвестный канал обновлений".into()),
+        };
+    }
+    s.auto_download = q.flag("auto_download").unwrap_or(s.auto_download);
+    s.auto_install = q.flag("auto_install").unwrap_or(s.auto_install);
+    s.check_on_start = q.flag("check_on_start").unwrap_or(s.check_on_start);
+    if let Some(url) = q.0.get("server_url") {
+        s.server_url.clone_from(url);
+    }
+    apply_settings(app, st, s).map(|_| ())
+}
+
+/// Команды про окна программы: своё окно, его вид и окно ключа провайдера ИИ.
+fn window_command(app: &AppHandle, st: &AppState, cmd: &str, q: &Query) -> Result<(), String> {
+    match cmd {
+        // Кнопки заголовка окна: рамку Windows программа не показывает.
+        "win" => window_op(app, q.text("op")),
+        "look" => match (
+            serde_json::from_value(q.json("language")),
+            serde_json::from_value(q.json("theme")),
+        ) {
+            (Ok(language), Ok(theme)) => set_look(app, st, language, theme),
+            _ => Err(UNKNOWN_COMMAND.into()),
+        },
+        // Страница без своего заголовка окна (сервер старой версии или страница ошибки): вернуть рамку Windows.
+        "frame" => {
+            native_frame(app, true);
+            Ok(())
+        }
         // Страница ключа провайдера ИИ — окном внутри программы.
-        "browse" => match q.get("url").and_then(|u| Url::parse(u).ok()) {
-            Some(u) if key_site(&u) => open_key_window(app, u).map_err(|e| e.to_string()),
+        "browse" => match Url::parse(q.text("url")) {
+            Ok(u) if key_site(&u) => open_key_window(app, u).map_err(|e| e.to_string()),
             _ => Err("Эту страницу программа не открывает".into()),
         },
         "browse-close" => {
@@ -112,12 +129,11 @@ pub fn bridge(app: &AppHandle, u: &Url) {
         }
         #[cfg(debug_assertions)]
         "debug-log" => {
-            eprintln!("page: {}", q.get("msg").map_or("", String::as_str));
+            eprintln!("page: {}", q.text("msg"));
             Ok(())
         }
-        _ => Err("Неизвестная команда программы".into()),
-    };
-    reply(app, &id, result.err().as_deref().unwrap_or(""));
+        _ => Err(UNKNOWN_COMMAND.into()),
+    }
 }
 
 fn reply(app: &AppHandle, id: &str, error: &str) {

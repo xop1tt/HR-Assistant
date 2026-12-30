@@ -168,7 +168,7 @@ fn matched<'a>(pattern: &str, text: &'a str) -> Option<Vec<&'a str>> {
 }
 
 fn fill(pattern: &str, args: &[&str]) -> String {
-    let mut out = String::new();
+    let mut out = String::default();
     for (i, part) in pattern.split("{}").enumerate() {
         if i > 0 {
             out.push_str(&tr(true, args.get(i - 1).copied().unwrap_or("")));
