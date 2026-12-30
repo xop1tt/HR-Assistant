@@ -382,3 +382,44 @@ def test_provider_error_kind_blocked_has_text():
 def test_unused_request_type_still_importable():
     # LLMRequest остаётся частью интерфейса адаптеров: импорт выше не должен ломаться.
     assert LLMRequest(task="t", system="s", user="u").max_tokens > 0
+
+
+def test_h1_dns_answers_are_checked(monkeypatch):
+    """Настоящий resolve: адреса из ответа DNS, в том числе IPv6 с зоной и IPv4 внутри IPv6."""
+    import socket
+
+    from app import netguard
+
+    # conftest подменяет resolve «сетью без DNS»: берём настоящую функцию из исходного модуля.
+    real = _fresh_netguard()
+    asked = []
+
+    def answers(*addrs):
+        def getaddrinfo(host, port, type):  # noqa: A002
+            asked.append((host, port))
+            return [(0, 0, 0, "", (a, port)) for a in addrs]
+
+        monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+
+    for bad in ("fe80::1%eth0", "::ffff:127.0.0.1", "64:ff9b::7f00:1", "2002:7f00:1::", "224.0.0.1"):
+        answers("93.184.216.34", bad)
+        with pytest.raises(real.PrivateAddressError, match="во внутреннюю сеть"):
+            real.check_public_url("https://api.example.com/v1")
+    answers("93.184.216.34")
+    real.check_public_url("https://api.example.com:8443/v1")
+    assert asked[0] == ("api.example.com", 443) and asked[-1] == ("api.example.com", 8443)
+    real.check_public_url("https://93.184.216.34/v1")
+    with pytest.raises(netguard.PrivateAddressError, match="нет имени сервера"):
+        netguard.check_public_url("https:///v1")
+    netguard.check_public_url("https://api.example.com/v1", resolve_dns=False)
+
+
+def _fresh_netguard():
+    import importlib.util
+
+    from app import netguard
+
+    spec = importlib.util.spec_from_file_location("netguard_real", netguard.__file__)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod

@@ -45,7 +45,7 @@ jobs:
         with: { python-version: "3.13", cache: pip, cache-dependency-path: backend/requirements*.txt }
       - run: sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-rus
       - run: "pip install --only-binary :all: --no-binary docopt --require-hashes -r requirements-dev.txt -c requirements-lock.txt"
-      - run: pytest -q --cov=app --cov-branch --cov-report=term-missing:skip-covered --cov-fail-under=87
+      - run: pytest -q --cov=app --cov=../scripts --cov=../desktop/engine --cov-branch --cov-report=term-missing:skip-covered --cov-fail-under=94
 
   rust-format:
     # Только форматирование; clippy (набор pedantic, desktop/src-tauri/Cargo.toml) идёт в job desktop на Windows.

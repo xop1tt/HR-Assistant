@@ -153,3 +153,149 @@ def test_signable_files(tmp_path):
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(b"x")
     assert {p.name for p in sign.signable(tmp_path)} == {"_ssl.pyd", "python313.dll", "hra-engine.exe"}
+
+
+def test_plan_command_writes_notes_and_outputs(repo, tmp_path, capsys):
+    _, commit = repo
+    out, notes = tmp_path / "out.txt", tmp_path / "notes.md"
+    commit("feat(поиск): фильтр по городу")
+    commit("fix!: новый формат выгрузки")
+    commit("security: закрыта дыра")
+    commit("заметка без типа")
+    rel.main(["plan", "--channel", "beta", "--notes", str(notes), "--github-output", str(out)])
+    assert capsys.readouterr().out.startswith("release: ")
+    values = dict(x.split("=", 1) for x in out.read_text(encoding="utf-8").splitlines())
+    assert values["release"] == "true" and values["tag"] == "v" + values["version"] and "-beta.1" in values["tag"]
+    text = notes.read_text(encoding="utf-8")
+    places = [text.index(x) for x in ("Предварительный релиз", "### Несовместимые изменения", "### Новое", "### Безопасность")]
+    assert places == sorted(places)
+    assert "- **поиск:** фильтр по городу (" in text and "заметка без типа" not in text
+
+
+def test_plan_command_skips_when_nothing_to_release(repo, tmp_path, capsys):
+    _, commit = repo
+    out = tmp_path / "out.txt"
+    commit("docs: опечатка")
+    rel.main(["plan", "--channel", "stable", "--notes", str(tmp_path / "notes.md"), "--github-output", str(out)])
+    assert capsys.readouterr().out.startswith("skip: ")
+    assert out.read_text(encoding="utf-8").startswith("release=false\nversion=\ntag=\n")
+    assert not (tmp_path / "notes.md").exists()
+
+
+def test_notes_without_conventional_commits():
+    p = rel.Plan(True, rel.Version(1, 0, 0), "v0.9.0", "", [rel.Commit("a" * 40, "правки", "")])
+    text = rel.notes(p, "o/r")
+    assert "Изменения без описания" in text and "https://github.com/o/r/compare/v0.9.0...v1.0.0" in text
+
+
+def test_channels_command(tmp_path, monkeypatch, capsys):
+    import json
+    import runpy
+
+    asset = [{"name": "update.json"}]
+    f = tmp_path / "releases.json"
+    releases = [{"tag_name": "v1.0.0", "assets": asset}, {"tag_name": "v1.1.0-beta.1", "prerelease": True, "assets": asset}]
+    f.write_text(json.dumps(releases), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["channels.py", str(f)])
+    runpy.run_path(str(SCRIPTS / "channels.py"), run_name="__main__")
+    assert capsys.readouterr().out == "stable v1.0.0\nbeta v1.1.0-beta.1\n"
+    monkeypatch.setattr(sys, "argv", ["channels.py", "--placeholder", "o/r"])
+    with pytest.raises(SystemExit) as e:
+        runpy.run_path(str(SCRIPTS / "channels.py"), run_name="__main__")
+    assert e.value.code == 0 and json.loads(capsys.readouterr().out)["version"] == "0.0.0"
+
+
+def test_desktop_manifest_command(tmp_path):
+    import json
+
+    (tmp_path / "HR_1.0.0_windows_x86_64-setup.exe").write_bytes(b"MZ")
+    (tmp_path / "notes.md").write_text("Новое", encoding="utf-8")
+    args = ["--version", "1.0.0", "--repo", "o/r", "--dir", str(tmp_path), "--notes", str(tmp_path / "notes.md"),
+            "--out", str(tmp_path / "update.json")]
+    assert desktop.main(args) == 0
+    data = json.loads((tmp_path / "update.json").read_text(encoding="utf-8"))
+    assert data["notes"] == "Новое" and data["platforms"]["windows-x86_64"]["size"] == 2
+    (tmp_path / "лишний_windows_x86_64-setup.exe").write_bytes(b"MZ")
+    with pytest.raises(SystemExit, match="ровно один файл"):
+        desktop.main(args)
+
+
+class SignTool:
+    """Запуски signtool и nuget вместо настоящих: что вызвано и с каким кодом завершилось."""
+
+    def __init__(self, monkeypatch, tmp_path):
+        self.calls, self.codes, self.signed = [], {}, set()
+        self.dlib = tmp_path / "work" / f"{sign.DLIB_PACKAGE}.1.0" / "bin/x64/Azure.CodeSigning.Dlib.dll"
+        monkeypatch.setattr(sign, "WORK", tmp_path / "work")
+        monkeypatch.setattr(sign.glob, "glob", lambda _: [r"C:\10.0.1\signtool.exe", r"C:\10.0.2\signtool.exe"])
+        monkeypatch.setattr(sign.subprocess, "run", self.run)
+
+    def run(self, cmd, **_):
+        self.calls.append(cmd)
+        if cmd[0] == "nuget":
+            self.dlib.parent.mkdir(parents=True)
+            self.dlib.write_bytes(b"")
+        code = 0 if "verify" not in cmd else int(Path(cmd[-1]).name not in self.signed)
+        return subprocess.CompletedProcess(cmd, self.codes.get(cmd[1], code))
+
+
+@pytest.fixture
+def signtool(monkeypatch, tmp_path):
+    for k in ("AZURE_ARTIFACT_SIGNING_ENDPOINT", "WINDOWS_CERTIFICATE", "WINDOWS_SIGN_COMMAND", "WINDOWS_TIMESTAMP_URL"):
+        monkeypatch.delenv(k, raising=False)
+    return SignTool(monkeypatch, tmp_path)
+
+
+def test_sign_folder_with_pfx(signtool, monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("WINDOWS_CERTIFICATE", "cGZ4")
+    monkeypatch.setenv("WINDOWS_CERTIFICATE_PASSWORD", "пароль-сертификата")
+    folder = tmp_path / "engine"
+    folder.mkdir()
+    for i in range(42):
+        (folder / f"lib{i:02}.dll").write_bytes(b"MZ")
+    signtool.signed = {"lib00.dll"}  # подписан поставщиком: своей подписью не заменяем
+    assert sign.main(["--dir", str(folder)]) == 0
+    signs = [c for c in signtool.calls if "sign" in c]
+    assert [len([x for x in c if x.endswith(".dll")]) for c in signs] == [40, 1]
+    assert signs[0][0].endswith(r"10.0.2\signtool.exe") and sign.DEFAULT_TIMESTAMP in signs[0]
+    assert (tmp_path / "work/certificate.pfx").read_bytes() == b"pfx"
+    out = capsys.readouterr().out
+    assert "41 из 42" in out and "пароль-сертификата" not in out
+
+
+def test_sign_with_azure(signtool, monkeypatch, tmp_path):
+    import json
+
+    for k in ("ENDPOINT", "ACCOUNT", "PROFILE"):
+        monkeypatch.setenv(f"AZURE_ARTIFACT_SIGNING_{k}", k.lower())
+    for k in ("AZURE_TENANT_ID", "AZURE_CLIENT_ID", "AZURE_CLIENT_SECRET"):
+        monkeypatch.setenv(k, "x")
+    assert sign.main(["--check"]) == 0
+    assert sign.main([str(tmp_path / "setup.exe")]) == 0
+    assert sign.main([str(tmp_path / "setup.exe")]) == 0
+    assert [c[0] for c in signtool.calls].count("nuget") == 1  # пакет скачивается один раз
+    meta = json.loads((tmp_path / "work/metadata.json").read_text(encoding="utf-8"))
+    assert (meta["Endpoint"], meta["CodeSigningAccountName"], meta["CertificateProfileName"]) == ("endpoint", "account", "profile")
+    assert str(signtool.dlib) in signtool.calls[-1] and sign.MS_TIMESTAMP in signtool.calls[-1]
+
+
+def test_sign_failure_stops_release(signtool, monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("WINDOWS_SIGN_COMMAND", "tool sign {file}")
+    signtool.codes["sign"] = 7
+    assert sign.main([str(tmp_path / "a.exe"), str(tmp_path / "b.exe")]) == 7
+    assert len(signtool.calls) == 1 and "код 7" in capsys.readouterr().err
+
+
+def test_sign_tools_missing(signtool, monkeypatch):
+    monkeypatch.setattr(sign.glob, "glob", lambda _: [])
+    with pytest.raises(SystemExit, match="Windows SDK"):
+        sign.signtool()
+    monkeypatch.setattr(sign.subprocess, "run", lambda *a, **kw: None)
+    with pytest.raises(SystemExit, match="нет Azure"):
+        sign.azure_dlib()
+
+
+def test_sign_command_line(tmp_path, capsys):
+    cfg = tmp_path / "tauri.json"
+    assert sign.main(["--tauri-config", str(cfg)]) == 0 and "signCommand" in cfg.read_text(encoding="utf-8")
+    assert sign.main([]) == 2 and "usage" in capsys.readouterr().out

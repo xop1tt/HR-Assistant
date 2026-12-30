@@ -27,6 +27,13 @@ def make_engine(url: str):
                 cur.execute("PRAGMA synchronous=NORMAL")
             cur.close()
 
+        @event.listens_for(engine, "savepoint")
+        def _sqlite_begin(conn, _name):
+            # sqlite3 в Python сам начинает транзакцию только перед записью. Без неё первая точка сохранения
+            # стала бы самой транзакцией: её фиксация записала бы данные, и общий откат их уже не отменил бы.
+            if not conn.connection.dbapi_connection.in_transaction:
+                conn.exec_driver_sql("BEGIN")
+
         return engine
     return create_engine(url, pool_pre_ping=True)
 
