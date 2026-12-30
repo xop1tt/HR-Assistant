@@ -33,11 +33,14 @@ pub fn init(dir: &Path) -> Option<PathBuf> {
     Some(path)
 }
 
-/// Время в UTC без сторонних библиотек: 2026-12-18 08:19:38Z.
 fn timestamp() -> String {
-    let secs = SystemTime::now()
+    utc(SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
+        .map_or(0, |d| d.as_secs()))
+}
+
+/// Время в UTC без сторонних библиотек: 2026-12-18 08:19:38Z.
+fn utc(secs: u64) -> String {
     let (days, rem) = (secs / 86_400, secs % 86_400);
     // Дата по алгоритму civil_from_days (H. Hinnant).
     let z = i64::try_from(days).unwrap_or(0) + 719_468;
@@ -96,6 +99,21 @@ mod tests {
         let t = timestamp();
         assert_eq!(t.len(), 20, "{t}");
         assert!(t.ends_with('Z') && t.as_bytes()[4] == b'-' && t.as_bytes()[10] == b' ');
+    }
+
+    #[test]
+    fn dates_match_the_calendar() {
+        for (secs, text) in [
+            (0, "1970-01-01 00:00:00Z"),
+            (951_782_399, "2000-02-28 23:59:59Z"),
+            (951_782_400, "2000-02-29 00:00:00Z"),
+            (1_709_251_199, "2024-02-29 23:59:59Z"),
+            (1_709_251_200, "2024-03-01 00:00:00Z"),
+            (1_798_761_599, "2026-12-31 23:59:59Z"),
+            (1_798_761_600, "2027-01-01 00:00:00Z"),
+        ] {
+            assert_eq!(utc(secs), text);
+        }
     }
 
     #[test]
