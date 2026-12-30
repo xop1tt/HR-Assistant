@@ -34,7 +34,7 @@ pip install pre-commit && pre-commit install   # gitleaks и базовые пр
 
 ## Тесты
 
-- Новая функция бэкенда приходит вместе с тестами в `backend/tests`, в том же pull request.
+- Новая функция приходит вместе с тестами в том же pull request: бэкенд — в `backend/tests`, интерфейс — в `frontend/tests`.
 - Исправление ошибки приходит с тестом, который без исправления падает, если ошибку можно так проверить.
 - Крупное изменение без новых или обновлённых тестов не принимается. Крупное: новая функция, смена поведения,
   API, схемы базы, подсчёта балла или обезличивания.
@@ -45,14 +45,14 @@ pip install pre-commit && pre-commit install   # gitleaks и базовые пр
 | Что | Где проверяет | Когда |
 | --- | --- | --- |
 | `pytest` в `backend/`: API, подсчёт балла, обезличивание, права, безопасность (база SQLite) | `backend` | каждый pull request |
-| сборка интерфейса со строгим `tsc` | `frontend` | каждый pull request |
+| `npm test` в `frontend/`: экраны целиком в jsdom с сервером в памяти, и сборка со строгим `tsc` | `frontend` | каждый pull request |
 | те же тесты на PostgreSQL, с миграциями и Row Level Security | `backend-postgres` | после слияния в `beta` и перед релизом в `main` |
 | `cargo test` в `desktop/src-tauri/` и сборка движка для Windows | `desktop`, `engine` | так же |
 | весь стенд в Docker, `scripts/smoke_test.py` | `stack` | так же |
 | фаззинг разбора резюме | `fuzz` | раз в неделю и перед релизом в `main` |
 
 Зелёная проверка значит, что прошли все тесты. Если она красная, откройте её журнал: в конце `pytest` перечисляет
-упавшие тесты строками `FAILED`. Один тест локально: `pytest tests/test_api.py -k имя`.
+упавшие тесты строками `FAILED`. Один тест локально: `pytest tests/test_api.py -k имя`, в интерфейсе — `npx vitest run tests/auth -t имя`.
 
 ## Стиль кода
 

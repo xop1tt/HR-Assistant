@@ -1,0 +1,81 @@
+import '@testing-library/jest-dom/vitest'
+import { cleanup, configure } from '@testing-library/react'
+import { afterEach, beforeEach, expect, vi } from 'vitest'
+import { server } from './server'
+
+// Чего нет в jsdom, но есть в браузере. Подмены минимальные: тесты проверяют поведение программы, а не вёрстку.
+configure({ asyncUtilTimeout: 4000 })
+
+/** Переходы и перезагрузки страницы: jsdom их не выполняет, поэтому записываем. */
+export const page = {
+  assigned: [] as string[], reloads: 0, onAssign: (_url: string) => {},
+  /** Другой адрес страницы: например, сервер по http внутри сети. */
+  address: {} as { protocol?: string; hostname?: string },
+}
+
+const realLocation = window.location
+// Пустая цель: у настоящего location методы неизменяемы, и прокси поверх него не дал бы их подменить.
+const locationProxy = new Proxy({} as Location, {
+  get(_, key) {
+    if (key === 'assign') return (url: string) => { page.assigned.push(url); page.onAssign(url) }
+    if (key === 'reload') return () => { page.reloads++ }
+    if (typeof key === 'string' && key in page.address) return page.address[key as keyof typeof page.address]
+    const value: unknown = Reflect.get(realLocation, key, realLocation)
+    return typeof value === 'function' ? value.bind(realLocation) : value
+  },
+  set: (_, key, value) => Reflect.set(realLocation, key, value, realLocation),
+})
+Object.defineProperty(globalThis, 'location', { configurable: true, value: locationProxy })
+
+/** Ответы на media-запросы: по ним программа узнаёт тему системы и просьбу убрать анимации. */
+export const media = {
+  matches: new Set<string>(),
+  listeners: new Map<string, Set<() => void>>(),
+  set(query: string, on: boolean) {
+    if (on) this.matches.add(query)
+    else this.matches.delete(query)
+    this.listeners.get(query)?.forEach((f) => f())
+  },
+}
+Object.defineProperty(globalThis, 'matchMedia', {
+  configurable: true, writable: true,
+  value: (query: string) => ({
+    get matches() { return media.matches.has(query) },
+    media: query,
+    addEventListener: (_: string, f: () => void) => {
+      const all = media.listeners.get(query) ?? new Set()
+      all.add(f)
+      media.listeners.set(query, all)
+    },
+    removeEventListener: (_: string, f: () => void) => { media.listeners.get(query)?.delete(f) },
+  }),
+})
+
+Element.prototype.scrollIntoView = () => {}
+Element.prototype.scrollTo = () => {}
+Element.prototype.animate = () => ({ cancel() {} }) as unknown as Animation
+// В jsdom нет раскладки: offsetParent всегда null, и окна считали бы все свои кнопки скрытыми.
+Object.defineProperty(HTMLElement.prototype, 'offsetParent', { configurable: true, get(this: HTMLElement) { return this.parentElement } })
+globalThis.print = () => {}
+if (!globalThis.CSS?.escape) Object.defineProperty(globalThis, 'CSS', { configurable: true, value: { escape: (s: string) => s.replace(/[^\w-]/g, '\\$&') } })
+
+beforeEach(() => {
+  server.reset()
+  vi.stubGlobal('fetch', server.fetch)
+})
+
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  const unexpected = [...server.unexpected]
+  page.assigned.length = 0
+  page.reloads = 0
+  page.onAssign = () => {}
+  page.address = {}
+  media.matches.clear()
+  localStorage.clear()
+  sessionStorage.clear()
+  for (const c of document.cookie.split('; ')) document.cookie = `${c.split('=')[0]}=; path=/; max-age=0`
+  realLocation.hash = ''
+  expect(unexpected, 'запросы, которых нет в tests/support/server.ts').toEqual([])
+})

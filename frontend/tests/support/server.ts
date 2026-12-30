@@ -1,0 +1,225 @@
+import * as data from './data'
+
+// Сервер программы в памяти: отвечает на те же адреса, что и настоящий, и помнит изменения.
+// Тест меняет db до запуска или переопределяет один ответ через server.on(...).
+
+export type Call = { method: string; path: string; query: URLSearchParams; body: unknown; headers: Headers }
+type Params = Record<string, string>
+type Handler = (c: Call, p: Params) => unknown
+
+class Reply { constructor(public status: number, public body?: unknown) {} }
+/** Ответ с кодом: reply(409, 'Уже есть') → {"detail": "Уже есть"}. */
+export const reply = (status: number, body?: unknown) => new Reply(status, typeof body === 'string' ? { detail: body } : body)
+
+let db = data.database()
+let extra = new Map<string, Handler>()
+let calls: Call[] = []
+
+const find = <T extends { id: string }>(list: T[], id: string | undefined) => {
+  const x = list.find((y) => y.id === id)
+  if (!x) throw reply(404, 'Не найдено')
+  return x
+}
+const drop = <T extends { id: string }>(list: T[], id: string | undefined) => {
+  find(list, id)
+  list.splice(list.findIndex((x) => x.id === id), 1)
+}
+const candidate = (id: string | undefined) => find(db.candidates, id)
+
+const ROUTES: Record<string, Handler> = {
+  'GET /auth/config': () => db.authConfig,
+  'GET /auth/me': () => db.user ?? reply(401, 'Войдите в программу'),
+  'POST /auth/login': (c) => {
+    const { password } = c.body as { password: string }
+    if (password !== data.PASSWORD) return reply(401, 'Неверный логин или пароль')
+    db.user = db.owner
+    return db.user
+  },
+  'POST /auth/logout': () => { db.user = null; return reply(204) },
+  'POST /auth/logout-all': () => { db.user = null; return reply(204) },
+  'POST /auth/register': (c) => { const b = c.body as { email: string }; db.user = { ...db.owner, email: b.email }; return db.user },
+  'POST /auth/join': (c) => ({ pending: true, organization_name: 'Ромашка', user: null, ...(c.body as object) }),
+  'POST /auth/password': () => reply(204),
+  'PATCH /auth/me': (c) => {
+    const b = c.body as { name?: string; login?: string }
+    db.user = { ...db.user!, ...(b.name !== undefined && { name: b.name }), ...(b.login !== undefined && { email: b.login }) }
+    return db.user
+  },
+  'POST /auth/local/setup': (c) => {
+    const b = c.body as { login: string; name: string }
+    db.user = { ...db.user!, email: b.login, name: b.name, setup_required: false }
+    return { recovery_code: 'AAAAA-BBBBB-CCCCC-DDDDD', user: db.user }
+  },
+  'POST /auth/recover': () => { db.user = db.owner; return { recovery_code: 'NEW11-NEW22-NEW33-NEW44', user: db.owner } },
+  'POST /auth/recovery-code': () => ({ recovery_code: 'EEEEE-FFFFF-GGGGG-HHHHH', user: db.user }),
+  'POST /auth/invite-info': () => ({ organization_name: 'Ромашка', role: 'recruiter', email: '', expires_at: data.NOW }),
+  'POST /auth/invite-accept': (c) => { const b = c.body as { email: string }; db.user = { ...db.owner, role: 'recruiter', email: b.email }; return db.user },
+
+  'PUT /me/avatar': () => ({ avatar_version: 3 }),
+  'DELETE /me/avatar': () => ({ avatar_version: 0 }),
+  'GET /me/prefs': () => db.prefs,
+  'PUT /me/prefs': (c) => { db.prefs = { ...db.prefs, ...(c.body as object) }; return db.prefs },
+  'PUT /me/background': () => { db.prefs = { ...db.prefs, background_version: 7, appearance: { ...db.prefs.appearance, bg_mode: 'image', bg_image: 'upload' } }; return db.prefs },
+  'DELETE /me/background': () => { db.prefs = { ...db.prefs, background_version: 0, appearance: { ...db.prefs.appearance, bg_image: 'graphite' } }; return db.prefs },
+
+  'GET /users': () => db.users,
+  'POST /users': (c) => { const u = { ...data.member('new'), ...(c.body as object) }; db.users.push(u); return u },
+  'PATCH /users/:id': (c, p) => Object.assign(find(db.users, p.id), c.body),
+  'POST /users/:id/approve': (_, p) => Object.assign(find(db.users, p.id), { signup_pending: false, is_active: true }),
+  'DELETE /users/:id/signup': (_, p) => { drop(db.users, p.id); return reply(204) },
+  'POST /users/:id/sessions/end': (_, p) => Object.assign(find(db.users, p.id), { active_sessions: 0 }),
+  'GET /users/invites': () => db.invites,
+  'POST /users/invites': (c) => {
+    const b = c.body as { role: 'admin' | 'recruiter'; email?: string }
+    const inv = { id: `i${db.invites.length + 1}`, role: b.role, email: b.email ?? '', created_at: data.NOW, expires_at: '2026-06-22T09:00:00Z', token: null }
+    db.invites.push(inv)
+    return { ...inv, token: 'tok-123' }
+  },
+  'DELETE /users/invites/:id': (_, p) => { drop(db.invites, p.id); return reply(204) },
+
+  'GET /vacancies': () => db.vacancies.map((v) => {
+    const list = db.candidates.filter((c) => c.vacancy_id === v.id)
+    return { id: v.id, title: v.title, created_at: v.created_at, candidates_total: list.length,
+      candidates_done: list.filter((c) => c.status === 'done').length, candidates_good: list.filter((c) => c.recommendation === 'good').length }
+  }),
+  'POST /vacancies': (c) => {
+    const b = c.body as { title: string; description: string; requirements: data.Req[] }
+    const v = { ...data.vacancy('v9', b.title), description: b.description, requirements: b.requirements.map((r, i) => ({ ...r, id: `n${i}`, position: i })) }
+    db.vacancies.push(v)
+    return v
+  },
+  'POST /vacancies/extract-requirements': () => ({ requirements: db.extracted }),
+  'GET /vacancies/:id': (_, p) => find(db.vacancies, p.id),
+  'PATCH /vacancies/:id': (c, p) => {
+    const b = c.body as { title?: string; requirements?: data.Req[] }
+    return Object.assign(find(db.vacancies, p.id), b, b.requirements && { requirements: b.requirements.map((r, i) => ({ ...r, id: `r${i + 1}`, position: i })) })
+  },
+  'DELETE /vacancies/:id': (_, p) => { drop(db.vacancies, p.id); return reply(204) },
+  'POST /vacancies/:id/duplicate': (_, p) => { const v = { ...find(db.vacancies, p.id), id: 'v8', title: `${find(db.vacancies, p.id).title} (копия)` }; db.vacancies.push(v); return v },
+  'POST /vacancies/:id/reanalyze': (_, p) => { const list = db.candidates.filter((c) => c.vacancy_id === p.id); list.forEach((c) => { c.stale = false }); return list },
+  'GET /vacancies/:id/summary': () => db.pool,
+  'POST /vacancies/:id/summary': () => { db.pool = { summary: data.poolSummary(), stale: false, pool: 3 }; return db.pool },
+  'GET /vacancies/:id/queue': () => db.queue,
+  'GET /vacancies/:id/matrix': (_, p) => data.matrix(find(db.vacancies, p.id), db.candidates),
+  'GET /vacancies/:id/candidates': (_, p) => db.candidates.filter((c) => c.vacancy_id === p.id),
+  'POST /vacancies/:id/candidates': (c, p) => {
+    const files = (c.body as FormData).getAll('files') as File[]
+    const added = files.map((f, i) => ({ ...data.candidate(`u${i}`, 'Новый Кандидат'), vacancy_id: p.id!, file_name: f.name }))
+    db.candidates.push(...added)
+    return { candidates: added, errors: [] }
+  },
+
+  'GET /candidates': () => db.candidates.map((c) => ({ ...c, vacancy_title: db.vacancies.find((v) => v.id === c.vacancy_id)?.title ?? '' })),
+  'GET /candidates/:id': (_, p) => candidate(p.id),
+  'PUT /candidates/:id/decision': (c, p) => Object.assign(candidate(p.id), { decision: (c.body as { decision: string | null }).decision }),
+  'PUT /candidates/:id/consent': (c, p) => {
+    const { consent } = c.body as { consent: 'unknown' | 'given' | 'withdrawn' }
+    if (consent === 'withdrawn') { drop(db.candidates, p.id); return null }
+    return Object.assign(candidate(p.id), { consent })
+  },
+  'POST /candidates/:id/reanalyze': (_, p) => Object.assign(candidate(p.id), { stale: false }),
+  'POST /candidates/:id/second-opinion': (_, p) => {
+    const c = candidate(p.id)
+    c.analysis!.result.second_opinion = data.secondOpinion()
+    return c
+  },
+  'GET /candidates/:id/chat': () => db.chat,
+  'POST /candidates/:id/chat': (c) => {
+    db.chat = [...db.chat, { role: 'user', text: (c.body as { message: string }).message, at: data.NOW }, { role: 'assistant', text: 'Проверьте срок работы в «Веге».', at: data.NOW, model: 'GigaChat-2' }]
+    return db.chat
+  },
+  'DELETE /candidates/:id/chat': () => { db.chat = []; return reply(204) },
+  'GET /candidates/:id/analyses': () => db.analyses,
+  'GET /candidates/:id/history': () => db.history,
+  'POST /candidates/:id/contacts': () => ({ contacts: db.contacts }),
+
+  'GET /today': () => db.today,
+  'GET /organization': () => db.organization,
+  'PATCH /organization': (c) => Object.assign(db.organization, c.body),
+  'GET /audit': () => db.audit,
+  'GET /organization/security': () => db.security,
+  'PATCH /organization/security': (c) => { db.security = { ...db.security, ...(c.body as object) }; return db.security },
+  'GET /reports/analytics': () => db.analytics,
+
+  'GET /ai/settings': () => db.ai,
+  'PUT /ai/settings': (c) => { db.ai = { ...db.ai, ...(c.body as object), source: 'organization' }; return db.ai },
+  'POST /ai/providers': (c) => { const p = { ...data.provider('p9'), ...(c.body as object) }; db.ai.providers.push(p); return p },
+  'PUT /ai/providers/:id': (c, p) => Object.assign(find(db.ai.providers, p.id), c.body),
+  'DELETE /ai/providers/:id': (_, p) => { drop(db.ai.providers, p.id); return reply(204) },
+  'GET /ai/providers/:id/models': () => db.models,
+  'POST /ai/providers/:id/test': () => ({ ok: true, message: 'Отвечает, 0,8 с' }),
+  'GET /ai/catalog': () => db.catalog,
+  'POST /ai/quick-connect': () => db.quickConnect,
+  'GET /ai/status': () => db.aiStatus,
+  'GET /ai/budget': () => db.budget,
+  'GET /ai/usage': () => db.usage,
+
+  'GET /sources/catalog': () => db.sourceCatalog,
+  'GET /sources': () => db.sources,
+  'POST /sources': (c) => { const s = { ...data.source('s9'), ...(c.body as object), connected: false, status: 'disconnected' as const }; db.sources.push(s); return s },
+  'PUT /sources/:id': (c, p) => Object.assign(find(db.sources, p.id), c.body),
+  'DELETE /sources/:id': (_, p) => { drop(db.sources, p.id); return reply(204) },
+  'GET /sources/enabled': () => db.sources.filter((s) => s.enabled).map((s) => ({ id: s.id, kind: s.kind, title: s.title, name: s.name,
+    connected: s.connected, status: s.status, status_error: s.status_error, default_area: s.options.default_area, contacts: s.options.contacts })),
+  'POST /sources/:id/connect': () => ({ url: 'https://hh.ru/oauth/authorize?state=hra1.x' }),
+  'POST /sources/:id/check': (_, p) => Object.assign(find(db.sources, p.id), { status: 'ok', status_error: '' }),
+  'POST /sources/:id/disconnect': (_, p) => Object.assign(find(db.sources, p.id), { connected: false, status: 'disconnected' }),
+  'POST /sources/oauth/complete': () => Object.assign(db.sources[0]!, { connected: true, status: 'ok' }),
+  'POST /vacancies/:id/sources/:sid/search': (c) => ({ ...db.found, page: (c.body as { page: number }).page }),
+  'POST /vacancies/:id/sources/:sid/import': (c) => ({ candidates: (c.body as { ids: string[] }).ids.map((id) => ({ ...data.candidate(id, 'Импорт Площадкин'), source: 'hh' })), errors: [] }),
+
+  'GET /transfer': () => db.transfer,
+  'POST /transfer': (c) => { db.transfer = { ...db.transfer, state: 'running', server: (c.body as { server_url: string }).server_url, vacancies_total: 2, candidates_total: 5 }; return db.transfer },
+}
+
+// Точный адрес важнее шаблона: /users/invites — не /users/:id.
+function match(key: string, method: string, path: string): Params | null {
+  const [m, pattern = ''] = key.split(' ')
+  if (m !== method) return null
+  const a = pattern.split('/'), b = path.split('/')
+  if (a.length !== b.length) return null
+  const p: Params = {}
+  for (const [i, part] of a.entries()) {
+    if (part.startsWith(':')) p[part.slice(1)] = decodeURIComponent(b[i]!)
+    else if (part !== b[i]) return null
+  }
+  return p
+}
+function route(method: string, path: string): [Handler, Params] | null {
+  const all = [...extra.entries(), ...Object.entries(ROUTES)]
+  for (const exact of [true, false]) {
+    for (const [key, f] of all) {
+      const p = key.includes(':') === !exact ? match(key, method, path) : null
+      if (p) return [f, p]
+    }
+  }
+  return null
+}
+
+export const server = {
+  get db() { return db },
+  /** Запросы, на которые сервер не умеет отвечать: тест с ними не проходит. */
+  unexpected: [] as string[],
+  reset() { db = data.database(); extra = new Map(); calls = []; this.unexpected.length = 0 },
+  /** Другой ответ на один адрес: server.on('GET /today', () => reply(500, 'Сбой')). */
+  on(key: string, f: Handler) { extra.set(key, f) },
+  /** Сделанные запросы: calls('PUT /me/prefs'). Без аргумента — все. */
+  calls(key?: string): Call[] { return key ? calls.filter((c) => match(key, c.method, c.path)) : calls },
+  /** Тело последнего запроса на адрес. */
+  sent(key: string): unknown { return this.calls(key).at(-1)?.body },
+  fetch: async (input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> => {
+    const url = new URL(String(input), 'http://localhost')
+    const method = init.method ?? 'GET'
+    const path = url.pathname.replace(/^\/api/, '')
+    const body: unknown = typeof init.body === 'string' ? JSON.parse(init.body) : init.body
+    const call = { method, path, query: url.searchParams, body, headers: new Headers(init.headers) }
+    calls.push(call)
+    const hit = route(method, path)
+    if (!hit) { server.unexpected.push(`${method} ${path}`); return Response.json({ detail: 'Нет такого адреса' }, { status: 404 }) }
+    let out: unknown
+    try { out = await hit[0](call, hit[1]) } catch (e) { if (!(e instanceof Reply)) throw e; out = e }
+    if (out instanceof Response) return out
+    const r = out instanceof Reply ? out : new Reply(200, out)
+    return r.status === 204 ? new Response(null, { status: 204 }) : Response.json(structuredClone(r.body ?? null), { status: r.status })
+  },
+}
