@@ -1,0 +1,15 @@
+# Конфигурация DeepSource: статический анализ на стороне сервиса.
+# https://docs.deepsource.com/docs/config-reference
+version = 1
+
+[[analyzers]]
+name = "python"
+
+[[analyzers]]
+name = "javascript"
+
+[[analyzers]]
+name = "rust"
+
+[[analyzers]]
+name = "secrets"
