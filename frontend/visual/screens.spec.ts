@@ -28,20 +28,32 @@ const SCREENS: { name: string; hash: string; ready: string }[] = [
 ]
 
 // Что axe нашёл при первом запуске. Любое другое нарушение роняет проверку; исправили место — удалите строку.
-const KNOWN: Record<string, string[]> = {
-  // Белый текст на голубом акценте и ссылка на жёлтой плашке: в тёмной теме контраст ниже 4,5.
-  'color-contrast': ['.avatar', '.btn', '.primary', '.no-print.row > .primary.btn', '.row > .primary.btn', '.stale-box > .btn-link', 'a',
-    'form[data-set="invite"] > .req-edit > .primary.btn[type="submit"]', 'form[data-set="add-user"] > .req-edit > .primary.btn[type="submit"]'],
+const KNOWN_EVERYWHERE = [
   // aria-label не повторяет видимую надпись: голосовое управление не находит кнопку по ней.
-  'label-content-name-mismatch': ['.search-btn', '.me-btn'],
-  // «Файл резюме» отличается от соседнего текста только цветом.
-  'link-in-text-block': ['a[href$="file"]'],
+  'label-content-name-mismatch: .search-btn', 'label-content-name-mismatch: .me-btn',
+]
+// Белый текст на голубом акценте и ссылка на цветной плашке: контраст ниже 4,5.
+// «Файл резюме» (link-in-text-block) отличается от соседнего текста только цветом.
+const FILE_LINK = 'link-in-text-block: a[href$="file"]'
+const KNOWN: Record<string, string[]> = {
+  'today-dark': ['color-contrast: .primary'],
+  'vacancies-dark': ['color-contrast: .btn'],
+  'vacancy-dark': ['color-contrast: .primary', 'color-contrast: .stale-box > .btn-link', 'color-contrast: a'],
+  'vacancy-light': ['color-contrast: a'],
+  'vacancy-overview-dark': ['color-contrast: .primary', 'color-contrast: .stale-box > .btn-link'],
+  'dossier-dark': [FILE_LINK],
+  'dossier-light': [FILE_LINK],
+  'triage-dark': ['color-contrast: .no-print.row > .primary.btn', FILE_LINK],
+  'triage-light': [FILE_LINK],
+  'settings-ai-dark': ['color-contrast: .row > .primary.btn'],
+  'settings-users-dark': ['color-contrast: form[data-set="invite"] > .req-edit > .primary.btn[type="submit"]',
+    'color-contrast: form[data-set="add-user"] > .req-edit > .primary.btn[type="submit"]'],
 }
 
-async function violations(page: Page): Promise<string[]> {
+async function violations(page: Page, screen: string, theme: string): Promise<string[]> {
+  const known = new Set([...KNOWN_EVERYWHERE, ...(theme === 'dark' ? ['color-contrast: .avatar'] : []), ...(KNOWN[`${screen}-${theme}`] ?? [])])
   const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  return found.violations.flatMap((v) => v.nodes.map((n) => n.target.join(' '))
-    .filter((target) => !KNOWN[v.id]?.includes(target)).map((target) => `${v.id}: ${target} (${v.helpUrl})`))
+  return found.violations.flatMap((v) => v.nodes.map((n) => `${v.id}: ${n.target.join(' ')}`)).filter((x) => !known.has(x))
 }
 
 async function open(page: Page, hash: string, theme: 'dark' | 'light') {
@@ -67,7 +79,7 @@ for (const theme of ['dark', 'light'] as const) {
       await expect(page.getByText(s.ready).filter({ visible: true }).first()).toBeVisible()
       await page.waitForLoadState('networkidle')
       await page.screenshot({ path: `out/screens/${s.name}-${theme}.png`, animations: 'disabled', caret: 'hide' })
-      expect(await violations(page)).toEqual([])
+      expect(await violations(page, s.name, theme)).toEqual([])
       expect(await page.evaluate(async () => (await window.hraServer).unexpected)).toEqual([])
     })
   }

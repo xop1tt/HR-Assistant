@@ -4,7 +4,7 @@ name: Visual
 # Не обязателен для слияния: решение по снимкам принимает человек.
 on:
   push:
-    branches: [beta]   # снимки beta — образец, с которым сравниваются PR
+    branches: [main, beta]   # снимки этих веток — образец, с которым сравниваются PR в них
   pull_request:
     branches: [main, beta]
     paths: ["frontend/**", ".github/workflows/visual.yml"]
