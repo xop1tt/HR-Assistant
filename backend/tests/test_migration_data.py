@@ -7,11 +7,11 @@ import json
 import uuid
 from datetime import UTC, datetime
 
+import alembic.command
+import alembic.script
 import pytest
-from alembic.script import ScriptDirectory
-from sqlalchemy import JSON, Boolean, DateTime, MetaData, create_engine, func, inspect, make_url, select, text
+from sqlalchemy import JSON, Boolean, DateTime, MetaData, create_engine, func, inspect, make_url, select, table, text
 
-from alembic import command
 from app.config import get_settings
 from app.db import engine
 from app.migrations import alembic_config, upgrade_db
@@ -29,20 +29,21 @@ def empty_db(tmp_path):
     if engine.dialect.name != "postgresql":
         yield f"sqlite:///{tmp_path}/old.db"
         return
+    import psycopg
+    from psycopg import sql
+
     admin_url = make_url(get_settings().migrations_database_url)
     name = f"hra_mig_{uuid.uuid4().hex[:10]}"
-    admin = create_engine(admin_url, isolation_level="AUTOCOMMIT")
-    with admin.connect() as c:
-        c.execute(text(f"create role {name} login password '{name}'"))
-        c.execute(text(f"create database {name} owner {name}"))
-    try:
-        yield admin_url.set(username=name, password=name, database=name).render_as_string(hide_password=False)
-    finally:
-        with admin.connect() as c:
-            c.execute(text(f"drop database {name} with (force)"))
-            c.execute(text(f"drop owned by {name}"))
-            c.execute(text(f"drop role {name}"))
-        admin.dispose()
+    who = sql.Identifier(name)
+    with psycopg.connect(admin_url.set(drivername="postgresql").render_as_string(hide_password=False), autocommit=True) as admin:
+        admin.execute(sql.SQL("create role {} login password {}").format(who, sql.Literal(name)))
+        admin.execute(sql.SQL("create database {} owner {}").format(who, who))
+        try:
+            yield admin_url.set(username=name, password=name, database=name).render_as_string(hide_password=False)
+        finally:
+            admin.execute(sql.SQL("drop database {} with (force)").format(who))
+            admin.execute(sql.SQL("drop owned by {}").format(who))
+            admin.execute(sql.SQL("drop role {}").format(who))
 
 
 def _blank(column):
@@ -91,7 +92,7 @@ def _fill(url: str) -> dict[str, int]:
 
 @pytest.mark.parametrize("revision", OLD)
 def test_old_database_is_upgraded_without_losses(empty_db, revision):
-    command.upgrade(alembic_config(empty_db), revision)
+    alembic.command.upgrade(alembic_config(empty_db), revision)
     before = _fill(empty_db)
     assert before["candidates"] == before["analyses"] == before["audit_events"] == 1
 
@@ -102,7 +103,7 @@ def test_old_database_is_upgraded_without_losses(empty_db, revision):
         with new.connect() as c:
             if new.dialect.name == "postgresql":
                 c.execute(text("select set_config('app.organization_id', :o, true)"), {"o": ORG})
-            after = {n: c.scalar(text(f"select count(*) from {n}")) for n in before}
+            after = {n: c.scalar(select(func.count()).select_from(table(n))) for n in before}
             cand = c.execute(text("select display_name, raw_text, decision, decided_by from candidates")).one()
             result = c.scalar(text("select result from analyses"))
             head = c.scalar(text("select version_num from alembic_version"))
@@ -110,7 +111,7 @@ def test_old_database_is_upgraded_without_losses(empty_db, revision):
         assert tuple(cand) == ("Тест Тестов", "Опыт 1С", "invite", USER)
         result = json.loads(result) if isinstance(result, str) else result
         assert result["requirements"][0]["status"] == "yes"
-        assert head == ScriptDirectory.from_config(alembic_config(empty_db)).get_current_head()
+        assert head == alembic.script.ScriptDirectory.from_config(alembic_config(empty_db)).get_current_head()
         assert "chat" in {x["name"] for x in inspect(new).get_columns("candidates")}
     finally:
         new.dispose()

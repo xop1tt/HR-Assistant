@@ -1,3 +1,12 @@
+import time
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
+
+import pytest
+from sqlalchemy import select, text
+
+from app.db import SessionLocal, engine, set_org
+from app.models import Candidate, Vacancy
 from tests.conftest import first
 
 
@@ -122,6 +131,61 @@ def test_duplicate_resume_is_not_uploaded_twice(client, fixture_text, fixture_by
     v2 = _create_vacancy(client, fixture_text)
     other = client.post(f"/api/vacancies/{v2['id']}/candidates", files=[("files", ("k.txt", good, "text/plain"))]).json()
     assert len(other["candidates"]) == 1
+
+
+def test_same_resume_from_two_uploads_at_once_is_saved_once(client, fixture_text, fixture_bytes, monkeypatch):
+    """Двойное нажатие: вторая загрузка проходит целиком, пока первая ещё разбирает тот же файл."""
+    from app.api import routes
+    from app.services import retention
+
+    url = f"/api/vacancies/{_create_vacancy(client, fixture_text)['id']}/candidates"
+    files = [("files", ("k.txt", fixture_bytes("resume_good.txt"), "text/plain"))]
+    real, deleted, inner = routes.anonymize, [], []
+
+    def slow(text):
+        if not inner:  # первая загрузка уже проверила повторы и ещё ничего не записала
+            inner.append(None)
+            inner.append(client.post(url, files=files).json())
+        return real(text)
+
+    monkeypatch.setattr(routes, "anonymize", slow)
+    def broken(key):
+        deleted.append(key)
+        raise OSError("хранилище недоступно")
+
+    monkeypatch.setattr(retention, "get_storage", lambda: SimpleNamespace(delete=broken))
+    late = client.post(url, files=files)
+    assert late.status_code == 201, late.text
+    assert len(inner[1]["candidates"]) == 1
+    assert late.json()["candidates"] == [] and "уже загружено" in late.json()["errors"][0]["error"]
+    assert len(client.get(url).json()) == 1
+    assert len(deleted) == 1  # файл непринятой копии удаляется, а сбой хранилища не портит уже готовый ответ
+
+
+@pytest.mark.skipif(engine.dialect.name != "postgresql", reason="нужен PostgreSQL")
+def test_upload_waits_for_another_server_process(client, fixture_text, fixture_bytes, monkeypatch):
+    """Второй процесс сервера уже пишет то же резюме, но ещё не закончил: сверка повторов дожидается его."""
+    from app.services.extraction import extract_text, text_fingerprint
+
+    vacancy = _create_vacancy(client, fixture_text)["id"]
+    org = client.get("/api/auth/me").json()["organization_id"]
+    data = fixture_bytes("resume_good.txt")
+    files = [("files", ("k.txt", data, "text/plain"))]
+    waiting = text("select count(*) from pg_locks where not granted")
+    with SessionLocal() as other, ThreadPoolExecutor(1) as pool:
+        set_org(other, org)
+        other.execute(select(Vacancy.id).where(Vacancy.id == vacancy).with_for_update(key_share=True))
+        other.add(Candidate(organization_id=org, vacancy_id=vacancy, file_name="k.txt", storage_key="x", display_name="Копия",
+                            raw_text="", anonymized_text="", text_hash=text_fingerprint(extract_text(data, "k.txt")), status="done"))
+        other.flush()
+        upload = pool.submit(client.post, f"/api/vacancies/{vacancy}/candidates", files=files)
+        deadline = time.monotonic() + 20
+        while not other.scalar(waiting) and not upload.done():
+            assert time.monotonic() < deadline
+            time.sleep(0.05)
+        other.commit()
+        body = upload.result(20).json()
+    assert body["candidates"] == [] and "уже загружено (Алексей Королёв)" in body["errors"][0]["error"]
 
 
 def test_upload_does_not_lock_the_database_while_files_are_parsed(client, fixture_text, fixture_bytes, monkeypatch):

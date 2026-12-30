@@ -21,7 +21,7 @@ from ..services import analysis as analysis_service
 from ..services.anonymize import anonymize
 from ..services.extraction import ExtractionError, extract_text, text_fingerprint
 from ..services.quotes import locate_all
-from ..services.retention import delete_candidate_data
+from ..services.retention import delete_candidate_data, delete_file
 from ..services.zipupload import MAX_FILES, ZIP_MAX_BYTES, ZipError, unpack_zip
 from ..services.zipupload import safe_name as _safe_name
 from ..storage import get_storage
@@ -198,6 +198,21 @@ def delete_vacancy(vacancy_id: str, c: Annotated[Ctx, Depends(admin_ctx)]):
     return Response(status_code=204)
 
 
+def _drop_late(c: Ctx, vacancy_id: str, created: list[Candidate], errors: list[s.UploadError]) -> list[Candidate]:
+    """Пока разбирались файлы, ту же пачку могла записать вторая загрузка (двойное нажатие): сверяемся ещё раз.
+    Две записи в одну вакансию ждут друг друга: в SQLite пишет кто-то один и до commit здесь нет await, а в PostgreSQL,
+    где процессов сервера может быть несколько, вакансия запирается до commit (вставке кандидатов из других мест это не мешает)."""
+    c.db.execute(select(Vacancy.id).where(Vacancy.id == vacancy_id).with_for_update(key_share=True))
+    known = set(c.db.scalars(select(Candidate.text_hash).where(
+        Candidate.organization_id == c.org, Candidate.vacancy_id == vacancy_id,
+        Candidate.text_hash.in_([x.text_hash for x in created]))))
+    late = [x for x in created if x.text_hash in known]
+    for x in late:
+        created.remove(x)
+        errors.append(s.UploadError(file_name=x.file_name, error=f"Это резюме уже загружено ({x.display_name})"))
+    return late
+
+
 @router.post("/vacancies/{vacancy_id}/candidates", response_model=s.UploadOut, status_code=201)
 async def upload_candidates(vacancy_id: str, background: BackgroundTasks, files: Annotated[list[UploadFile], File()],
                             c: Annotated[Ctx, Depends(ctx)]):
@@ -267,12 +282,15 @@ async def upload_candidates(vacancy_id: str, background: BackgroundTasks, files:
     # Запись — одной короткой транзакцией после разбора всех файлов: в SQLite она запирает базу. Начатая раньше,
     # она на всё время разбора (сканы — минуты) не давала бы сохранить решение, а вторая загрузка, ожидая
     # замок в цикле событий, останавливала бы весь сервер: освободить замок первой было бы некому.
+    late = _drop_late(c, v.id, created, errors)
     c.db.add_all(created)
     c.db.flush()
     queued = [jobs.enqueue(c.db, c.org, "analyze_candidate", {"candidate_id": x.id, "user_id": c.user.id}) for x in created]
     audit(c.db, c.org, c.user.id, "candidate.upload", "vacancy", v.id, count=len(created))
     c.db.commit()
     jobs.dispatch(background, queued)
+    for x in late:
+        await run_in_threadpool(delete_file, x.storage_key)
     return s.UploadOut(candidates=[_cand_out(x) for x in created], errors=errors)
 
 

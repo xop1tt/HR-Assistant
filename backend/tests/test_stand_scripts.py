@@ -20,37 +20,43 @@ def script(monkeypatch):
         sys.modules.pop(name, None)
 
 
-def _report(folder: Path, *alerts: tuple[str, int], sites: bool = True) -> str:
+def _report(folder: Path, *alerts: tuple[str, int], sites: bool = True) -> None:
+    """Одинаковые отчёты по страницам и по API."""
     where = [{"method": "GET", "uri": "/x"}]
     listed = [{"name": name, "riskcode": str(risk), "riskdesc": "риск", "instances": where} for name, risk in alerts]
-    (folder / "report.json").write_text(json.dumps({"site": [{"alerts": listed}] if sites else []}), encoding="utf-8")
-    return "report.json"
+    for name in ("ui.json", "api-report.json"):
+        (folder / name).write_text(json.dumps({"site": [{"alerts": listed}] if sites else []}), encoding="utf-8")
 
 
-def test_zap_gets_real_ids_and_a_live_session(app, stand, script, tmp_path):  # noqa: F811
+def test_zap_gets_real_ids_and_a_live_session(app, stand, script, tmp_path, monkeypatch):  # noqa: F811
     zap = script("zap_target")
     base = stand.rstrip("/")
     (tmp_path / "openapi.json").write_text(json.dumps(app.openapi()), encoding="utf-8")
-    zap.prepare(base, tmp_path / "openapi.json", tmp_path / "out")
-    spec = json.loads((tmp_path / "out" / "api.json").read_text(encoding="utf-8"))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("sys.argv", ["zap_target.py", "prepare", base])
+    zap.main()
+    spec = json.loads((tmp_path / "api.json").read_text(encoding="utf-8"))
     assert spec["servers"] == [{"url": base}]
     assert "post" not in spec["paths"]["/api/auth/logout"]  # иначе проверка вышла бы из системы сама
     params = {p["name"]: p["example"] for p in spec["paths"]["/api/candidates/{candidate_id}"]["get"]["parameters"] if "example" in p}
     client = zap.Client(base)
-    cookie = {"Cookie": (tmp_path / "out" / "cookie").read_text(encoding="utf-8")}
+    cookie = {"Cookie": (tmp_path / "cookie").read_text(encoding="utf-8")}
     assert client.request("GET", f"/api/candidates/{params['candidate_id']}", headers=cookie)[0] == 200
-    conf = (tmp_path / "out" / "zap.conf").read_text(encoding="utf-8")
+    conf = (tmp_path / "zap.conf").read_text(encoding="utf-8")
     assert cookie["Cookie"] in conf and "replacer.full_list(1).matchstr=X-Requested-With" in conf
 
     accepted = next(iter(zap.ACCEPTED))
-    zap.verify(base, tmp_path / "out", [_report(tmp_path / "out", (accepted, 2), ("Сведения", 0))])
+    _report(tmp_path, (accepted, 2), ("Сведения", 0))
+    zap.verify(base, tmp_path)
+    _report(tmp_path, (accepted, 2), ("SQL Injection", 3))
     with pytest.raises(SystemExit, match="ничего нового"):
-        zap.verify(base, tmp_path / "out", [_report(tmp_path / "out", (accepted, 2), ("SQL Injection", 3))])
+        zap.verify(base, tmp_path)
+    _report(tmp_path, sites=False)
     with pytest.raises(SystemExit, match="ZAP обошёл стенд"):
-        zap.verify(base, tmp_path / "out", [_report(tmp_path / "out", sites=False)])
-    (tmp_path / "out" / "cookie").write_text("hra_session=устарел".encode().hex(), encoding="utf-8")
+        zap.verify(base, tmp_path)
+    (tmp_path / "cookie").write_text("hra_session=устарел".encode().hex(), encoding="utf-8")
     with pytest.raises(SystemExit, match="от имени вошедшего"):
-        zap.verify(base, tmp_path / "out", [])
+        zap.verify(base, tmp_path)
 
 
 @pytest.fixture
@@ -80,3 +86,45 @@ def test_load_thresholds(load, capsys):
     assert "GET /today: 95% за 5000 мс, порог 800 мс" in capsys.readouterr().out
     assert load.resume(3) != load.resume(3)  # каждый вызов уникален (uuid) — сервер не счёл бы их повторами
     assert b"person1@example.com" in load.resume(1)  # адрес кандидата из резюме на месте
+
+
+class _Reply:
+    """Ответ сервера в том виде, в каком его видит сценарий Locust."""
+    ok = True
+
+    def __init__(self, body, failures: list[str]):
+        self.json, self.failure = lambda: body, failures.append
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return None
+
+
+@pytest.mark.parametrize(("accepted", "statuses", "expected"), [
+    (8, ["done"] * 8, []),
+    (7, ["done"] * 7, ["принято не всё: ['файл не принят']"]),
+    (8, ["done"] * 7 + ["error"], ["не проанализированы"]),
+])
+def test_load_notices_lost_resumes(load, accepted, statuses, expected):
+    """Сервер отвечает 201 и на пачку, из которой принял не всё: сценарий обязан это заметить."""
+    failures: list[str] = []
+    rows = [{"id": str(i), "status": s} for i, s in enumerate(statuses)]
+    upload = {"id": "v", "candidates": rows[:accepted], "errors": ["файл не принят"] * (8 - accepted)}
+    user = load.Recruiter()
+    user.client = SimpleNamespace(headers={}, post=lambda *_a, **_k: _Reply(upload, failures), get=lambda *_a, **_k: _Reply(rows, failures))
+
+    def fire(exception, **_):
+        if exception:
+            failures.append(str(exception))
+
+    user.environment = SimpleNamespace(events=SimpleNamespace(request=SimpleNamespace(fire=fire)))
+    user.on_start()
+    assert len(failures) == len(expected) and all(text in got for text, got in zip(expected, failures, strict=True))
+    assert user.candidates == [r["id"] for r in rows]
+    user.open_vacancy()
+    assert len(failures) == len(expected)
+    user.candidates = ["чужой"]
+    user.open_vacancy()
+    assert failures[-1] == "в списке не те кандидаты"
