@@ -170,8 +170,8 @@ async def upload_background(file: Annotated[UploadFile, File()], c: Annotated[Ct
     ap.update(bg_mode="image", bg_image="upload")
     raw["appearance"] = ap
     c.user.prefs = raw
-    c.db.commit()
     audit(c.db, c.org, c.user.id, "user.background", "user", c.user.id, bytes=len(webp))
+    c.db.commit()
     return _out(raw)
 
 

@@ -25,6 +25,7 @@ EN: dict[str, str] = {
     "API-ключ": "API key",
     "Ключ из личного кабинета Cloud.ru.": "The key from your Cloud.ru account.",
     "В сети компании": "Inside the company network",
+    "В тексте есть недопустимые символы": "The text contains characters that are not allowed",
     "Нейросеть работает у вас, без интернета. Ollama должна быть уже установлена.":
         "AI runs on your side, without the internet. Ollama must already be installed.",
     "Ключ": "Key",

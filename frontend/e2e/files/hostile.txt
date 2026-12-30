@@ -1,0 +1,6 @@
+<img src=x onerror="window.pwned=1"> Кузьма Дрожжин
+email: kuzma@example.com
+
+Опыт работы
+ООО «Бета», разработчик, 2019–2024
+Коммерческая разработка на Python 5 лет <script>window.pwned=2</script> и "><svg onload=window.pwned=3>

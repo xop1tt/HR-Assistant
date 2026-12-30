@@ -25,7 +25,8 @@ FIXTURE = Path(__file__).resolve().parent.parent / "backend" / "tests" / "fixtur
 class Client:
     def __init__(self, base: str):
         self.base = base.rstrip("/")
-        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        self.jar = http.cookiejar.CookieJar()
+        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
 
     def request(self, method: str, path: str, body: bytes | None = None, headers: dict | None = None,
                 expect: int | tuple = 200):

@@ -7,6 +7,7 @@ backend/.env
 backend/config/ai_providers.json
 node_modules/
 frontend/dist/
+*.tsbuildinfo
 coverage/
 .coverage
 coverage.xml
@@ -14,6 +15,7 @@ coverage.xml
 .env
 deploy/backups/
 deploy/*.log
+backend/quality-report.json
 backend/app/VERSION
 desktop/dist/
 desktop/src-tauri/target/
