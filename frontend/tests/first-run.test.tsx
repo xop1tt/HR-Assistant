@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { button, heading, openApp, press } from './support/app'
 import { PASSWORD } from './support/data'
 import { reply, server } from './support/server'
+import { must } from './support/must'
+import { noop } from '../src/noop'
 
 const field = (label: string | RegExp) => screen.findByLabelText(label)
 const image = () => new File(['png'], 'я.png', { type: 'image/png' })
@@ -32,7 +34,7 @@ describe('мастер первого запуска', () => {
     await press(user, 'Дальше')
 
     await heading('Фото')
-    await user.upload(document.querySelector<HTMLInputElement>('input[type=file]')!, image())
+    await user.upload(must(document.querySelector<HTMLInputElement>('input[type=file]')), image())
     await button('Заменить фото')
     await press(user, 'Убрать')
     await press(user, 'Пропустить')
@@ -65,7 +67,7 @@ describe('мастер первого запуска', () => {
     await user.click(await field(/Я сохранил/))
     await press(user, 'Дальше')
     server.on('PUT /me/avatar', () => reply(413, 'Файл больше 5 МБ'))
-    await user.upload(document.querySelector<HTMLInputElement>('input[type=file]')!, image())
+    await user.upload(must(document.querySelector<HTMLInputElement>('input[type=file]')), image())
     expect(await screen.findByRole('alert')).toHaveTextContent('Файл больше 5 МБ')
     await press(user, 'Пропустить')
     expect(await screen.findByText(/ИИ уже подключён/)).toBeVisible()
@@ -98,11 +100,11 @@ describe('код восстановления', () => {
 
     let saved: Blob | undefined
     URL.createObjectURL = (b) => { saved = b as Blob; return 'blob:x' }
-    URL.revokeObjectURL = () => {}
-    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    URL.revokeObjectURL = noop
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(noop)
     await press(user, 'Сохранить в файл')
     expect(click).toHaveBeenCalledOnce()
-    expect(await saved!.text()).toMatch(/Логин: anna\r\nКод: EEEEE-FFFFF-GGGGG-HHHHH/)
+    expect(await must(saved).text()).toMatch(/Логин: anna\r\nКод: EEEEE-FFFFF-GGGGG-HHHHH/)
     await user.click(await field(/Я сохранил/))
     await press(user, 'Готово')
     await button('Выпустить новый код')

@@ -26,22 +26,25 @@ export function RejectDialog({ name, onConfirm, onCancel }: {
   }, [onCancel])
   const submit = (e: React.FormEvent) => { e.preventDefault(); if (reason) onConfirm(reason, comment.trim()) }
 
+  const reasons = (
+    <fieldset className="reasons">
+      <legend className="sr-only">{tr('Причина отказа')}</legend>
+      {REJECT_REASONS.map((r, i) => (
+        <label key={r.id} className={reason === r.id ? 'reason on' : 'reason'}>
+          <input ref={i === 0 ? first : undefined} type="radio" name="reason" value={r.id}
+            checked={reason === r.id} onChange={() => setReason(r.id)} />
+          {r.label}
+        </label>
+      ))}
+    </fieldset>
+  )
   return (
     <div className="wizard" role="dialog" aria-modal="true" aria-labelledby="rej-title" onClick={(e) => { if (e.target === e.currentTarget) onCancel() }}>
       <form className="wizard-card narrow" onSubmit={submit}>
         <header className="wizard-head"><h1 id="rej-title">{tr`Отказ: ${name}`}</h1></header>
         <div className="wizard-body stack-s">
           <p className="muted small" style={{ margin: 0 }}>{tr('Причина нужна для журнала и отчётов. Кандидату ничего не отправляется.')}</p>
-          <fieldset className="reasons">
-            <legend className="sr-only">{tr('Причина отказа')}</legend>
-            {REJECT_REASONS.map((r, i) => (
-              <label key={r.id} className={reason === r.id ? 'reason on' : 'reason'}>
-                <input ref={i === 0 ? first : undefined} type="radio" name="reason" value={r.id}
-                  checked={reason === r.id} onChange={() => setReason(r.id)} />
-                {r.label}
-              </label>
-            ))}
-          </fieldset>
+          {reasons}
           <label className="stack-s small">{tr('Комментарий (необязательно)')}
             <textarea rows={2} maxLength={300} value={comment} onChange={(e) => setComment(e.target.value)}
               placeholder={tr('Например: нет опыта с высокой нагрузкой')} />

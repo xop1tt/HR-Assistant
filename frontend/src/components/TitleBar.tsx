@@ -25,7 +25,7 @@ const WIN = {
 const Glyph = ({ d }: { d: string }) => <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d={d} fill="none" stroke="currentColor" /></svg>
 
 function WinControls() {
-  const max = !!useDesktop()?.maximized
+  const max = Boolean(useDesktop()?.maximized)
   return (
     <div className="win-controls">
       <button aria-label={tr('Свернуть окно')} title={tr('Свернуть окно')} onClick={() => desktopCommand('win', { op: 'minimize' })}><Glyph d={WIN.min} /></button>

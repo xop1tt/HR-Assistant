@@ -1,4 +1,5 @@
 import { LANG, tr } from '../i18n'
+import { useRowKeys } from '../keys'
 import { HELP } from '../help'
 import { Info } from './Info'
 import type { Kind, RequirementIn } from '../types'
@@ -76,23 +77,23 @@ const [EXP_RE, LANG_RE, EDU_RE] = LANG === 'en' ? [
 
 /** Список требований → черновик: строки, которые мы сами собрали из полей, снова становятся полями. */
 export function fromRequirements(reqs: RequirementIn[]): RequirementDraft {
-  const d = emptyDraft()
+  const draft = emptyDraft()
   let exp = false, edu = false
   for (const r of reqs) {
-    const m = { kind: r.kind, weight: r.weight ?? 1 }
+    const own = { kind: r.kind, weight: r.weight ?? 1 }
     const text = r.text.trim()
-    let x: RegExpMatchArray | null
-    if (!exp && (x = text.match(EXP_RE)) && Number(x[1]) > 0) {
-      d.experience = { years: Number(x[1]), area: x[2] ?? '', ...m }
+    let match: RegExpMatchArray | null
+    if (!exp && (match = text.match(EXP_RE)) && Number(match[1]) > 0) {
+      draft.experience = { years: Number(match[1]), area: match[2] ?? '', ...own }
       exp = true
-    } else if ((x = text.match(LANG_RE)) && x[1]) {
-      d.languages.push({ name: x[1], level: x[2] ?? 'native', ...m })
-    } else if (!edu && (x = text.match(EDU_RE)) && x[1] && EDUCATION.includes(x[1])) {
-      d.education = { level: x[1], field: x[2] ?? '', ...m }
+    } else if ((match = text.match(LANG_RE)) && match[1]) {
+      draft.languages.push({ name: match[1], level: match[2] ?? 'native', ...own })
+    } else if (!edu && (match = text.match(EDU_RE)) && match[1] && EDUCATION.includes(match[1])) {
+      draft.education = { level: match[1], field: match[2] ?? '', ...own }
       edu = true
-    } else d.custom.push({ ...r, weight: r.weight ?? 1 })
+    } else draft.custom.push({ ...r, weight: r.weight ?? 1 })
   }
-  return d
+  return draft
 }
 
 function MetaSelects<T extends Meta>({ value, onChange, weights, label, off }: {
@@ -111,6 +112,43 @@ function MetaSelects<T extends Meta>({ value, onChange, weights, label, off }: {
   </>
 }
 
+interface BasicRowProps<T extends Meta> { value: T; cls: string; weights: boolean; onChange: (patch: Partial<T>) => void }
+
+function ExperienceRow({ value, cls, weights, onChange }: BasicRowProps<Experience>) {
+  const yearOptions = YEARS.includes(value.years) || value.years === 0 ? YEARS : [...YEARS, value.years].toSorted((a, b) => a - b)
+  return (
+    <div className={cls}>
+      <span className="req-label">{tr('Опыт работы')}</span>
+      <div className="req-controls">
+        <select aria-label={tr('Опыт работы')} value={value.years} onChange={(e) => onChange({ years: Number(e.target.value) })}>
+          <option value={0}>{tr('не требуется')}</option>
+          {yearOptions.map((y) => <option key={y} value={y}>{tr`от ${y} ${plural(y, 'года', 'лет', 'лет')}`}</option>)}
+        </select>
+        <input aria-label={tr('Область опыта')} placeholder={tr('область, если важна')} value={value.area} disabled={!value.years}
+          onChange={(e) => onChange({ area: e.target.value })} />
+      </div>
+      <MetaSelects value={value} weights={weights} label={tr('Опыт работы')} off={!value.years} onChange={onChange} />
+    </div>
+  )
+}
+
+function EducationRow({ value, cls, weights, onChange }: BasicRowProps<Education>) {
+  return (
+    <div className={cls}>
+      <span className="req-label">{tr('Образование')}</span>
+      <div className="req-controls">
+        <select aria-label={tr('Образование')} value={value.level} onChange={(e) => onChange({ level: e.target.value })}>
+          <option value="">{tr('не важно')}</option>
+          {EDUCATION.map((l) => <option key={l} value={l}>{l}</option>)}
+        </select>
+        <input aria-label={tr('Направление образования')} placeholder={tr('направление, если важно')} value={value.field} disabled={!value.level}
+          onChange={(e) => onChange({ field: e.target.value })} />
+      </div>
+      <MetaSelects value={value} weights={weights} label={tr('Образование')} off={!value.level} onChange={onChange} />
+    </div>
+  )
+}
+
 /** Поля требований вакансии: основные (опыт, языки, образование) и свои. weights — показывать важность ×1…×3. */
 export function RequirementFields({ value, onChange, weights = false }: {
   value: RequirementDraft; onChange: (d: RequirementDraft) => void; weights?: boolean
@@ -119,42 +157,23 @@ export function RequirementFields({ value, onChange, weights = false }: {
   const set = (patch: Partial<RequirementDraft>) => onChange({ ...value, ...patch })
   const setLang = (i: number, patch: Partial<Language>) => set({ languages: languages.map((l, j) => (j === i ? { ...l, ...patch } : l)) })
   const setCustom = (i: number, patch: Partial<RequirementIn>) => set({ custom: custom.map((r, j) => (j === i ? { ...r, ...patch } : r)) })
-  const yearOptions = YEARS.includes(exp.years) || exp.years === 0 ? YEARS : [...YEARS, exp.years].toSorted((a, b) => a - b)
+  const langRows = useRowKeys(languages.length)
+  const customRows = useRowKeys(custom.length)
   const cls = `req-basic${weights ? ' with-weight' : ''}`
 
+  const addLanguage = <div><button className="btn" onClick={() => set({ languages: [...languages, { name: languages.length ? '' : tr('Английский'), level: 'B2', ...meta() }] })}>
+    {tr('Добавить язык')}</button></div>
   return <div className="stack">
     <section className="req-group" aria-labelledby="req-basic-title">
       <h3 id="req-basic-title">{tr('Основные требования')}<Info about={tr('Обязательные и желательные')} text={HELP.kinds} /></h3>
       <p className="muted small">{tr('Пустые поля не учитываются.')}</p>
 
-      <div className={cls}>
-        <span className="req-label">{tr('Опыт работы')}</span>
-        <div className="req-controls">
-          <select aria-label={tr('Опыт работы')} value={exp.years} onChange={(e) => set({ experience: { ...exp, years: Number(e.target.value) } })}>
-            <option value={0}>{tr('не требуется')}</option>
-            {yearOptions.map((y) => <option key={y} value={y}>{tr`от ${y} ${plural(y, 'года', 'лет', 'лет')}`}</option>)}
-          </select>
-          <input aria-label={tr('Область опыта')} placeholder={tr('область, если важна')} value={exp.area} disabled={!exp.years}
-            onChange={(e) => set({ experience: { ...exp, area: e.target.value } })} />
-        </div>
-        <MetaSelects value={exp} weights={weights} label={tr('Опыт работы')} off={!exp.years} onChange={(p) => set({ experience: { ...exp, ...p } })} />
-      </div>
+      <ExperienceRow value={exp} cls={cls} weights={weights} onChange={(patch) => set({ experience: { ...exp, ...patch } })} />
 
-      <div className={cls}>
-        <span className="req-label">{tr('Образование')}</span>
-        <div className="req-controls">
-          <select aria-label={tr('Образование')} value={edu.level} onChange={(e) => set({ education: { ...edu, level: e.target.value } })}>
-            <option value="">{tr('не важно')}</option>
-            {EDUCATION.map((l) => <option key={l} value={l}>{l}</option>)}
-          </select>
-          <input aria-label={tr('Направление образования')} placeholder={tr('направление, если важно')} value={edu.field} disabled={!edu.level}
-            onChange={(e) => set({ education: { ...edu, field: e.target.value } })} />
-        </div>
-        <MetaSelects value={edu} weights={weights} label={tr('Образование')} off={!edu.level} onChange={(p) => set({ education: { ...edu, ...p } })} />
-      </div>
+      <EducationRow value={edu} cls={cls} weights={weights} onChange={(patch) => set({ education: { ...edu, ...patch } })} />
 
       {languages.map((l, i) => (
-        <div key={i} className={cls}>
+        <div key={langRows.keys[i]} className={cls}>
           <span className="req-label">{i === 0 ? tr('Языки') : ''}</span>
           <div className="req-controls">
             <input aria-label={tr`Язык ${i + 1}`} list="req-languages" placeholder={tr('язык')} value={l.name}
@@ -164,13 +183,12 @@ export function RequirementFields({ value, onChange, weights = false }: {
             </select>
           </div>
           <MetaSelects value={l} weights={weights} label={tr`Язык ${i + 1}`} onChange={(p) => setLang(i, p)} />
-          <button className="btn-link" aria-label={tr`Убрать язык ${i + 1}`} onClick={() => set({ languages: languages.filter((_, j) => j !== i) })}>{tr('Убрать')}</button>
+          <button className="btn-link" aria-label={tr`Убрать язык ${i + 1}`} onClick={() => { langRows.drop(i); set({ languages: languages.filter((_, j) => j !== i) }) }}>{tr('Убрать')}</button>
         </div>
       ))}
       <div className={cls}>
         <span className="req-label">{languages.length ? '' : tr('Языки')}</span>
-        <div><button className="btn" onClick={() => set({ languages: [...languages, { name: languages.length ? '' : tr('Английский'), level: 'B2', ...meta() }] })}>
-          {tr('Добавить язык')}</button></div>
+        {addLanguage}
       </div>
       <datalist id="req-languages">{LANGUAGES.map((n) => <option key={n} value={n} />)}</datalist>
     </section>
@@ -179,10 +197,10 @@ export function RequirementFields({ value, onChange, weights = false }: {
       <h3 id="req-custom-title">{tr('Свои требования')}</h3>
       {!custom.length && <p className="muted small">{tr('Навыки, инструменты, сертификаты: всё, что не вошло в основные.')}</p>}
       {custom.map((r, i) => (
-        <div key={i} className={`req-edit${weights ? '' : ' no-weight'}`}>
+        <div key={customRows.keys[i]} className={`req-edit${weights ? '' : ' no-weight'}`}>
           <input aria-label={tr`Требование ${i + 1}`} value={r.text} placeholder={tr('Например, знание SQL')} onChange={(e) => setCustom(i, { text: e.target.value })} />
           <MetaSelects value={{ kind: r.kind, weight: r.weight ?? 1 }} weights={weights} label={tr`Требование ${i + 1}`} onChange={(p) => setCustom(i, p)} />
-          <button className="btn-link" aria-label={tr`Удалить требование ${i + 1}`} onClick={() => set({ custom: custom.filter((_, j) => j !== i) })}>{tr('Удалить')}</button>
+          <button className="btn-link" aria-label={tr`Удалить требование ${i + 1}`} onClick={() => { customRows.drop(i); set({ custom: custom.filter((_, j) => j !== i) }) }}>{tr('Удалить')}</button>
         </div>
       ))}
       <div><button className="btn" onClick={() => set({ custom: [...custom, { text: '', kind: 'must', weight: 1 }] })}>{tr('Добавить своё требование')}</button></div>

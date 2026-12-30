@@ -7,8 +7,10 @@ import { SetGroup, SetRow, Toggle } from './SettingsUI'
 import { useUnsaved } from './Unsaved'
 import { applyTheme, isLight, onThemeChange, rememberTheme } from '../theme'
 import { LANG, switchLang, tr } from '../i18n'
+import { useRowKeys } from '../keys'
 import { desktopCommand, isDesktop } from '../desktop'
 import { LANGS, PICKED } from './LangSwitch'
+import { noop } from '../noop'
 
 // ---------- Значения по умолчанию и встроенные варианты ----------
 export const DEFAULT_APPEARANCE: Appearance = {
@@ -74,13 +76,13 @@ const hexRgb = (h: string): [number, number, number] => [channel(h, 1), channel(
 const rgba = (h: string, a: number) => `rgba(${hexRgb(h).join(', ')}, ${a})`
 // Относительная яркость по WCAG: по ней выбираем тёмный или светлый текст на кнопках с акцентом.
 function luminance(h: string) {
-  const linear = (v: number) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 }
+  const linear = (v: number) => { const part = v / 255; return part <= 0.03928 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4 }
   const [r, g, b] = hexRgb(h)
   return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
 }
 
 const mix = (h: string, other: number, share: number) =>
-  '#' + hexRgb(h).map((v) => Math.round(v * share + other * (1 - share)).toString(16).padStart(2, '0')).join('')
+  `#${hexRgb(h).map((v) => Math.round(v * share + other * (1 - share)).toString(16).padStart(2, '0')).join('')}`
 /** Акцент на светлой теме темнее: ссылки и значки этим цветом читаются на белом (не ниже 4,5 : 1). */
 export function accentFor(hex: string, light: boolean): string {
   if (!light) return hex
@@ -125,8 +127,8 @@ function paint(a: Appearance, version: number) {
   // Плотность интерфейса больше не настраивается: одна, обычная (поле density в настройках оставлено для совместимости).
   set('--dens', '1')
   set('--dim', String(a.dim / 100))
-  root.classList.toggle('has-bg', !!bg)
-  root.classList.toggle('bg-blur', !!bg && a.blur && op < 1)
+  root.classList.toggle('has-bg', Boolean(bg))
+  root.classList.toggle('bg-blur', Boolean(bg) && a.blur && op < 1)
   root.classList.toggle('reduce-motion', a.motion === 'reduce')
   root.classList.toggle('hi-contrast', a.contrast === 'high')
   for (const [k, hex] of Object.entries(PANELS[light ? 'light' : 'dark'])) {
@@ -145,7 +147,7 @@ function syncLanguage(p: Prefs): boolean {
     sessionStorage.removeItem(PICKED)
     if (!lang && LANG === 'ru') return false
     p.appearance = { ...p.appearance, language: LANG }
-    api.savePrefs({ appearance: p.appearance, ui: p.ui }).catch(() => {})
+    api.savePrefs({ appearance: p.appearance, ui: p.ui }).catch(noop)
     return false
   }
   switchLang(lang)
@@ -172,7 +174,11 @@ type PrefsApi = {
   replace: (p: Prefs) => void
 }
 const Ctx = createContext<PrefsApi | null>(null)
-export const usePrefs = () => useContext(Ctx)!
+export function usePrefs(): PrefsApi {
+  const prefs = useContext(Ctx)
+  if (!prefs) throw new Error('usePrefs is used outside PrefsProvider')
+  return prefs
+}
 
 export function PrefsProvider({ children }: { children: React.ReactNode }) {
   const [prefs, setPrefs] = useState<Prefs>({ appearance: DEFAULT_APPEARANCE, ui: DEFAULT_UI, background_version: 0 })
@@ -181,14 +187,14 @@ export function PrefsProvider({ children }: { children: React.ReactNode }) {
   savedRef.current = saved
   const loaded = useRef(false)
   const [ready, setReady] = useState(false)
-  const timer = useRef<number | undefined>(undefined)
+  const timer = useRef(0)
   useEffect(() => {
     api.prefs().then((p) => {
       loaded.current = true
       if (syncLanguage(p)) return
       rememberTheme(p.appearance.theme)
       setPrefs(p); setSaved(p.appearance)
-      void shareLook(p.appearance)
+      shareLook(p.appearance)
     })
       .catch(() => { loaded.current = true }).finally(() => setReady(true))
   }, [])
@@ -214,7 +220,7 @@ export function PrefsProvider({ children }: { children: React.ReactNode }) {
     const next = { ...p, ui: { ...p.ui, ...patch } }
     if (loaded.current) {
       window.clearTimeout(timer.current)
-      timer.current = window.setTimeout(() => { api.savePrefs({ appearance: savedRef.current, ui: next.ui }).catch(() => {}) }, 500)
+      timer.current = window.setTimeout(() => { api.savePrefs({ appearance: savedRef.current, ui: next.ui }).catch(noop) }, 500)
     }
     return next
   }), [])
@@ -245,11 +251,12 @@ export function Backdrop() {
 // ---------- Раздел настроек «Внешний вид» ----------
 export function AppearanceSettings() {
   const { prefs, saved, setAppearance, saveAppearance, resetAppearance, replace } = usePrefs()
-  const a = prefs.appearance
-  const dirty = (Object.keys(a) as (keyof Appearance)[]).some((k) => JSON.stringify(a[k]) !== JSON.stringify(saved[k]))
+  const look = prefs.appearance
+  const dirty = (Object.keys(look) as (keyof Appearance)[]).some((k) => JSON.stringify(look[k]) !== JSON.stringify(saved[k]))
   useUnsaved(dirty, saveAppearance, resetAppearance)
   // Раздел закрыли в обход плашки (например, сеанс истёк) — несохранённый вид не оставляем.
   useEffect(() => resetAppearance, [resetAppearance])
+  const stops = useRowKeys(look.gradient.length)
   const toast = useToast()
   const confirm = useConfirm()
   const file = useRef<HTMLInputElement>(null)
@@ -265,9 +272,9 @@ export function AppearanceSettings() {
     if (!await confirm({ title: tr('Удалить свою картинку?'), text: tr('Фон вернётся к встроенному. Картинку можно загрузить снова.'), ok: tr('Удалить'), danger: true })) return
     try { replace(await api.deleteBackground()) } catch (e) { toast((e as Error).message, 'error') }
   }
-  const preview: CSSProperties = { background: backgroundCss(a, prefs.background_version) ?? 'var(--bg)' }
+  const preview: CSSProperties = { background: backgroundCss(look, prefs.background_version) ?? 'var(--bg)' }
 
-  const light = isLight(a.theme)
+  const light = isLight(look.theme)
   // На светлой теме фон под текстом не темнеет, а светлеет.
   const dimLabel = light ? tr('Осветление фона') : tr('Затемнение фона')
 
@@ -278,10 +285,10 @@ export function AppearanceSettings() {
 
       <SetGroup title={tr('Тема и язык')}>
         <SetRow anchor="theme" title={tr('Тема')} info={HELP.theme}>
-          <ThemePicker value={a.theme} onChange={(theme) => setAppearance({ theme })} />
+          <ThemePicker value={look.theme} onChange={(theme) => setAppearance({ theme })} />
         </SetRow>
         <SetRow anchor="language" title={tr('Язык')} info={HELP.language}>
-          <select aria-label={tr('Язык')} value={a.language ?? LANG} onChange={(e) => setAppearance({ language: e.target.value as Lang === LANG ? saved.language : e.target.value as Lang })}>
+          <select aria-label={tr('Язык')} value={look.language ?? LANG} onChange={(e) => setAppearance({ language: e.target.value as Lang === LANG ? saved.language : e.target.value as Lang })}>
             {LANGS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
           </select>
         </SetRow>
@@ -294,8 +301,8 @@ export function AppearanceSettings() {
           </div>
         </SetRow>
         <SetRow anchor="accent" title={tr('Цвет акцента')} info={HELP.accent}>
-          <div className="swatches">{ACCENTS.map((c) => <Swatch key={c} color={c} shown={accentFor(c, light)} on={a.accent.toLowerCase() === c.toLowerCase()} onPick={() => setAppearance({ accent: c })} />)}</div>
-          <ColorField label={tr('Свой цвет')} value={a.accent} onChange={(v) => setAppearance({ accent: v })} />
+          <div className="swatches">{ACCENTS.map((c) => <Swatch key={c} color={c} shown={accentFor(c, light)} on={look.accent.toLowerCase() === c.toLowerCase()} onPick={() => setAppearance({ accent: c })} />)}</div>
+          <ColorField label={tr('Свой цвет')} value={look.accent} onChange={(v) => setAppearance({ accent: v })} />
         </SetRow>
       </SetGroup>
 
@@ -303,20 +310,20 @@ export function AppearanceSettings() {
         <SetRow anchor="background" title={tr('Фон рабочего места')} info={HELP.background}>
           <div className="segmented" role="radiogroup" aria-label={tr('Тип фона')}>
             {modes.map(([m, l]) => (
-              <button key={m} role="radio" aria-checked={a.bg_mode === m} className={a.bg_mode === m ? 'on' : ''}
+              <button key={m} role="radio" aria-checked={look.bg_mode === m} className={look.bg_mode === m ? 'on' : ''}
                 onClick={() => setAppearance({ bg_mode: m })}>{l}</button>
             ))}
           </div>
         </SetRow>
 
-        {a.bg_mode === 'image' && <SetRow title={tr('Изображение')} hint={tr('JPG, PNG или WebP до 15 МБ.')} stack>
+        {look.bg_mode === 'image' && <SetRow title={tr('Изображение')} hint={tr('JPG, PNG или WebP до 15 МБ.')} stack>
           <div className="swatches wall">
             {WALLPAPERS.map((w) => (
-              <button key={w.id} className={a.bg_image === w.id ? 'wall-tile on' : 'wall-tile'} aria-pressed={a.bg_image === w.id}
+              <button key={w.id} className={look.bg_image === w.id ? 'wall-tile on' : 'wall-tile'} aria-pressed={look.bg_image === w.id}
                 style={{ background: wallpaper(w.id, light) }} onClick={() => setAppearance({ bg_image: w.id })}><span>{w.label}</span></button>
             ))}
             {prefs.background_version > 0 && (
-              <button className={a.bg_image === 'upload' ? 'wall-tile on' : 'wall-tile'} aria-pressed={a.bg_image === 'upload'}
+              <button className={look.bg_image === 'upload' ? 'wall-tile on' : 'wall-tile'} aria-pressed={look.bg_image === 'upload'}
                 style={{ background: `url("${api.backgroundUrl(prefs.background_version)}") center / cover` }}
                 onClick={() => setAppearance({ bg_image: 'upload' })}><span>{tr('Своя картинка')}</span></button>
             )}
@@ -325,15 +332,15 @@ export function AppearanceSettings() {
             <button className="btn sm" disabled={busy} onClick={() => file.current?.click()}>{busy ? tr('Загружаю…') : prefs.background_version ? tr('Заменить свою картинку') : tr('Загрузить свою картинку')}</button>
             {prefs.background_version > 0 && <button className="btn ghost sm danger-text" onClick={removeUpload}>{tr('Удалить свою картинку')}</button>}
           </div>
-          <input ref={file} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = '' }} />
+          <input ref={file} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => { upload(e.target.files?.[0]); e.target.value = '' }} />
         </SetRow>}
 
-        {a.bg_mode === 'color' && <SetRow title={tr('Цвет фона')}>
-          <div className="swatches">{(light ? LIGHT_SOLIDS : SOLID_PRESETS).map((c) => <Swatch key={c} color={c} on={a.bg_color.toLowerCase() === c.toLowerCase()} onPick={() => setAppearance({ bg_color: c })} />)}</div>
-          <ColorField label={tr('Свой цвет')} value={a.bg_color} onChange={(v) => setAppearance({ bg_color: v })} />
+        {look.bg_mode === 'color' && <SetRow title={tr('Цвет фона')}>
+          <div className="swatches">{(light ? LIGHT_SOLIDS : SOLID_PRESETS).map((c) => <Swatch key={c} color={c} on={look.bg_color.toLowerCase() === c.toLowerCase()} onPick={() => setAppearance({ bg_color: c })} />)}</div>
+          <ColorField label={tr('Свой цвет')} value={look.bg_color} onChange={(v) => setAppearance({ bg_color: v })} />
         </SetRow>}
 
-        {a.bg_mode === 'gradient' && <>
+        {look.bg_mode === 'gradient' && <>
           <SetRow title={tr('Готовые градиенты')}>
             <div className="swatches">
               {(light ? LIGHT_GRADIENTS : GRADIENT_PRESETS).map((g) => (
@@ -345,37 +352,34 @@ export function AppearanceSettings() {
           </SetRow>
           <SetRow title={tr('Цвета градиента')} stack>
             <div className="row">
-              {a.gradient.map((c, i) => (
-                <span key={i} className="row" style={{ gap: 4 }}>
-                  <ColorField label={tr`Цвет ${i + 1}`} value={c} onChange={(v) => setAppearance({ gradient: a.gradient.map((x, j) => (j === i ? v : x)) })} />
-                  {a.gradient.length > 2 && <button className="btn ghost sm" aria-label={tr`Убрать цвет ${i + 1}`} onClick={() => setAppearance({ gradient: a.gradient.filter((_, j) => j !== i) })}>×</button>}
+              {look.gradient.map((c, i) => (
+                <span key={stops.keys[i]} className="row" style={{ gap: 4 }}>
+                  <ColorField label={tr`Цвет ${i + 1}`} value={c} onChange={(v) => setAppearance({ gradient: look.gradient.map((x, j) => (j === i ? v : x)) })} />
+                  {look.gradient.length > 2 && <button className="btn ghost sm" aria-label={tr`Убрать цвет ${i + 1}`} onClick={() => { stops.drop(i); setAppearance({ gradient: look.gradient.filter((_, j) => j !== i) }) }}>×</button>}
                 </span>
               ))}
-              {a.gradient.length < 4 && <button className="btn sm" onClick={() => setAppearance({ gradient: [...a.gradient, a.gradient.at(-1) ?? a.accent] })}>{tr('Добавить цвет')}</button>}
+              {look.gradient.length < 4 && <button className="btn sm" onClick={() => setAppearance({ gradient: [...look.gradient, look.gradient.at(-1) ?? look.accent] })}>{tr('Добавить цвет')}</button>}
             </div>
           </SetRow>
           <SetRow title={tr('Угол градиента')}>
-            <Slider label={tr('Угол')} value={a.gradient_angle} min={0} max={360} step={5} unit="°" onChange={(v) => setAppearance({ gradient_angle: v })} />
+            <Slider label={tr('Угол')} value={look.gradient_angle} min={0} max={360} step={5} unit="°" onChange={(v) => setAppearance({ gradient_angle: v })} />
           </SetRow>
         </>}
 
         <SetRow title={tr('Предпросмотр')} stack>
-          <div className="bg-preview" style={preview} aria-hidden="true">
-            <div className="bg-preview-dim" style={{ opacity: a.bg_mode === 'none' ? 0 : a.dim / 100 }} />
-            <div className="bg-preview-panel" style={{ opacity: a.panel_opacity / 100 }}><b>{tr('Панель')}</b><span>{tr('Так читается текст поверх фона')}</span></div>
-          </div>
+          <BackdropPreview look={look} background={preview} />
         </SetRow>
       </SetGroup>
 
-      {a.bg_mode !== 'none' && <SetGroup title={tr('Читаемость поверх фона')}>
+      {look.bg_mode !== 'none' && <SetGroup title={tr('Читаемость поверх фона')}>
         <SetRow anchor="dim" title={dimLabel} info={HELP.dim}>
-          <Slider label={dimLabel} value={a.dim} min={0} max={90} step={5} unit="%" onChange={(v) => setAppearance({ dim: v })} />
+          <Slider label={dimLabel} value={look.dim} min={0} max={90} step={5} unit="%" onChange={(v) => setAppearance({ dim: v })} />
         </SetRow>
         <SetRow anchor="opacity" title={tr('Непрозрачность панелей')} info={HELP.panelOpacity}>
-          <Slider label={tr('Непрозрачность панелей')} value={a.panel_opacity} min={60} max={100} step={2} unit="%" onChange={(v) => setAppearance({ panel_opacity: v })} />
+          <Slider label={tr('Непрозрачность панелей')} value={look.panel_opacity} min={60} max={100} step={2} unit="%" onChange={(v) => setAppearance({ panel_opacity: v })} />
         </SetRow>
         <SetRow anchor="blur" title={tr('Размывать фон под меню и верхней панелью')} info={HELP.blur}>
-          <Toggle label={tr('Размывать фон под меню и верхней панелью')} checked={a.blur} onChange={(v) => setAppearance({ blur: v })} />
+          <Toggle label={tr('Размывать фон под меню и верхней панелью')} checked={look.blur} onChange={(v) => setAppearance({ blur: v })} />
         </SetRow>
       </SetGroup>}
 
@@ -383,15 +387,15 @@ export function AppearanceSettings() {
         <SetRow anchor="font" title={tr('Размер шрифта')}>
           <div className="segmented" role="radiogroup" aria-label={tr('Размер шрифта')}>
             {[90, 100, 110, 120].map((n) => (
-              <button key={n} role="radio" aria-checked={a.font_scale === n} className={a.font_scale === n ? 'on' : ''} onClick={() => setAppearance({ font_scale: n })}>{n}%</button>
+              <button key={n} role="radio" aria-checked={look.font_scale === n} className={look.font_scale === n ? 'on' : ''} onClick={() => setAppearance({ font_scale: n })}>{n}%</button>
             ))}
           </div>
         </SetRow>
         <SetRow anchor="contrast" title={tr('Повышенный контраст')} info={HELP.contrast}>
-          <Toggle label={tr('Повышенный контраст текста и границ')} checked={a.contrast === 'high'} onChange={(v) => setAppearance({ contrast: v ? 'high' : 'normal' })} />
+          <Toggle label={tr('Повышенный контраст текста и границ')} checked={look.contrast === 'high'} onChange={(v) => setAppearance({ contrast: v ? 'high' : 'normal' })} />
         </SetRow>
         <SetRow anchor="motion" title={tr('Без анимаций')} info={HELP.motion}>
-          <Toggle label={tr('Без анимаций')} checked={a.motion === 'reduce'} onChange={(v) => setAppearance({ motion: v ? 'reduce' : 'system' })} />
+          <Toggle label={tr('Без анимаций')} checked={look.motion === 'reduce'} onChange={(v) => setAppearance({ motion: v ? 'reduce' : 'system' })} />
         </SetRow>
       </SetGroup>
 
@@ -444,14 +448,14 @@ const TILE = {
 
 /** Окно программы в цветах темы: полоса заголовка с кнопкой, левая панель и строки. */
 function MiniWindow({ theme }: { theme: keyof typeof TILE }) {
-  const c = TILE[theme]
+  const colors = TILE[theme]
   return (
     <>
-      <rect width="56" height="56" fill={c.frame} />
-      <path d="M10 20h46v36H10z" fill={c.page} />
-      <rect x="10" y="7" width="17" height="8" rx="3" fill={c.chip} />
-      <path d="M34 11h6M37 8v6" stroke={c.ink} strokeWidth="1.6" strokeLinecap="round" />
-      <path d="M17 29h12M17 36h24M17 43h18" stroke={c.chip} strokeWidth="3" strokeLinecap="round" />
+      <rect width="56" height="56" fill={colors.frame} />
+      <path d="M10 20h46v36H10z" fill={colors.page} />
+      <rect x="10" y="7" width="17" height="8" rx="3" fill={colors.chip} />
+      <path d="M34 11h6M37 8v6" stroke={colors.ink} strokeWidth="1.6" strokeLinecap="round" />
+      <path d="M17 29h12M17 36h24M17 43h18" stroke={colors.chip} strokeWidth="3" strokeLinecap="round" />
     </>
   )
 }
@@ -462,7 +466,8 @@ function ThemePicker({ value, onChange }: { value: ThemeChoice; onChange: (v: Th
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]
     if (!step) return
     e.preventDefault()
-    const next = THEMES[(THEMES.findIndex((x) => x.id === value) + step + THEMES.length) % THEMES.length]!.id
+    const next = THEMES[(THEMES.findIndex((x) => x.id === value) + step + THEMES.length) % THEMES.length]?.id
+    if (!next) return
     onChange(next)
     e.currentTarget.parentElement?.querySelector<HTMLElement>(`[data-theme-id=${next}]`)?.focus()
   }
@@ -481,6 +486,15 @@ function ThemePicker({ value, onChange }: { value: ThemeChoice; onChange: (v: Th
           <span>{th.label}</span>
         </button>
       ))}
+    </div>
+  )
+}
+
+function BackdropPreview({ look, background }: { look: Appearance; background: CSSProperties }) {
+  return (
+    <div className="bg-preview" style={background} aria-hidden="true">
+      <div className="bg-preview-dim" style={{ opacity: look.bg_mode === 'none' ? 0 : look.dim / 100 }} />
+      <div className="bg-preview-panel" style={{ opacity: look.panel_opacity / 100 }}><b>{tr('Панель')}</b><span>{tr('Так читается текст поверх фона')}</span></div>
     </div>
   )
 }

@@ -14,6 +14,11 @@ import urllib.request
 from pathlib import Path
 
 
+def check(ok: bool, problem: object) -> None:
+    if not ok:
+        raise AssertionError(problem)
+
+
 def free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -52,12 +57,10 @@ def main() -> None:
                 time.sleep(0.5)
         else:
             sys.exit("движок не ответил за 60 секунд")
-        # Bandit B101: проверка в тесте сборки.
-        assert b"<div id=\"root\"" in call("/") or b"id=\"root\"" in call("/"), "нет интерфейса"  # nosec B101
+        check(b"id=\"root\"" in call("/"), "нет интерфейса")
         call(f"/api/auth/local?token={token}")
         me = json.loads(call("/api/auth/me"))
-        # Bandit B101: проверка в тесте сборки.
-        assert me["local_mode"] and me["role"] == "admin", me  # nosec B101
+        check(me["local_mode"] and me["role"] == "admin", me)
         v = json.loads(call("/api/vacancies", {"title": "Python", "description": "",
                                                "requirements": [{"text": "Python", "kind": "must"}]}))
         boundary = "hra-smoke"
@@ -70,8 +73,7 @@ def main() -> None:
             if cands and cands[0]["status"] in ("done", "error"):
                 break
             time.sleep(0.5)
-        # Bandit B101: проверка в тесте сборки.
-        assert cands[0]["status"] == "done", cands  # nosec B101
+        check(cands[0]["status"] == "done", cands)
         print(f"Движок работает: анализ готов, балл {cands[0]['score']}")
     finally:
         proc.stdin.close()  # программа закрылась — движок должен завершиться сам

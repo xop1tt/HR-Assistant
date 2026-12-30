@@ -1,11 +1,13 @@
 import type { AIBudget, AICatalog, AIModels, AIProvider, AIQuickConnectOut, AISettings, AITemplate, AIUsage, AnalysisVersion, Analytics, AuditEvent, AuthConfig,
   CandidateDetail, ChatMessage, HistoryEvent, Invite, Matrix, PoolSummary, Prefs, QueueItem, Requirement, RequirementIn, ResumeSource, SecondOpinion,
   SecurityPolicy, SourceCatalog, SourceContact, SourceSearchPage, Status, Today, TransferProgress, User, Vacancy, VacancyPoolSummary } from '../../src/types'
+import { must } from './must'
 
 // Выдуманные данные для тестов: одна компания, две вакансии, шесть кандидатов.
 export type Req = RequirementIn
 export const NOW = '2026-06-15T09:00:00Z'
-export const PASSWORD = 'verno-parol-1'
+// Новый при каждом запуске: пароля, похожего на настоящий, в коде нет.
+export const PASSWORD = `parol-${crypto.randomUUID().slice(0, 8)}`
 
 export const owner = (): User => ({
   id: 'me', email: 'anna@romashka.test', name: 'Анна Смирнова', role: 'admin', is_active: true, must_change_password: false,
@@ -38,7 +40,7 @@ export function candidate(id: string, name: string, patch: Partial<CandidateDeta
       id: `a-${id}`, score: score ?? 0, recommendation, provider: 'GigaChat', model: 'GigaChat-2-Max', prompt_version: 'v7', created_at: NOW,
       result: {
         summary: `${name}: опыт в продажах подтверждён.`,
-        requirements: statuses.map((status, i) => ({ requirement_id: `r${i + 1}`, status, evidence: status === 'unknown' ? '' : quotes[i]!, comment: i === 0 ? 'Пять лет в одной компании.' : '' })),
+        requirements: statuses.map((status, i) => ({ requirement_id: `r${i + 1}`, status, evidence: status === 'unknown' ? '' : must(quotes[i]), comment: i === 0 ? 'Пять лет в одной компании.' : '' })),
         strengths: ['Долго работал на одном месте'], weaknesses: ['Нет данных о правах'],
         interview_questions: [
           { text: 'Какой план продаж вы выполняли?', reason: 'Проверить масштаб', requirement_id: 'r1', good_answer: 'Называет цифры' },
@@ -48,7 +50,7 @@ export function candidate(id: string, name: string, patch: Partial<CandidateDeta
       },
     },
     anonymized_text: TEXT, removed_personal_data: { name: 1, phone: 2, email: 0 },
-    evidence_spans: { r1: span(quotes[0]!), r2: span(quotes[1]!) },
+    evidence_spans: { r1: span(must(quotes[0])), r2: span(must(quotes[1])) },
     ...patch,
   }
 }
@@ -59,8 +61,8 @@ export function matrix(v: Vacancy, all: CandidateDetail[]): Matrix {
     rows: all.filter((c) => c.vacancy_id === v.id).map((c) => ({
       candidate: c,
       cells: v.requirements.map((r) => {
-        const x = c.analysis?.result.requirements.find((y) => y.requirement_id === r.id)
-        return { requirement_id: r.id, status: x?.status ?? 'pending', evidence: x?.evidence ?? '' }
+        const check = c.analysis?.result.requirements.find((y) => y.requirement_id === r.id)
+        return { requirement_id: r.id, status: check?.status ?? 'pending', evidence: check?.evidence ?? '' }
       }),
     })),
   }

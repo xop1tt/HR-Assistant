@@ -1,4 +1,5 @@
 import { LOCALE, tr } from '../i18n'
+import { TableHead } from './TableHead'
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { applyFilters, DEFAULT_FILTERS, type Filters } from '../listing'
@@ -51,7 +52,7 @@ export function CandidatesPage({ vacancies, go }: { vacancies: VacancySummary[];
       {list && (rows.length === 0 ? <div className="panel-card panel-empty">{list.length ? tr('Никто не подходит под выбранные условия.') : tr('Резюме ещё не загружены.')}</div> : (
         <div className="dtable-wrap">
           <table className="dtable">
-            <thead><tr><th>{tr('Кандидат')}</th><th>{tr('Вакансия')}</th><th>{tr('Совпадение')}</th><th>{tr('Вывод ИИ')}</th><th>{tr('Решение')}</th><th>{tr('Загружено')}</th></tr></thead>
+            <TableHead><th>{tr('Кандидат')}</th><th>{tr('Вакансия')}</th><th>{tr('Совпадение')}</th><th>{tr('Вывод ИИ')}</th><th>{tr('Решение')}</th><th>{tr('Загружено')}</th></TableHead>
             <tbody>{rows.map((c) => (
               <tr key={c.id} onClick={() => go({ page: 'vacancies', vacancyId: c.vacancy_id, candidateId: c.id })}>
                 <td><button className="btn-link name" style={{ padding: 0, color: 'var(--ink)' }} onClick={(e) => { e.stopPropagation(); go({ page: 'vacancies', vacancyId: c.vacancy_id, candidateId: c.id }) }}>{candName(c)}</button>

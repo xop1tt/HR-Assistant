@@ -1,4 +1,5 @@
 import { LOCALE, tr } from '../i18n'
+import { keyed } from '../keys'
 import { HELP } from '../help'
 import { Info } from './Info'
 import { useEffect, useRef, useState } from 'react'
@@ -50,7 +51,7 @@ export function SourcesSettings({ onClose }: { onClose: () => void }) {
       setCatalog(cat); setRows(list); setError('')
     } catch (e) { setError((e as Error).message) }
   }
-  useEffect(() => { void load() }, [])
+  useEffect(() => { load() }, [])
 
   const itemOf = (kind: SourceKind) => catalog?.available.find((x) => x.kind === kind)
   const replace = (s: ResumeSource) => setRows((r) => r?.map((x) => x.id === s.id ? s : x) ?? null)
@@ -66,19 +67,19 @@ export function SourcesSettings({ onClose }: { onClose: () => void }) {
     window.location.assign(url)
   })
   const check = (s: ResumeSource) => run(s.id, async () => {
-    const r = await api.checkSource(s.id)
-    replace(r)
-    toast(r.status === 'ok' ? tr('Вход действует, доступ проверен') : r.status_error || tr('Площадка не ответила'), r.status === 'ok' ? 'ok' : 'error')
+    const checked = await api.checkSource(s.id)
+    replace(checked)
+    toast(checked.status === 'ok' ? tr('Вход действует, доступ проверен') : checked.status_error || tr('Площадка не ответила'), checked.status === 'ok' ? 'ok' : 'error')
   })
   const disconnect = async (s: ResumeSource) => {
     if (!await ask({ title: tr`Отключить «${s.name}»?`, ok: tr('Отключить'),
       text: tr('Программа забудет вход на площадке. Импортированные кандидаты останутся. Чтобы искать снова, войдите на площадке ещё раз.') })) return
-    void run(s.id, async () => replace(await api.disconnectSource(s.id)))
+    run(s.id, async () => replace(await api.disconnectSource(s.id)))
   }
   const remove = async (s: ResumeSource) => {
     if (!await ask({ title: tr`Удалить учётную запись «${s.name}»?`, ok: tr('Удалить'), danger: true,
       text: tr('Ключи приложения и вход будут удалены. Импортированные кандидаты останутся в вакансиях, но открыть их контакты через эту запись будет нельзя.') })) return
-    void run(s.id, async () => { await api.deleteSource(s.id); setRows((r) => r?.filter((x) => x.id !== s.id) ?? null) })
+    run(s.id, async () => { await api.deleteSource(s.id); setRows((r) => r?.filter((x) => x.id !== s.id) ?? null) })
   }
   const edit = (s: ResumeSource) => {
     const item = itemOf(s.kind)
@@ -93,15 +94,18 @@ export function SourcesSettings({ onClose }: { onClose: () => void }) {
     } else setDialog('pick')
   }
 
+  const actions = (
+    <div className="row">
+      {Boolean(rows?.length) && <button className="btn" onClick={() => setPaste(true)}>{tr('Завершить вход вручную')}</button>}
+      <button className="btn primary" disabled={!catalog || !catalog.keys_storable} onClick={add}>{tr('Добавить площадку')}</button>
+    </div>
+  )
   return (
     <Sheet title={tr('Площадки с резюме')} onClose={onClose}>
       <section data-set="sources" className="stack-s">
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <h2>{tr('Учётные записи работодателя')}<Info about={tr('Поиск резюме на площадках')} text={HELP.sources} /></h2>
-          <div className="row">
-            {!!rows?.length && <button className="btn" onClick={() => setPaste(true)}>{tr('Завершить вход вручную')}</button>}
-            <button className="btn primary" disabled={!catalog || !catalog.keys_storable} onClick={add}>{tr('Добавить площадку')}</button>
-          </div>
+          {actions}
         </div>
         <p className="muted small" style={{ margin: 0 }}>
           {tr('Нужны платный доступ к базе резюме и своё приложение на площадке.')}
@@ -110,7 +114,7 @@ export function SourcesSettings({ onClose }: { onClose: () => void }) {
         {error && <p className="error-box" role="alert">{error}</p>}
         {rows === null && !error && <p className="muted">{tr('Загрузка…')}</p>}
         {rows?.length === 0 && <div className="empty small">{tr('Площадки пока не подключены.')}</div>}
-        {!!rows?.length && <table className="users ai-accounts">
+        {rows && rows.length > 0 && <table className="users ai-accounts">
           <thead><tr><th>{tr('Учётная запись')}</th><th>{tr('Работодатель')}</th><th>{tr('Доступ')}</th><th>{tr('Состояние')}</th><th /></tr></thead>
           <tbody>{rows.map((s) => (
             <tr key={s.id}>
@@ -163,11 +167,11 @@ export function SourcesSettings({ onClose }: { onClose: () => void }) {
               ))}
             </div>
           </Sheet>
-          : <SourceDialog {...dialog} hasSecret={!!rows?.find((x) => x.id === dialog.id)?.has_secret}
-              onClose={() => setDialog(null)} onSaved={() => { setDialog(null); void load() }} />}
+          : <SourceDialog {...dialog} hasSecret={Boolean(rows?.find((x) => x.id === dialog.id)?.has_secret)}
+              onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load() }} />}
       </SheetMode.Provider>}
       {paste && <SheetMode.Provider value="modal">
-        <PasteDialog onClose={() => setPaste(false)} onDone={(s) => { setPaste(false); void load(); toast(tr`«${s.name}» подключена`, 'ok') }} />
+        <PasteDialog onClose={() => setPaste(false)} onDone={(s) => { setPaste(false); load(); toast(tr`«${s.name}» подключена`, 'ok') }} />
       </SheetMode.Provider>}
     </Sheet>
   )
@@ -282,15 +286,15 @@ export function useSourceLoginReturn(go: (r: Route, replace?: boolean) => void) 
   const done = useRef(false)
   useEffect(() => {
     if (done.current) return
-    const q = new URLSearchParams(window.location.search)
-    const state = q.get('state') ?? ''
+    const query = new URLSearchParams(window.location.search)
+    const state = query.get('state') ?? ''
     if (!state.startsWith('hra1.')) return
     done.current = true
-    const code = q.get('code') ?? ''
-    const err = q.get('error')
+    const code = query.get('code') ?? ''
+    const err = query.get('error')
     const back = sessionStorage.getItem(RETURN_KEY)
     sessionStorage.removeItem(RETURN_KEY)
-    window.history.replaceState(null, '', `${window.location.pathname}${back && back.startsWith('#/') ? back : '#/settings/sources'}`)
+    window.history.replaceState(null, '', `${window.location.pathname}${back?.startsWith('#/') ? back : '#/settings/sources'}`)
     go({ page: 'settings', section: 'sources' }, true)
     if (err || !code) {
       toast(err === 'access_denied' ? tr('Вход на площадке отменён') : tr('Площадка не дала доступ: вход не завершён'), 'error')
@@ -317,8 +321,8 @@ const MAX_PICK = 20
 
 const years = (m: number | null) => {
   if (m === null || m === undefined) return ''
-  const y = Math.floor(m / 12), r = m % 12
-  return [y && `${y} ${plural(y, 'год', 'года', 'лет')}`, r && tr`${r} мес.`].filter(Boolean).join(' ') || tr('меньше месяца')
+  const whole = Math.floor(m / 12), rest = m % 12
+  return [whole && `${whole} ${plural(whole, 'год', 'года', 'лет')}`, rest && tr`${rest} мес.`].filter(Boolean).join(' ') || tr('меньше месяца')
 }
 
 export function SourceSearch({ vacancy, onClose, onImported, admin }: {
@@ -344,9 +348,9 @@ export function SourceSearch({ vacancy, onClose, onImported, admin }: {
 
   const src = sources?.find((x) => x.id === sid)
   const pickSource = (id: string) => {
-    const s = sources?.find((x) => x.id === id)
+    const source = sources?.find((x) => x.id === id)
     setSid(id); setRes(null); setPicked([])
-    if (s) setQ((v) => ({ ...v, area: s.default_area, page: 0 }))
+    if (source) setQ((v) => ({ ...v, area: source.default_area, page: 0 }))
   }
   const search = async (page = 0) => {
     if (!src) return
@@ -361,13 +365,13 @@ export function SourceSearch({ vacancy, onClose, onImported, admin }: {
     if (!src || !picked.length) return
     setBusy('import'); setError('')
     try {
-      const r = await api.importFromSource(vacancy.id, src.id, picked)
-      if (r.errors.length) toast(<>{tr`Добавлено ${r.candidates.length}, не добавлено ${r.errors.length}:`}<br />{r.errors.map((e) => `${e.file_name}: ${e.error}`).join('; ')}</>, r.candidates.length ? 'info' : 'error')
-      else toast(tr`Добавлено ${r.candidates.length} ${plural(r.candidates.length, 'резюме', 'резюме', 'резюме')}: идёт анализ`, 'ok')
-      const added = new Set(picked.filter((id) => !r.errors.some((e) => e.file_name.endsWith(`: ${id}`))))
+      const result = await api.importFromSource(vacancy.id, src.id, picked)
+      if (result.errors.length) toast(<>{tr`Добавлено ${result.candidates.length}, не добавлено ${result.errors.length}:`}<br />{result.errors.map((e) => `${e.file_name}: ${e.error}`).join('; ')}</>, result.candidates.length ? 'info' : 'error')
+      else toast(tr`Добавлено ${result.candidates.length} ${plural(result.candidates.length, 'резюме', 'резюме', 'резюме')}: идёт анализ`, 'ok')
+      const added = new Set(picked.filter((id) => !result.errors.some((e) => e.file_name.endsWith(`: ${id}`))))
       setRes((v) => v && { ...v, items: v.items.map((x) => added.has(x.id) ? { ...x, imported: true } : x) })
       setPicked([])
-      if (r.candidates.length) onImported(r.candidates.length)
+      if (result.candidates.length) onImported(result.candidates.length)
     } catch (e) { setError((e as Error).message) } finally { setBusy('') }
   }
 
@@ -385,82 +389,106 @@ export function SourceSearch({ vacancy, onClose, onImported, admin }: {
         <p style={{ margin: 0 }}>{admin ? <a href="#/settings/sources" onClick={onClose}>{tr('Подключить hh.ru или SuperJob в настройках')}</a>
           : tr('Попросите администратора подключить hh.ru или SuperJob в настройках организации.')}</p>
       </div>}
-      {!!sources?.length && <>
+      {sources && sources.length > 0 && <>
         {noReqs && <div className="notice n-warn small">{tr('У вакансии нет требований: сначала добавьте их, иначе резюме не с чем сравнивать.')}</div>}
-        <form className="src-form" onSubmit={(e) => { e.preventDefault(); void search(0) }}>
-          <label className="field">{tr('Площадка')}
-            <select value={sid} onChange={(e) => pickSource(e.target.value)}>
-              {sources.map((s) => <option key={s.id} value={s.id}>{s.name}{!s.connected ? tr(' — не подключена') : ''}</option>)}
-            </select>
-          </label>
-          <label className="field src-text">{tr('Что ищем')}
-            <input type="search" required maxLength={500} value={q.text} onChange={(e) => setQ({ ...q, text: e.target.value })} data-autofocus="" />
-          </label>
-          <label className="field">{tr('Регион')}
-            <input maxLength={64} value={q.area} onChange={(e) => setQ({ ...q, area: e.target.value })} placeholder={src?.kind === 'hh' ? tr('номер региона hh.ru') : tr('город')} />
-          </label>
-          <label className="field">{tr('Опыт')}
-            <select value={q.experience} onChange={(e) => setQ({ ...q, experience: e.target.value as SourceExperience })}>
-              {EXPERIENCE.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
-            </select>
-          </label>
-          <label className="field">{tr('Зарплата от, ₽')}
-            <input type="number" min={0} step={1000} value={q.salary_from ?? ''} onChange={(e) => setQ({ ...q, salary_from: e.target.value ? Math.max(0, Number(e.target.value)) : null })} />
-          </label>
-          <label className="field">{tr('до, ₽')}
-            <input type="number" min={0} step={1000} value={q.salary_to ?? ''} onChange={(e) => setQ({ ...q, salary_to: e.target.value ? Math.max(0, Number(e.target.value)) : null })} />
-          </label>
-          <label className="field">{tr('Обновлено')}
-            <select value={q.period_days} onChange={(e) => setQ({ ...q, period_days: Number(e.target.value) })}>
-              {PERIODS.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
-            </select>
-          </label>
-          <label className="field">{tr('Порядок')}
-            <select value={q.order_by} onChange={(e) => setQ({ ...q, order_by: e.target.value as SourceOrder })}>
-              {ORDER.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
-            </select>
-          </label>
-          <div className="src-go"><button type="submit" className="btn primary" disabled={busy !== '' || !src?.connected}><Icon name="search" />{busy === 'search' ? tr('Ищу…') : tr('Найти')}</button></div>
-        </form>
-        {src && !src.connected && <div className="notice n-warn small">{tr`Площадка «${src.name}» не подключена${src.status_error ? `: ${src.status_error}` : ''}. ${admin ? tr('Войдите на площадке в разделе «Настройки → Площадки с резюме».') : tr('Попросите администратора войти на площадке.')}`}</div>}
-        {src?.connected && src.status === 'error' && src.status_error && <div className="notice n-warn small">{src.status_error}</div>}
+        <SearchForm sources={sources} src={src} sid={sid} q={q} busy={busy} onSource={pickSource} onChange={(patch) => setQ({ ...q, ...patch })} onSearch={() => search(0)} />
+        {src && <SourceTrouble src={src} admin={admin} />}
         <p className="muted small" style={{ margin: 0 }}>{tr('Поиск тратит доступ компании к базе резюме на площадке. Выдача не сохраняется в программе: сохраняются только добавленные резюме, без ФИО, возраста, пола и фото.')}</p>
         {error && <p className="error-box" role="alert">{error}</p>}
-        {res && <section className="stack-s" aria-label={tr('Найденные резюме')}>
-          <div className="row" style={{ justifyContent: 'space-between' }}>
-            <h2>{tr`Найдено ${res.found.toLocaleString(LOCALE)} ${plural(res.found, 'резюме', 'резюме', 'резюме')}`}</h2>
-            {res.pages > 1 && <div className="row small">
-              <button className="btn sm" disabled={busy !== '' || res.page <= 0} onClick={() => search(res.page - 1)}>{tr('Назад')}</button>
-              <span>{tr`страница ${res.page + 1} из ${res.pages}`}</span>
-              <button className="btn sm" disabled={busy !== '' || res.page + 1 >= res.pages} onClick={() => search(res.page + 1)}>{tr('Дальше')}</button>
-            </div>}
-          </div>
-          {res.items.length === 0 ? <div className="empty small">{tr('Ничего не нашлось. Попробуйте другие слова или уберите фильтры.')}</div>
-            : <ul className="src-results">
-              {res.items.map((it) => {
-                const on = picked.includes(it.id)
-                return (
-                  <li key={it.id} className={on ? 'on' : undefined}>
-                    <label className="src-pick">
-                      <input type="checkbox" checked={on || it.imported} disabled={it.imported || (!on && picked.length >= MAX_PICK)}
-                        onChange={() => toggle(it.id)} aria-label={tr`Выбрать: ${it.title}`} />
-                    </label>
-                    <div className="src-body">
-                      <div className="row"><span className="b">{it.title || tr('Без названия')}</span>
-                        {it.imported && <span className="badge bd-good">{tr('уже в вакансии')}</span>}
-                        {it.salary && <span className="badge bd-info">{it.salary}</span>}</div>
-                      <div className="muted small">{[it.area, it.experience_months !== null && tr`опыт ${years(it.experience_months)}`,
-                        it.updated_at && tr`обновлено ${new Date(it.updated_at).toLocaleDateString(LOCALE)}`].filter(Boolean).join(' · ')}</div>
-                      {!!it.recent_jobs.length && <div className="small">{it.recent_jobs.join(' · ')}</div>}
-                    </div>
-                    {it.url && <a className="btn-link small" href={it.url} target="_blank" rel="noreferrer noopener">{tr`На ${SOURCE_LABEL[src?.kind ?? ''] ?? tr('площадке')}`}</a>}
-                  </li>
-                )
-              })}
-            </ul>}
-        </section>}
+        {res && <SearchResults res={res} picked={picked} idle={busy === ''} site={SOURCE_LABEL[src?.kind ?? ''] ?? tr('площадке')} onPage={search} onToggle={toggle} />}
       </>}
     </Sheet>
+  )
+}
+
+function SearchForm({ sources, src, sid, q, busy, onSource, onChange, onSearch }: {
+  sources: SourceBrief[]; src: SourceBrief | undefined; sid: string; q: SourceSearchIn; busy: '' | 'search' | 'import'
+  onSource: (id: string) => void; onChange: (patch: Partial<SourceSearchIn>) => void; onSearch: () => void
+}) {
+  return (
+    <form className="src-form" onSubmit={(e) => { e.preventDefault(); onSearch() }}>
+      <label className="field">{tr('Площадка')}
+        <select value={sid} onChange={(e) => onSource(e.target.value)}>
+          {sources.map((s) => <option key={s.id} value={s.id}>{s.name}{!s.connected ? tr(' — не подключена') : ''}</option>)}
+        </select>
+      </label>
+      <label className="field src-text">{tr('Что ищем')}
+        <input type="search" required maxLength={500} value={q.text} onChange={(e) => onChange({ text: e.target.value })} data-autofocus="" />
+      </label>
+      <label className="field">{tr('Регион')}
+        <input maxLength={64} value={q.area} onChange={(e) => onChange({ area: e.target.value })} placeholder={src?.kind === 'hh' ? tr('номер региона hh.ru') : tr('город')} />
+      </label>
+      <label className="field">{tr('Опыт')}
+        <select value={q.experience} onChange={(e) => onChange({ experience: e.target.value as SourceExperience })}>
+          {EXPERIENCE.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
+        </select>
+      </label>
+      <label className="field">{tr('Зарплата от, ₽')}
+        <input type="number" min={0} step={1000} value={q.salary_from ?? ''} onChange={(e) => onChange({ salary_from: e.target.value ? Math.max(0, Number(e.target.value)) : null })} />
+      </label>
+      <label className="field">{tr('до, ₽')}
+        <input type="number" min={0} step={1000} value={q.salary_to ?? ''} onChange={(e) => onChange({ salary_to: e.target.value ? Math.max(0, Number(e.target.value)) : null })} />
+      </label>
+      <label className="field">{tr('Обновлено')}
+        <select value={q.period_days} onChange={(e) => onChange({ period_days: Number(e.target.value) })}>
+          {PERIODS.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
+        </select>
+      </label>
+      <label className="field">{tr('Порядок')}
+        <select value={q.order_by} onChange={(e) => onChange({ order_by: e.target.value as SourceOrder })}>
+          {ORDER.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
+        </select>
+      </label>
+      <div className="src-go"><button type="submit" className="btn primary" disabled={busy !== '' || !src?.connected}><Icon name="search" />{busy === 'search' ? tr('Ищу…') : tr('Найти')}</button></div>
+    </form>
+  )
+}
+
+function SourceTrouble({ src, admin }: { src: SourceBrief; admin: boolean }) {
+  if (!src.connected) {
+    return <div className="notice n-warn small">{tr`Площадка «${src.name}» не подключена${src.status_error ? `: ${src.status_error}` : ''}. ${admin ? tr('Войдите на площадке в разделе «Настройки → Площадки с резюме».') : tr('Попросите администратора войти на площадке.')}`}</div>
+  }
+  return src.status === 'error' && src.status_error ? <div className="notice n-warn small">{src.status_error}</div> : null
+}
+
+function SearchResults({ res, picked, idle, site, onPage, onToggle }: {
+  res: SourceSearchPage; picked: string[]; idle: boolean; site: string; onPage: (page: number) => void; onToggle: (id: string) => void
+}) {
+  return (
+    <section className="stack-s" aria-label={tr('Найденные резюме')}>
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <h2>{tr`Найдено ${res.found.toLocaleString(LOCALE)} ${plural(res.found, 'резюме', 'резюме', 'резюме')}`}</h2>
+        {res.pages > 1 && <div className="row small">
+          <button className="btn sm" disabled={!idle || res.page <= 0} onClick={() => onPage(res.page - 1)}>{tr('Назад')}</button>
+          <span>{tr`страница ${res.page + 1} из ${res.pages}`}</span>
+          <button className="btn sm" disabled={!idle || res.page + 1 >= res.pages} onClick={() => onPage(res.page + 1)}>{tr('Дальше')}</button>
+        </div>}
+      </div>
+      {res.items.length === 0 ? <div className="empty small">{tr('Ничего не нашлось. Попробуйте другие слова или уберите фильтры.')}</div>
+        : <ul className="src-results">
+          {res.items.map((it) => <FoundResume key={it.id} it={it} on={picked.includes(it.id)} full={picked.length >= MAX_PICK} site={site} onToggle={() => onToggle(it.id)} />)}
+        </ul>}
+    </section>
+  )
+}
+
+function FoundResume({ it, on, full, site, onToggle }: { it: SourceSearchPage['items'][number]; on: boolean; full: boolean; site: string; onToggle: () => void }) {
+  return (
+    <li className={on ? 'on' : undefined}>
+      <label className="src-pick">
+        <input type="checkbox" checked={on || it.imported} disabled={it.imported || (!on && full)}
+          onChange={onToggle} aria-label={tr`Выбрать: ${it.title}`} />
+      </label>
+      <div className="src-body">
+        <div className="row"><span className="b">{it.title || tr('Без названия')}</span>
+          {it.imported && <span className="badge bd-good">{tr('уже в вакансии')}</span>}
+          {it.salary && <span className="badge bd-info">{it.salary}</span>}</div>
+        <div className="muted small">{[it.area, it.experience_months !== null && tr`опыт ${years(it.experience_months)}`,
+          it.updated_at && tr`обновлено ${new Date(it.updated_at).toLocaleDateString(LOCALE)}`].filter(Boolean).join(' · ')}</div>
+        {Boolean(it.recent_jobs.length) && <div className="small">{it.recent_jobs.join(' · ')}</div>}
+      </div>
+      {it.url && <a className="btn-link small" href={it.url} target="_blank" rel="noreferrer noopener">{tr`На ${site}`}</a>}
+    </li>
   )
 }
 
@@ -484,7 +512,7 @@ export function ContactsButton({ c }: { c: Pick<Candidate, 'id' | 'source'> }) {
   const label = SOURCE_LABEL[c.source] ?? c.source
   const open = async () => {
     if (!await ask({ title: tr('Открыть контакты кандидата?'), ok: tr('Открыть контакты'),
-      text: <>{tr`Программа запросит контакты на ${label}. Это может расходовать платный лимит вашей компании на площадке. Контакты покажутся здесь и не сохранятся в программе; факт открытия попадёт в журнал.`}</> })) return
+      text: tr`Программа запросит контакты на ${label}. Это может расходовать платный лимит вашей компании на площадке. Контакты покажутся здесь и не сохранятся в программе; факт открытия попадёт в журнал.` })) return
     setBusy(true); setError('')
     try { setList((await api.openContacts(c.id)).contacts) } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
   }
@@ -492,7 +520,7 @@ export function ContactsButton({ c }: { c: Pick<Candidate, 'id' | 'source'> }) {
     return (
       <div className="src-contacts small" aria-label={tr('Контакты кандидата')}>
         {list.length === 0 ? <span className="muted">{tr('Кандидат не указал контакты или скрыл их.')}</span>
-          : list.map((x, i) => <span key={i}><span className="muted">{x.label}:</span>{' '}
+          : keyed(list, (x) => `${x.kind} ${x.value}`).map(({ key, item: x }) => <span key={key}><span className="muted">{x.label}:</span>{' '}
             {x.kind === 'email' ? <a href={`mailto:${x.value}`}>{x.value}</a> : x.kind === 'phone' ? <a href={`tel:${x.value.replace(/[^\d+]/g, '')}`}>{x.value}</a> : x.value}</span>)}
       </div>
     )

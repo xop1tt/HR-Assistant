@@ -1,7 +1,8 @@
 import { LOCALE, tr } from '../i18n'
+import { TableHead } from './TableHead'
 import { HELP } from '../help'
 import { Info } from './Info'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api } from '../api'
 import type { AIBudget, AICatalog, AIModels, AIPolicy, AIPreset, AIPrice, AIRole, AIRoleSetting, AISettings as Settings, AIUsage } from '../types'
 import { plural, useLocal } from '../ui'
@@ -10,6 +11,7 @@ import { ModelSelect } from './AIConnect'
 import { Sheet } from './Overlay'
 import { useUnsaved } from './Unsaved'
 import type { Route } from '../router'
+import { noop } from '../noop'
 
 const ROLES: { id: AIRole; label: string; hint: string }[] = [
   { id: 'fast', label: tr('Быстрая'), hint: tr('выделяет требования из текста вакансии') },
@@ -127,18 +129,18 @@ export function AISettings({ view, onClose }: { view: 'models' | 'limits'; onClo
   const title = <>{tr('ИИ')}<span className="settings-crumb"> / {view === 'models' ? tr('Провайдеры и модели') : tr('Бюджеты и лимиты')}</span></>
   const save = async () => {
     if (!s) return
-    const clean = Object.fromEntries(Object.entries(roles).filter(([, r]) => r && r.provider_id && r.model.trim()))
+    const clean = Object.fromEntries(Object.entries(roles).filter(([, r]) => r?.provider_id && r.model.trim()))
     const missing = ROLES.find((r) => roles[r.id]?.provider_id && !roles[r.id]?.model.trim())
     if (missing) throw new Error(tr`Впишите название модели в строке «${missing.label}»`)
     const foreign = policy === 'ru_only' && ROLES.find((r) => roles[r.id]?.provider_id && s.providers.find((p) => p.id === roles[r.id]?.provider_id)?.region === 'foreign')
     if (foreign) throw new Error(tr`«${foreign.label}» модель работает за границей, а резюме сейчас можно отправлять только в Россию. Выберите другого провайдера или измените правило «Куда можно отправлять резюме».`)
     apply(await api.saveAiSettings({ preset, roles: clean, prices: Object.fromEntries(models.map((m) => [m, prices[m] ?? { in: 0, out: 0 }])), ...limits, pd_policy: policy }))
-    api.aiBudget().then(setBudget).catch(() => {})
+    api.aiBudget().then(setBudget).catch(noop)
   }
   // Сравниваем с сохранённым: вернули прежнее значение — плашка исчезает.
   const state = (x: Pick<Settings, 'roles' | 'preset' | 'prices' | 'pd_policy' | 'monthly_budget' | 'user_daily_limit' | 'warn_percent'>) =>
     JSON.stringify([x.roles, x.preset, x.prices, x.pd_policy, x.monthly_budget, x.user_daily_limit, x.warn_percent])
-  const dirty = !!s && state(s) !== state({ roles, preset, prices, pd_policy: policy, ...limits })
+  const dirty = s !== null && state(s) !== state({ roles, preset, prices, pd_policy: policy, ...limits })
   useUnsaved(dirty, save, () => { if (s) { apply(s); setTests({}) } })
 
   if (!s) return <Sheet title={title} onClose={onClose} size="wide"><div className="empty">{error || tr('Загрузка…')}</div></Sheet>
@@ -152,14 +154,14 @@ export function AISettings({ view, onClose }: { view: 'models' | 'limits'; onClo
   }
 
   const reloadProviders = async () => {
-    try { const x = await api.aiSettings(); setS({ ...x }) } catch (e) { fail(e as Error) } // роли и лимиты в черновике не трогаем
+    try { const fresh = await api.aiSettings(); setS({ ...fresh }) } catch (e) { fail(e as Error) } // роли и лимиты в черновике не трогаем
   }
   const test = async (role: AIRole) => {
-    const r = roles[role]
-    if (!r?.provider_id || !r.model.trim()) return
+    const choice = roles[role]
+    if (!choice?.provider_id || !choice.model.trim()) return
     setTests({ ...tests, [role]: 'run' })
     try {
-      const res = await api.testAiProvider(r.provider_id, r.model.trim())
+      const res = await api.testAiProvider(choice.provider_id, choice.model.trim())
       setTests((t) => ({ ...t, [role]: res }))
     } catch (e) { setTests((t) => ({ ...t, [role]: { ok: false, message: (e as Error).message } })) }
   }
@@ -181,19 +183,16 @@ export function AISettings({ view, onClose }: { view: 'models' | 'limits'; onClo
 
       <section className="stack-s">
         <h2>{tr('Ограничения')}</h2>
-        {/* Подпись связана с полем через htmlFor: значок «i» внутри label забрал бы её себе. */}
         <div className="ai-limits">
-          <div className="field" data-set="budget"><span className="lim-t"><label htmlFor="lim-budget">{tr('Бюджет на месяц, ₽')}</label><Info about={tr('Месячный бюджет')} text={HELP.budget} /></span>
+          <LimitField anchor="budget" id="lim-budget" label={tr('Бюджет на месяц, ₽')} about={tr('Месячный бюджет')} help={HELP.budget} hint={tr('0 — без ограничения')}>
             <input id="lim-budget" type="number" min={0} value={limits.monthly_budget} onChange={(e) => { setLimits({ ...limits, monthly_budget: Math.max(0, Number(e.target.value) || 0) }) }} />
-            <span className="muted small">{tr('0 — без ограничения')}</span>
-          </div>
-          <div className="field" data-set="budget-warn"><span className="lim-t"><label htmlFor="lim-warn">{tr('Предупредить при расходе, %')}</label><Info about={tr('Предупреждение о расходе')} text={HELP.warnPercent} /></span>
+          </LimitField>
+          <LimitField anchor="budget-warn" id="lim-warn" label={tr('Предупредить при расходе, %')} about={tr('Предупреждение о расходе')} help={HELP.warnPercent}>
             <input id="lim-warn" type="number" min={1} max={100} value={limits.warn_percent} onChange={(e) => { setLimits({ ...limits, warn_percent: Math.min(100, Math.max(1, Number(e.target.value) || 80)) }) }} />
-          </div>
-          <div className="field" data-set="daily-limit"><span className="lim-t"><label htmlFor="lim-day">{tr('Резюме в сутки на человека')}</label><Info about={tr('Лимит на человека')} text={HELP.dailyLimit} /></span>
+          </LimitField>
+          <LimitField anchor="daily-limit" id="lim-day" label={tr('Резюме в сутки на человека')} about={tr('Лимит на человека')} help={HELP.dailyLimit} hint={tr('0 — без ограничения')}>
             <input id="lim-day" type="number" min={0} value={limits.user_daily_limit} onChange={(e) => { setLimits({ ...limits, user_daily_limit: Math.max(0, Number(e.target.value) || 0) }) }} />
-            <span className="muted small">{tr('0 — без ограничения')}</span>
-          </div>
+          </LimitField>
         </div>
       </section>
 
@@ -201,15 +200,15 @@ export function AISettings({ view, onClose }: { view: 'models' | 'limits'; onClo
         <h2>{tr('Цены моделей')}<Info about={tr('Цены моделей')} text={HELP.prices} /></h2>
         <p className="muted small">{tr('За 1 млн токенов, из тарифов провайдера.')}</p>
         <table className="users ai-prices">
-          <thead><tr><th>{tr('Модель')}</th><th>{tr('Текст, который отправляем, ₽')}</th><th>{tr('Ответ модели, ₽')}</th></tr></thead>
+          <TableHead><th>{tr('Модель')}</th><th>{tr('Текст, который отправляем, ₽')}</th><th>{tr('Ответ модели, ₽')}</th></TableHead>
           <tbody>{models.map((m) => {
-            const p = prices[m] ?? { in: 0, out: 0 }
-            const set = (k: keyof AIPrice, v: string) => { setPrices({ ...prices, [m]: { ...p, [k]: Math.max(0, Number(v) || 0) } }) }
+            const price = prices[m] ?? { in: 0, out: 0 }
+            const set = (k: keyof AIPrice, v: string) => { setPrices({ ...prices, [m]: { ...price, [k]: Math.max(0, Number(v) || 0) } }) }
             return (
               <tr key={m}>
                 <td className="mono small">{m}</td>
-                <td><input type="number" min={0} step="any" aria-label={tr`Цена входа ${m}`} value={p.in} onChange={(e) => set('in', e.target.value)} style={{ width: 120 }} /></td>
-                <td><input type="number" min={0} step="any" aria-label={tr`Цена выхода ${m}`} value={p.out} onChange={(e) => set('out', e.target.value)} style={{ width: 120 }} /></td>
+                <td><input type="number" min={0} step="any" aria-label={tr`Цена входа ${m}`} value={price.in} onChange={(e) => set('in', e.target.value)} style={{ width: 120 }} /></td>
+                <td><input type="number" min={0} step="any" aria-label={tr`Цена выхода ${m}`} value={price.out} onChange={(e) => set('out', e.target.value)} style={{ width: 120 }} /></td>
               </tr>
             )
           })}</tbody>
@@ -217,7 +216,7 @@ export function AISettings({ view, onClose }: { view: 'models' | 'limits'; onClo
       </section>}
 
       {usage && usage.total.calls > 0 && <section className="stack-s">
-        <h2>{tr`Расход за ${new Date(usage.month + '-01').toLocaleString(LOCALE, { month: 'long', year: 'numeric' })}`}</h2>
+        <h2>{tr`Расход за ${new Date(`${usage.month}-01`).toLocaleString(LOCALE, { month: 'long', year: 'numeric' })}`}</h2>
         <UsageTable title={tr('Модель')} rows={usage.by_model} />
         <UsageTable title={tr('Задача')} rows={usage.by_task.map((r) => ({ ...r, key: TASKS[r.key] ?? r.key }))} />
         <UsageTable title={tr('Пользователь')} rows={usage.by_user} />
@@ -226,20 +225,57 @@ export function AISettings({ view, onClose }: { view: 'models' | 'limits'; onClo
     </Sheet>
   )
 
+  const chosen = ROLES.flatMap((r) => {
+    const role = s.roles[r.id]
+    return role ? [tr`${r.label.toLowerCase()} модель — ${providerName(role.provider_id)} · ${role.model}`] : []
+  })
+  const rolesTable = (
+    <table className="users ai-roles">
+      <TableHead><th>{tr('Модель')}</th><th>{tr('Провайдер')}</th><th>{tr('Название модели')}</th><th /></TableHead>
+      <tbody>{ROLES.map((r) => {
+        const cur = roles[r.id]
+        const probe = tests[r.id]
+        return (
+          <tr key={r.id}>
+            <td><div className="b">{r.label}</div><div className="muted small">{r.hint}</div></td>
+            <td>
+              <select aria-label={tr`Провайдер: ${r.label}`} value={cur?.provider_id ?? ''} onChange={(e) => setRole(r.id, { provider_id: e.target.value })}>
+                <option value="">{r.id === 'fallback' ? tr('не нужна') : local ? tr('встроенная') : tr('модель сервера')}</option>
+                {s.providers.map((p) => {
+                  const blocked = policy === 'ru_only' && p.region === 'foreign'
+                  return <option key={p.id} value={p.id} disabled={blocked}>{p.name}{blocked ? tr(' (за рубежом)') : p.status === 'down' ? tr(' (недоступен)') : ''}</option>
+                })}
+              </select>
+            </td>
+            <td><ModelPicker role={r.label} value={cur?.model ?? ''} disabled={!cur?.provider_id}
+              list={cur?.provider_id ? lists[cur.provider_id] : undefined}
+              hint={cur?.provider_id ? templateOf(catalog, s.providers.find((p) => p.id === cur.provider_id) ?? { template: '', kind: 'openai_compatible' })?.model_hint : undefined}
+              onReload={() => cur?.provider_id && loadModels(cur.provider_id, true)}
+              onChange={(model) => setRole(r.id, { model })} /></td>
+            <td>
+              <button className="btn" disabled={!cur?.provider_id || !cur.model.trim() || probe === 'run'} onClick={() => test(r.id)}>
+                {probe === 'run' ? tr('Проверяю…') : tr('Проверить')}</button>
+              {probe && probe !== 'run' && <div className={`small ${probe.ok ? 'tag-good-fg' : 'tag-bad-fg'}`}>{probe.message}</div>}
+            </td>
+          </tr>
+        )
+      })}</tbody>
+    </table>
+  )
   return (
     <Sheet title={title} onClose={onClose} size="wide">
       <div className={own ? 'ok-box' : 'notice n-info'}>
         {own
-          ? <>{tr`ИИ подключён: ${ROLES.filter((r) => s.roles[r.id]).map((r) => tr`${r.label.toLowerCase()} модель — ${providerName(s.roles[r.id]!.provider_id)} · ${s.roles[r.id]!.model}`).join('; ')}.`}</>
+          ? tr`ИИ подключён: ${chosen.join('; ')}.`
           : Object.keys(s.server_roles).length === 0
             ? <span><b>{tr('ИИ не подключён.')}</b> {tr('Резюме не оцениваются. Добавьте провайдера: это займёт пару минут.')}</span>
             : demo
             ? <span><b>{tr('Сейчас работает демонстрационный режим.')}</b> {tr('Оценки приблизительные: нейросеть не подключена.')}</span>
-            : <>{tr`Сейчас работают ${builtIn}: ${Object.entries(s.server_roles).map(([k, v]) => `${ROLES.find((r) => r.id === k)?.label.toLowerCase() ?? k} — ${v.provider} · ${v.model}`).join('; ')}.`}</>}
+            : tr`Сейчас работают ${builtIn}: ${Object.entries(s.server_roles).map(([k, v]) => `${ROLES.find((r) => r.id === k)?.label.toLowerCase() ?? k} — ${v.provider} · ${v.model}`).join('; ')}.`}
       </div>
 
       <AccountsSection providers={s.providers} catalog={catalog} secretReady={s.secret_ready}
-        onChanged={() => { setLists({}); void reloadProviders() }}
+        onChanged={() => { setLists({}); reloadProviders() }}
         onConnected={() => { setLists({}); api.aiSettings().then(apply).catch(fail) }} onError={setError} />
 
       <section data-set="policy" className="stack-s">
@@ -265,40 +301,22 @@ export function AISettings({ view, onClose }: { view: 'models' | 'limits'; onClo
             </button>
           ))}
         </div>
-        <table className="users ai-roles">
-          <thead><tr><th>{tr('Модель')}</th><th>{tr('Провайдер')}</th><th>{tr('Название модели')}</th><th /></tr></thead>
-          <tbody>{ROLES.map((r) => {
-            const cur = roles[r.id]
-            const t = tests[r.id]
-            return (
-              <tr key={r.id}>
-                <td><div className="b">{r.label}</div><div className="muted small">{r.hint}</div></td>
-                <td>
-                  <select aria-label={tr`Провайдер: ${r.label}`} value={cur?.provider_id ?? ''} onChange={(e) => setRole(r.id, { provider_id: e.target.value })}>
-                    <option value="">{r.id === 'fallback' ? tr('не нужна') : local ? tr('встроенная') : tr('модель сервера')}</option>
-                    {s.providers.map((p) => {
-                      const blocked = policy === 'ru_only' && p.region === 'foreign'
-                      return <option key={p.id} value={p.id} disabled={blocked}>{p.name}{blocked ? tr(' (за рубежом)') : p.status === 'down' ? tr(' (недоступен)') : ''}</option>
-                    })}
-                  </select>
-                </td>
-                <td><ModelPicker role={r.label} value={cur?.model ?? ''} disabled={!cur?.provider_id}
-                  list={cur?.provider_id ? lists[cur.provider_id] : undefined}
-                  hint={cur?.provider_id ? templateOf(catalog, s.providers.find((p) => p.id === cur.provider_id) ?? { template: '', kind: 'openai_compatible' })?.model_hint : undefined}
-                  onReload={() => cur?.provider_id && loadModels(cur.provider_id, true)}
-                  onChange={(model) => setRole(r.id, { model })} /></td>
-                <td>
-                  <button className="btn" disabled={!cur?.provider_id || !cur.model.trim() || t === 'run'} onClick={() => test(r.id)}>
-                    {t === 'run' ? tr('Проверяю…') : tr('Проверить')}</button>
-                  {t && t !== 'run' && <div className={`small ${t.ok ? 'tag-good-fg' : 'tag-bad-fg'}`}>{t.message}</div>}
-                </td>
-              </tr>
-            )
-          })}</tbody>
-        </table>
+        {rolesTable}
       </section>
       {error && <p className="error-box" role="alert">{error}</p>}
     </Sheet>
+  )
+}
+
+// Подпись связана с полем через htmlFor: значок «i» внутри label забрал бы её себе.
+function LimitField({ anchor, id, label, about, help, hint, children }: {
+  anchor: string; id: string; label: string; about: string; help: string; hint?: string; children: ReactNode
+}) {
+  return (
+    <div className="field" data-set={anchor}><span className="lim-t"><label htmlFor={id}>{label}</label><Info about={about} text={help} /></span>
+      {children}
+      {hint && <span className="muted small">{hint}</span>}
+    </div>
   )
 }
 
@@ -327,7 +345,7 @@ function ModelPicker({ role, value, disabled, list, hint, onChange, onReload }: 
 function UsageTable({ title, rows }: { title: string; rows: AIUsage['by_model'] }) {
   return (
     <table className="users ai-usage">
-      <thead><tr><th>{title}</th><th className="num">{tr('Вызовов')}</th><th className="num">{tr('Токенов')}</th><th className="num">{tr('Стоимость')}</th></tr></thead>
+      <TableHead><th>{title}</th><th className="num">{tr('Вызовов')}</th><th className="num">{tr('Токенов')}</th><th className="num">{tr('Стоимость')}</th></TableHead>
       <tbody>{rows.map((r) => (
         <tr key={r.key}><td>{r.key}</td><td className="num">{r.calls}</td><td className="num">{tokens(r.tokens_in + r.tokens_out)}</td><td className="num">{rub(r.cost)}</td></tr>
       ))}</tbody>

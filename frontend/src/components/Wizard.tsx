@@ -1,5 +1,5 @@
 import { tr } from '../i18n'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { FileDrop } from './FileDrop'
 import { emptyDraft, fromRequirements, RequirementFields, toRequirements } from './RequirementFields'
@@ -17,16 +17,18 @@ export function Wizard({ onDone, onCancel }: { onDone: (vacancyId: string) => vo
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const toast = useToast()
+  const first = useRef<HTMLInputElement>(null)
+  useEffect(() => { if (step === 0) first.current?.focus() }, [step])
 
   const goRequirements = async () => {
     setError('')
     if (description.trim() && description !== extractedFor) {
       setBusy(true)
       try {
-        const r = await api.extract(description)
+        const extracted = await api.extract(description)
         // Найденное ИИ ложится поверх уже заполненных полей: свои требования заменяются, основные сохраняются,
         // если ИИ не нашёл того же самого.
-        const found = fromRequirements(r.requirements)
+        const found = fromRequirements(extracted.requirements)
         setDraft((d) => ({
           experience: found.experience.years ? found.experience : d.experience,
           education: found.education.level ? found.education : d.education,
@@ -49,12 +51,12 @@ export function Wizard({ onDone, onCancel }: { onDone: (vacancyId: string) => vo
     setBusy(true)
     setError('')
     try {
-      const v = await api.createVacancy({ title: title.trim(), description, requirements: cleanReqs })
+      const created = await api.createVacancy({ title: title.trim(), description, requirements: cleanReqs })
       if (files.length && !noReqs) {
-        const up = await api.upload(v.id, files)
+        const up = await api.upload(created.id, files)
         if (up.errors.length) toast(<>{tr('Вакансия создана, но не все файлы загружены:')}<br />{up.errors.map((e) => `${e.file_name}: ${e.error}`).join('; ')}</>, 'error')
       }
-      onDone(v.id)
+      onDone(created.id)
     } catch (e) {
       setError((e as Error).message)
       setBusy(false)
@@ -79,7 +81,7 @@ export function Wizard({ onDone, onCancel }: { onDone: (vacancyId: string) => vo
         <div className="wizard-body">
           {step === 0 && <div className="stack">
             <label className="field">{tr('Название вакансии')}
-              <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={tr('Например, Python-разработчик (backend)')} autoFocus />
+              <input ref={first} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={tr('Например, Python-разработчик (backend)')} />
             </label>
             <label className="field">{tr('Текст вакансии')}
               <textarea rows={14} value={description} onChange={(e) => setDescription(e.target.value)}

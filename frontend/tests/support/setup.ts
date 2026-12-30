@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup, configure } from '@testing-library/react'
 import { afterEach, beforeEach, expect, vi } from 'vitest'
 import { server } from './server'
+import { noop } from '../../src/noop'
 
 // Чего нет в jsdom, но есть в браузере. Подмены минимальные: тесты проверяют поведение программы, а не вёрстку.
 configure({ asyncUtilTimeout: 4000 })
@@ -23,7 +24,7 @@ configure(({ asyncWrapper }) => ({
 
 /** Переходы и перезагрузки страницы: jsdom их не выполняет, поэтому записываем. */
 export const page = {
-  assigned: [] as string[], reloads: 0, onAssign: (_url: string) => {},
+  assigned: [] as string[], reloads: 0, onAssign: noop as (url: string) => void,
   /** Другой адрес страницы: например, сервер по http внутри сети. */
   address: {} as { protocol?: string; hostname?: string },
 }
@@ -66,12 +67,12 @@ Object.defineProperty(globalThis, 'matchMedia', {
   }),
 })
 
-Element.prototype.scrollIntoView = () => {}
-Element.prototype.scrollTo = () => {}
-Element.prototype.animate = () => ({ cancel() {} }) as unknown as Animation
+Element.prototype.scrollIntoView = noop
+Element.prototype.scrollTo = noop
+Element.prototype.animate = () => ({ cancel: noop }) as unknown as Animation
 // В jsdom нет раскладки: offsetParent всегда null, и окна считали бы все свои кнопки скрытыми.
 Object.defineProperty(HTMLElement.prototype, 'offsetParent', { configurable: true, get(this: HTMLElement) { return this.parentElement } })
-globalThis.print = () => {}
+globalThis.print = noop
 if (!globalThis.CSS?.escape) Object.defineProperty(globalThis, 'CSS', { configurable: true, value: { escape: (s: string) => s.replace(/[^\w-]/g, '\\$&') } })
 
 beforeEach(() => {
@@ -86,7 +87,7 @@ afterEach(async () => {
   const unexpected = [...server.unexpected]
   page.assigned.length = 0
   page.reloads = 0
-  page.onAssign = () => {}
+  page.onAssign = noop
   page.address = {}
   media.matches.clear()
   localStorage.clear()

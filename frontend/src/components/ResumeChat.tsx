@@ -1,4 +1,5 @@
 import { LOCALE, tr } from '../i18n'
+import { keyed } from '../keys'
 import { HELP } from '../help'
 import { Info } from './Info'
 import { useEffect, useRef, useState } from 'react'
@@ -16,8 +17,8 @@ const STARTERS = [
 ]
 
 const time = (iso: string) => {
-  const d = new Date(iso)
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(LOCALE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString(LOCALE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 }
 
 export function ResumeChat({ cand }: { cand: CandidateDetail }) {
@@ -50,6 +51,12 @@ export function ResumeChat({ cand }: { cand: CandidateDetail }) {
     try { await api.clearChat(cand.id); setMsgs([]) } catch (e) { setError((e as Error).message) }
   }
 
+  const actions = (
+    <div className="row" style={{ gap: 4 }}>
+      {Boolean(msgs?.length) && <button type="button" className="icon-btn" title={tr('Очистить переписку')} aria-label={tr('Очистить переписку')} onClick={clear}><Icon name="trash" /></button>}
+      <button type="submit" className="btn primary sm" disabled={!text.trim() || Boolean(pending) || noText}>{tr('Спросить')}</button>
+    </div>
+  )
   return (
     <div className="chat">
       <div className="chat-log scroll" aria-live="polite">
@@ -61,8 +68,8 @@ export function ResumeChat({ cand }: { cand: CandidateDetail }) {
           {STARTERS.map((q) => <button key={q} className="btn sm" onClick={() => send(q)}>{q}</button>)}
         </div>}
         {noText && <p className="muted small">{tr('Текст резюме ещё не извлечён: спросить модель пока не о чем.')}</p>}
-        {msgs?.map((m, i) => (
-          <div key={i} className={`chat-msg ${m.role}`}>
+        {msgs && keyed(msgs, (m) => `${m.at} ${m.role}`).map(({ key, item: m }) => (
+          <div key={key} className={`chat-msg ${m.role}`}>
             <div className="chat-meta">{m.role === 'user' ? (m.author || tr('Вы')) : tr`ИИ${m.model ? ` · ${m.model}` : ''}`}{m.at && ` · ${time(m.at)}`}</div>
             <div className="chat-text">{m.text}</div>
           </div>
@@ -74,16 +81,13 @@ export function ResumeChat({ cand }: { cand: CandidateDetail }) {
         {error && <p className="error-box small" role="alert">{error}</p>}
         <div ref={end} />
       </div>
-      <form className="chat-input" onSubmit={(e) => { e.preventDefault(); void send(text) }}>
+      <form className="chat-input" onSubmit={(e) => { e.preventDefault(); send(text) }}>
         <textarea ref={input} rows={2} value={text} maxLength={2000} disabled={noText} placeholder={tr('Вопрос о кандидате…')} title={tr('Enter — отправить, Shift+Enter — новая строка')}
           aria-label={tr('Вопрос модели о резюме')} onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(text) } }} />
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(text) } }} />
         <div className="row between" style={{ flexWrap: 'nowrap' }}>
           <span className="muted small" title={tr('Shift+Enter — новая строка')}>{tr('Enter — отправить')}</span>
-          <div className="row" style={{ gap: 4 }}>
-            {!!msgs?.length && <button type="button" className="icon-btn" title={tr('Очистить переписку')} aria-label={tr('Очистить переписку')} onClick={clear}><Icon name="trash" /></button>}
-            <button type="submit" className="btn primary sm" disabled={!text.trim() || !!pending || noText}>{tr('Спросить')}</button>
-          </div>
+          {actions}
         </div>
       </form>
     </div>

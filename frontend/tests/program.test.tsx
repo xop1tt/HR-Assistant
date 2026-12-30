@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { answer, at, button, heading, openApp, press } from './support/app'
 import { startDesktop, stopDesktop } from './support/desktop'
 import { server } from './support/server'
+import { noop } from '../src/noop'
 
 type User = Awaited<ReturnType<typeof openApp>>['user']
 const bar = () => screen.queryByRole('region', { name: 'Несохранённые изменения' })
@@ -69,7 +70,7 @@ describe('режим работы', () => {
     startDesktop({ mode: 'server', connecting: true, managed: true, locked, local_available: false })
     await openApp('#/settings/app')
     expect(await screen.findByText('Настройки администратора')).toBeVisible()
-    expect(screen.getByText(/Подключаюсь…/)).toBeVisible()
+    expect(screen.getByText(/Подключаюсь…/u)).toBeVisible()
     expect(screen.getByText(/В этой сборке нет локального движка/)).toBeVisible()
     for (const radio of screen.getAllByRole('radio')) expect(radio).toBeDisabled()
     expect(screen.getByLabelText('Адрес сервера')).toBeDisabled()
@@ -108,9 +109,9 @@ describe('обновления', () => {
     act(() => program.push({}))
     // Программа отвечает до эффектов React, когда экран уже нарисован по прежнему состоянию.
     function Early() {
-      const s = useDesktop()
+      const state = useDesktop()
       useLayoutEffect(() => { if (!program.state.last_check) program.push({ last_check: 1_781_000_000 }) }, [])
-      return <output>{s?.last_check ? 'проверено' : 'не проверялось'}</output>
+      return <output>{state?.last_check ? 'проверено' : 'не проверялось'}</output>
     }
     render(<Early />)
     expect(screen.getByRole('status')).toHaveTextContent(/^проверено$/)
@@ -197,7 +198,7 @@ describe('отчёты о сбоях', () => {
     const { render } = await import('@testing-library/react')
     const { CrashBoundary } = await import('../src/components/Crash')
     const { page } = await import('./support/setup')
-    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(console, 'error').mockImplementation(noop)
     const error = Object.assign(new TypeError("Cannot read properties of undefined (reading 'x')"), { stack: 'at Report (http://localhost/assets/index-1.js:10:5)' })
     const Broken = (): never => { throw error }
     render(<CrashBoundary><Broken /></CrashBoundary>)

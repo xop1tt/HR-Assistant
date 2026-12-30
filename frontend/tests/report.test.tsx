@@ -2,43 +2,44 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { answer, at, button, heading, openApp, press } from './support/app'
 import { reply, server } from './support/server'
+import { must } from './support/must'
 
-const byId = (id: string) => server.db.candidates.find((c) => c.id === id)!
+const byId = (id: string) => must(server.db.candidates.find((c) => c.id === id))
 const open = async (id = 'c1') => { const app = await openApp(`#/v/v1/c/${id}`); await heading(byId(id).display_name); return app }
 
 describe('досье кандидата', () => {
   it('объясняет балл и показывает основания с цитатами', async () => {
-    byId('c1').evidence_spans = { r1: byId('c1').evidence_spans.r1! }
+    byId('c1').evidence_spans = { r1: must(byId('c1').evidence_spans.r1) }
     await open()
     expect(screen.getByLabelText('91 из 100')).toBeVisible()
     expect(screen.getByText(/Балл 91: от 75/)).toBeVisible()
-    expect(screen.getByText(/«Английский — B2»/)).toHaveTextContent('не найдено в тексте')
+    expect(screen.getByText(/«Английский — B2»/u)).toHaveTextContent('не найдено в тексте')
     expect(screen.getByText(/Навык назван, но не подкреплён/)).toBeVisible()
     expect(screen.getByText(/В резюме не упоминается/)).toBeVisible()
     expect(screen.getByText('Не сходятся даты')).toBeVisible()
   })
   it('не выполненное обязательное требование важнее балла', async () => {
     await open('c3')
-    expect(screen.getByText(/Не выполнено обязательное: «Опыт работы от 3 лет: продажи»/)).toBeVisible()
+    expect(screen.getByText(/Не выполнено обязательное: «Опыт работы от 3 лет: продажи»/u)).toBeVisible()
   })
   it('сноска подсвечивает цитату в резюме, повторное нажатие убирает', async () => {
     const { user } = await open()
-    await user.click(screen.getAllByTitle('Показать в резюме')[1]!)
+    await user.click(must(screen.getAllByTitle('Показать в резюме')[1]))
     expect(await screen.findByText('Основание 2 в резюме')).toBeVisible()
-    const mark = document.querySelector('mark.on')!
+    const mark = must(document.querySelector('mark.on'))
     expect(mark).toHaveTextContent('Английский — B22')
     await user.click(mark)
     expect(document.querySelector('mark.on')).toBeNull()
   })
   it('пересекающиеся цитаты не накладываются, выбранная видна целиком', async () => {
-    const c = byId('c1')
-    c.evidence_spans = { r1: [0, 40], r2: [20, 60], r3: [500, 900] }
+    const cand = byId('c1')
+    cand.evidence_spans = { r1: [0, 40], r2: [20, 60], r3: [500, 900] }
     const { user } = await open()
     await user.click(screen.getByRole('tab', { name: 'Текст резюме' }))
     expect(document.querySelectorAll('mark')).toHaveLength(1)
-    await user.click(screen.getAllByTitle('Показать в резюме')[1]!)
-    expect(document.querySelector('mark')!.textContent).toBe(`${c.anonymized_text.slice(20, 60)}2`)
-    expect(document.querySelector('.cv-text')!.textContent).toBe(`${c.anonymized_text.slice(0, 60)}2${c.anonymized_text.slice(60)}`)
+    await user.click(must(screen.getAllByTitle('Показать в резюме')[1]))
+    expect(must(document.querySelector('mark')).textContent).toBe(`${cand.anonymized_text.slice(20, 60)}2`)
+    expect(must(document.querySelector('.cv-text')).textContent).toBe(`${cand.anonymized_text.slice(0, 60)}2${cand.anonymized_text.slice(60)}`)
   })
   it('панель резюме: чего лишили текст, скрыть и показать', async () => {
     const { user } = await open()
@@ -65,7 +66,7 @@ describe('досье кандидата', () => {
   it('история: версии анализа и журнал решений', async () => {
     const { user } = await open()
     await user.click(screen.getByRole('tab', { name: 'История' }))
-    expect(await screen.findByText(/отказ, причина: недостаточно опыта для задач, «мало сделок»/)).toBeVisible()
+    expect(await screen.findByText(/отказ, причина: недостаточно опыта для задач, «мало сделок»/u)).toBeVisible()
     expect(screen.getByText(/решение снято/)).toBeVisible()
     expect(screen.getByText(/балл 82, рекомендован к интервью/)).toBeVisible()
   })
@@ -94,12 +95,12 @@ describe('досье кандидата', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Вторая модель не ответила')
   })
   it.each([[[], 'Модели согласны по рекомендации и по всем требованиям.'], [[{ requirement_id: 'r1', main: 'yes', other: 'no', comment: '', evidence: '' }], 'Рекомендация совпадает, но по некоторым требованиям']] as const)('согласие моделей: %#', async (diffs, text) => {
-    byId('c1').analysis!.result.second_opinion = { provider: 'Y', model: 'y', score: 90, recommendation: 'good', summary: '', agree: true, created_at: '', diffs: [...diffs] }
+    must(byId('c1').analysis).result.second_opinion = { provider: 'Y', model: 'y', score: 90, recommendation: 'good', summary: '', agree: true, created_at: '', diffs: [...diffs] }
     await open()
     expect(screen.getByText(new RegExp(text))).toBeVisible()
   })
   it('предварительная оценка превращается в полный отчёт по кнопке', async () => {
-    byId('c1').analysis!.result.meta = { stage: 'screen' }
+    must(byId('c1').analysis).result.meta = { stage: 'screen' }
     const { user } = await open()
     await press(user, 'Полный отчёт')
     await waitFor(() => expect(server.calls('POST /candidates/c1/reanalyze')[0]?.query.get('full')).toBe('true'))
@@ -127,7 +128,7 @@ describe('досье кандидата', () => {
     await press(user, 'Согласие отозвано: удалить данные')
     await answer(user, 'Кандидат отозвал согласие?', 'Удалить данные')
     await at('#/v/v1')
-    expect(byId('c1')).toBeUndefined()
+    expect(server.db.candidates.map((c) => c.id)).not.toContain('c1')
   })
   it('выгрузка данных кандидата — только владельцу', async () => {
     const { unmount } = await open()

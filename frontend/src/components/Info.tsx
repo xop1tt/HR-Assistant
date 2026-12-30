@@ -1,4 +1,5 @@
 import { tr } from '../i18n'
+import { keyed } from '../keys'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 
@@ -9,7 +10,7 @@ export function Info({ about, text }: { about: string; text: string }) {
   const [open, setOpen] = useState<'' | 'hover' | 'pinned'>('')
   const btn = useRef<HTMLButtonElement>(null)
   const pop = useRef<HTMLDivElement>(null)
-  const timer = useRef<number | undefined>(undefined)
+  const timer = useRef(0)
   const [pos, setPos] = useState<CSSProperties>({ visibility: 'hidden' })
   const id = useId()
 
@@ -22,16 +23,16 @@ export function Info({ about, text }: { about: string; text: string }) {
   // Под значком, а если внизу не помещается — над ним; по бокам не выходит за окно.
   useLayoutEffect(() => {
     if (!open || !btn.current || !pop.current) return
-    const b = btn.current.getBoundingClientRect(), p = pop.current.getBoundingClientRect()
-    const left = Math.max(12, Math.min(b.left + b.width / 2 - 28, window.innerWidth - p.width - 12))
-    const below = b.bottom + 8
-    const top = below + p.height > window.innerHeight - 12 && b.top - 8 - p.height > 12 ? b.top - 8 - p.height
-      : Math.max(12, Math.min(below, window.innerHeight - p.height - 12))
+    const anchor = btn.current.getBoundingClientRect(), popup = pop.current.getBoundingClientRect()
+    const left = Math.max(12, Math.min(anchor.left + anchor.width / 2 - 28, window.innerWidth - popup.width - 12))
+    const below = anchor.bottom + 8
+    const top = below + popup.height > window.innerHeight - 12 && anchor.top - 8 - popup.height > 12 ? anchor.top - 8 - popup.height
+      : Math.max(12, Math.min(below, window.innerHeight - popup.height - 12))
     setPos({ left, top })
   }, [open])
 
   useEffect(() => {
-    if (!open) return
+    if (!open) return undefined
     // capture: Esc закрывает подсказку, а не окно, в котором она открыта.
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); setOpen('') } }
     const off = (e: MouseEvent) => { if (!btn.current?.contains(e.target as Node) && !pop.current?.contains(e.target as Node)) setOpen('') }
@@ -48,7 +49,7 @@ export function Info({ about, text }: { about: string; text: string }) {
 
   return (
     <>
-      <button ref={btn} type="button" className={open ? 'info on' : 'info'} aria-label={tr`Подробнее: ${about}`} aria-expanded={!!open} aria-describedby={open ? id : undefined}
+      <button ref={btn} type="button" className={open ? 'info on' : 'info'} aria-label={tr`Подробнее: ${about}`} aria-expanded={Boolean(open)} aria-describedby={open ? id : undefined}
         onClick={(e) => { e.preventDefault(); e.stopPropagation(); window.clearTimeout(timer.current); setOpen((v) => (v === 'pinned' ? '' : 'pinned')) }}
         onMouseEnter={() => later('hover', 180)} onMouseLeave={() => later('', 200)}
         onFocus={(e) => { if (e.currentTarget.matches(':focus-visible')) later('hover', 0) }} onBlur={() => later('', 0)}>
@@ -58,7 +59,7 @@ export function Info({ about, text }: { about: string; text: string }) {
         <div ref={pop} id={id} role="tooltip" className="info-pop" style={pos} onClick={(e) => e.stopPropagation()}
           onMouseEnter={() => window.clearTimeout(timer.current)} onMouseLeave={() => later('', 200)}>
           <b>{about}</b>
-          {text.split('\n').map((p, i) => <p key={i}>{p}</p>)}
+          {keyed(text.split('\n'), String).map(({ key, item }) => <p key={key}>{item}</p>)}
         </div>, document.body)}
     </>
   )

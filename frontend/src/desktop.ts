@@ -1,5 +1,6 @@
 import { tr } from './i18n'
 import { useEffect, useSyncExternalStore } from 'react'
+import { noop } from './noop'
 
 // Интерфейс внутри настольной программы. Программа помечает своё окно до загрузки страницы
 // (initialization script). Команд программы у страницы нет: она переходит на служебный адрес
@@ -67,6 +68,8 @@ export const hasOwnTitleBar = () => isDesktop() && window.__HRA_TITLEBAR__ === t
 window.__hraTitlebar = true
 
 let state: DesktopState | null = null
+/** Последнее известное состояние программы вне компонентов. */
+export const desktopState = () => state
 const listeners = new Set<() => void>()
 const subscribe = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f) } }
 const waiting = new Map<string, (error: string) => void>()
@@ -92,14 +95,14 @@ export function desktopCommand(cmd: 'state' | 'save' | 'check' | 'install' | 're
   if (!isDesktop()) return Promise.resolve(tr('Доступно только в настольной программе'))
   const run = () => new Promise<string>((resolve) => {
     const id = `${Date.now().toString(36)}-${++seq}`
-    const q = new URLSearchParams({ id })
-    Object.entries(params).forEach(([k, v]) => q.set(k, typeof v === 'boolean' ? (v ? '1' : '0') : v))
+    const query = new URLSearchParams({ id })
+    Object.entries(params).forEach(([k, v]) => query.set(k, typeof v === 'boolean' ? (v ? '1' : '0') : v))
     const timer = setTimeout(() => {
       waiting.delete(id)
       resolve(tr('Программа не ответила. Если это повторится, перезапустите её.'))
     }, 8000)
     waiting.set(id, (error) => { clearTimeout(timer); resolve(error) })
-    window.location.assign(`/__desktop/${cmd}?${q}`)
+    window.location.assign(`/__desktop/${cmd}?${query}`)
   })
   const next = chain.then(run, run)
   chain = next
@@ -108,16 +111,13 @@ export function desktopCommand(cmd: 'state' | 'save' | 'check' | 'install' | 're
 
 /** Состояние программы (обновления, режим работы) и его изменения. */
 export function useDesktop(): DesktopState | null {
-  useEffect(() => { if (isDesktop() && !state) void desktopCommand('state') }, [])
+  useEffect(() => { if (isDesktop() && !state) desktopCommand('state') }, [])
   return useSyncExternalStore(subscribe, desktopState)
 }
 
-/** Последнее известное состояние программы вне компонентов. */
-export const desktopState = () => state
-
 /** Программа просит открыть настройки (меню «Настройки…» или «Проверить обновления»). */
 export function onDesktopOpen(f: (section: string) => void): () => void {
-  if (!isDesktop()) return () => {}
+  if (!isDesktop()) return noop
   window.__hraDesktopOpen = f
   return () => { if (window.__hraDesktopOpen === f) delete window.__hraDesktopOpen }
 }

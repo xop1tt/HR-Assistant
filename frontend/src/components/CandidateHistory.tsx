@@ -1,4 +1,5 @@
 import { LOCALE, tr } from '../i18n'
+import { keyed } from '../keys'
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import type { AnalysisVersion, HistoryEvent, Status } from '../types'
@@ -14,16 +15,16 @@ const st = (s: Status | null) => (s ? STATUS_LABEL[s] : tr('не оценива�
 const fmt = (d: string) => new Date(d).toLocaleString(LOCALE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
 function describe(e: HistoryEvent): string {
-  const d = e.details
-  if (e.action === 'analysis.done') return tr`балл ${d.score}, ${REC[d.recommendation as keyof typeof REC]?.label ?? ''}`
+  const details = e.details
+  if (e.action === 'analysis.done') return tr`балл ${details.score}, ${REC[details.recommendation as keyof typeof REC]?.label ?? ''}`
   if (e.action === 'candidate.decision') {
-    if (!d.decision) return tr('решение снято')
-    const reason = REJECT_REASONS.find((r) => r.id === d.reason)?.label
-    return [DECISION[d.decision as keyof typeof DECISION], reason && tr`причина: ${reason.toLowerCase()}`, typeof d.comment === 'string' && `«${d.comment}»`]
+    if (!details.decision) return tr('решение снято')
+    const reason = REJECT_REASONS.find((r) => r.id === details.reason)?.label
+    return [DECISION[details.decision as keyof typeof DECISION], reason && tr`причина: ${reason.toLowerCase()}`, typeof details.comment === 'string' && `«${details.comment}»`]
       .filter(Boolean).join(', ')
   }
-  if (e.action === 'candidate.consent') return d.consent === 'given' ? tr('получено') : String(d.consent ?? '')
-  if (e.action === 'candidate.upload' && typeof d.file === 'string') return d.file
+  if (e.action === 'candidate.consent') return details.consent === 'given' ? tr('получено') : String(details.consent ?? '')
+  if (e.action === 'candidate.upload' && typeof details.file === 'string') return details.file
   return ''
 }
 
@@ -65,8 +66,8 @@ export function CandidateHistory({ candidateId }: { candidateId: string }) {
       <section className="stack-s">
         <h3>{tr('Журнал')}</h3>
         <ol className="timeline">
-          {events.map((e, i) => (
-            <li key={i}>
+          {keyed(events, (e) => `${e.at} ${e.action}`).map(({ key, item: e }) => (
+            <li key={key}>
               <span className="muted small tl-at">{fmt(e.at)}</span>
               <span><b>{ACTION[e.action] ?? e.action}</b>{describe(e) && <span>: {describe(e)}</span>}
                 {e.user && <span className="muted small"> · {e.user}</span>}</span>

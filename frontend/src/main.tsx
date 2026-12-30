@@ -7,4 +7,6 @@ import './styles.css'
 
 watchCrashes()
 
-createRoot(document.getElementById('root')!).render(<StrictMode><CrashBoundary><App /></CrashBoundary></StrictMode>)
+const root = document.getElementById('root')
+if (!root) throw new Error('No #root element in index.html')
+createRoot(root).render(<StrictMode><CrashBoundary><App /></CrashBoundary></StrictMode>)

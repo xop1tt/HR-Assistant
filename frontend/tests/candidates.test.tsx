@@ -3,8 +3,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { answer, at, button, choose, heading, openApp, press, toast } from './support/app'
 import { candidate } from './support/data'
 import { reply, server } from './support/server'
+import { must } from './support/must'
 
-const byId = (id: string) => server.db.candidates.find((c) => c.id === id)!
+const byId = (id: string) => must(server.db.candidates.find((c) => c.id === id))
 const tick = (name: string) => screen.findByRole('checkbox', { name: `Отметить: ${name}` })
 const names = () => Array.from(document.querySelectorAll('.dtable .name'), (x) => x.textContent)
 
@@ -51,7 +52,7 @@ describe('таблица кандидатов вакансии', () => {
     expect(screen.queryByRole('toolbar')).toBeNull()
   })
   it('массовый отказ требует причину; о неудачах говорит', async () => {
-    server.on('PUT /candidates/:id/decision', (_, p) => p.id === 'c2' ? reply(500, 'Сбой') : byId(p.id!))
+    server.on('PUT /candidates/:id/decision', (_, p) => p.id === 'c2' ? reply(500, 'Сбой') : byId(must(p.id)))
     const { user } = await openApp('#/v/v1')
     await user.click(await screen.findByLabelText('Отметить всех в списке'))
     expect(screen.getByText('Выбрано 5')).toBeVisible()
@@ -62,7 +63,7 @@ describe('таблица кандидатов вакансии', () => {
     await user.type(within(box).getByLabelText(/Комментарий/), ' закрыли вакансию ')
     await user.click(within(box).getByRole('button', { name: 'Подтвердить отказ' }))
     await toast('Не удалось сохранить решение для 1 кандидата')
-    expect(server.calls('PUT /candidates/c1/decision')[0]!.body).toEqual({ decision: 'reject', reason: 'other', comment: 'закрыли вакансию' })
+    expect(must(server.calls('PUT /candidates/c1/decision')[0]).body).toEqual({ decision: 'reject', reason: 'other', comment: 'закрыли вакансию' })
   })
   it('отметки снимаются, сравнить можно от двух', async () => {
     const { user } = await openApp('#/v/v1')
@@ -148,7 +149,7 @@ describe('матрица и сравнение', () => {
     await user.click(screen.getByLabelText('Сравнить: Олег Дубов'))
     await press(user, 'Печать или PDF')
     expect(print).toHaveBeenCalledOnce()
-    await press(user, /^Сравнить отмеченных · 2/)
+    await press(user, /^Сравнить отмеченных · 2/u)
     await at('#/v/v1/compare/c1,c3')
   })
   it('больше пяти сравнить нельзя', async () => {
@@ -219,9 +220,9 @@ describe('новая вакансия', () => {
     await press(user, 'Удалить требование 1')
     await press(user, 'Далее')
 
-    const input = document.querySelector<HTMLInputElement>('.drop input')!
+    const input = must(document.querySelector<HTMLInputElement>('.drop input'))
     await user.upload(input, [file('a.pdf'), file('b.pdf')])
-    fireEvent.drop(document.querySelector('.drop')!, { dataTransfer: { files: [file('a.pdf'), file('c.pdf')] } })
+    fireEvent.drop(must(document.querySelector('.drop')), { dataTransfer: { files: [file('a.pdf'), file('c.pdf')] } })
     expect(document.querySelectorAll('.file-list li')).toHaveLength(3)
     await press(user, 'Убрать c.pdf')
     await press(user, 'Далее')

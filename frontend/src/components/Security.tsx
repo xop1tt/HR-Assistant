@@ -39,24 +39,24 @@ export function SecuritySettings({ onClose }: { onClose: () => void }) {
   useEffect(() => { api.security().then((p) => { setPolicy(p); setD(toDraft(p)) }).catch((e) => setError((e as Error).message)) }, [])
   const set = (patch: Partial<Draft>) => { setD((x) => (x ? { ...x, ...patch } : x)) }
   const base = policy && toDraft(policy)
-  const dirty = !!base && !!d && (Object.keys(d) as (keyof Draft)[]).some((k) =>
+  const dirty = base !== null && d !== null && (Object.keys(d) as (keyof Draft)[]).some((k) =>
     k === 'domains' ? parseDomains(d.domains).join(',') !== parseDomains(base.domains).join(',') : d[k] !== base[k])
-  const lenOk = !!d && d.password_min_length >= 10 && d.password_min_length <= 64
+  const lenOk = d !== null && d.password_min_length >= 10 && d.password_min_length <= 64
 
   const saveAll = useUnsaved(dirty, async () => {
     if (!d) return
     if (!lenOk) throw new Error(tr('Минимальная длина пароля — от 10 до 64 символов.'))
-    const p = await api.updateSecurity({ idle_minutes: d.idle_minutes, password_min_length: d.password_min_length,
+    const saved = await api.updateSecurity({ idle_minutes: d.idle_minutes, password_min_length: d.password_min_length,
       password_classes: d.password_classes, password_max_age_days: d.password_max_age_days,
       signup_mode: d.signup_mode, signup_domains: parseDomains(d.domains) })
-    setPolicy(p); setD(toDraft(p))
+    setPolicy(saved); setD(toDraft(saved))
   }, () => setD(base))
 
   return (
     <Sheet title={tr('Безопасность')} onClose={onClose}>
-      {!d ? <p className="muted">{error || tr('Загрузка…')}</p> : <form noValidate onSubmit={(e) => { e.preventDefault(); void saveAll() }}>
+      {!d ? <p className="muted">{error || tr('Загрузка…')}</p> : <form noValidate onSubmit={(e) => { e.preventDefault(); saveAll() }}>
         <SetGroup title={tr('Сеансы входа')}>
-          <SetRow anchor="idle" title={tr('Выход при бездействии')} labelFor="sec-idle" hint={<>{tr`В любом случае не дольше ${policy?.session_hours} ч.`}</>} info={HELP.idle}>
+          <SetRow anchor="idle" title={tr('Выход при бездействии')} labelFor="sec-idle" hint={tr`В любом случае не дольше ${policy?.session_hours} ч.`} info={HELP.idle}>
             <select id="sec-idle" value={d.idle_minutes} onChange={(e) => set({ idle_minutes: Number(e.target.value) })}>
               {withCurrent(IDLE, d.idle_minutes, tr('мин')).map((x) => <option key={x.v} value={x.v}>{x.l}</option>)}
             </select>

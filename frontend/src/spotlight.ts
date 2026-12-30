@@ -7,12 +7,18 @@ export function spotlight(root: HTMLElement, name: string, other: string | undef
   const at = (n: string) => root.querySelector<HTMLElement>(`[data-set="${CSS.escape(n)}"]`)
   const timers: number[] = []
   let shown: HTMLElement | null = null, touched = false, wait: number | undefined
+  const hands = () => { touched = true }
+  let seen: MutationObserver | null = null
+  const stop = () => {
+    seen?.disconnect()
+    for (const e of ['wheel', 'pointerdown', 'keydown'] as const) root.removeEventListener(e, hands)
+  }
   const place = () => {
     if (!shown || touched) return
-    const box = root.getBoundingClientRect(), r = shown.getBoundingClientRect()
+    const box = root.getBoundingClientRect(), target = shown.getBoundingClientRect()
     // Высокий блок показываем с начала, под закреплённым заголовком; остальное — посередине.
-    const top = r.height > box.height * .6 ? 76 : (box.height - r.height) / 2
-    root.scrollTop += r.top - box.top - top
+    const top = target.height > box.height * .6 ? 76 : (box.height - target.height) / 2
+    root.scrollTop += target.top - box.top - top
   }
   const show = (el: HTMLElement) => {
     shown = el
@@ -28,15 +34,10 @@ export function spotlight(root: HTMLElement, name: string, other: string | undef
     const el = at(name)
     if (el) { show(el); return }
     if (other && !wait && at(other)) {
-      wait = window.setTimeout(() => { const o = at(other); if (o && !shown) { show(o); onOther() } }, SETTLE)
+      wait = window.setTimeout(() => { const found = at(other); if (found && !shown) { show(found); onOther() } }, SETTLE)
     }
   }
-  const hands = () => { touched = true }
-  const seen = new MutationObserver(look)
-  const stop = () => {
-    seen.disconnect()
-    for (const e of ['wheel', 'pointerdown', 'keydown'] as const) root.removeEventListener(e, hands)
-  }
+  seen = new MutationObserver(look)
   seen.observe(root, { childList: true, subtree: true })
   for (const e of ['wheel', 'pointerdown', 'keydown'] as const) root.addEventListener(e, hands, { passive: true })
   timers.push(window.setTimeout(() => { if (!shown) stop() }, WAIT))
