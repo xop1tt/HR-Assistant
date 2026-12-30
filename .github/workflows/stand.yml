@@ -1,0 +1,76 @@
+name: Stand
+# Долгие проверки на стенде, который собран как рабочий сервер (те же образы и compose, что в job stack):
+# восстановление из резервной копии, нагрузка (Locust), атаки OWASP ZAP. Подробнее: docs/QA.md.
+# Не на каждый PR: раз в неделю, вручную и перед релизом в main.
+on:
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "17 3 * * 3"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stand:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults: { run: { working-directory: deploy } }
+    env:
+      COMPOSE: docker compose -f docker-compose.prod.yml -f docker-compose.ci.yml --env-file ../.env --env-file ci.env --profile local-db
+      HRA_ALLOW_SIGNUP: "true"   # нагрузка и ZAP работают каждый в своей организации
+      BASE: http://localhost:8080
+      # Обновлять вместе с тегом: zaproxy/zap-stable, https://hub.docker.com/r/zaproxy/zap-stable/tags
+      ZAP: zaproxy/zap-stable@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.13", cache: pip, cache-dependency-path: .github/requirements/locust.txt }
+      - run: "pip install --only-binary :all: --require-hashes -r ../.github/requirements/locust.txt"
+      - name: Стенд со случайными паролями
+        run: |
+          python3 ../scripts/dev_env.py
+          $COMPOSE up -d --build
+          python3 ../scripts/smoke_test.py "$BASE" --full --wait 240
+      - name: Восстановление из резервной копии
+        run: ../scripts/restore_drill.sh
+      - name: Нагрузка — 20 рекрутеров одновременно
+        run: |
+          mkdir -p "$RUNNER_TEMP/reports"
+          locust -f ../scripts/load_test.py --headless --only-summary -u 20 -r 5 -t 60s --host "$BASE" --html "$RUNNER_TEMP/reports/load.html"
+      - name: OWASP ZAP — страницы и API от имени владельца
+        # Последней: атаки портят данные стенда. Код выхода ZAP не смотрим (-I): решает zap_target.py verify по отчётам,
+        # любая находка, кроме разобранных там, — ошибка.
+        run: |
+          zap="$RUNNER_TEMP/reports/zap"
+          mkdir -p "$zap"
+          $COMPOSE exec -T api python -c "import json; from app.main import app; print(json.dumps(app.openapi()))" > "$zap/openapi.json"
+          (cd "$zap" && python3 "$GITHUB_WORKSPACE/scripts/zap_target.py" prepare "$BASE")
+          chmod -R a+rwX "$zap"
+          docker run --rm --network host -v "$zap:/zap/wrk" "$ZAP" \
+            zap-baseline.py -t "$BASE" -I -J ui.json -r ui.html -z "-silent -configfile /zap/wrk/zap.conf"
+          docker run --rm --network host -v "$zap:/zap/wrk" "$ZAP" \
+            zap-api-scan.py -t api.json -f openapi -O "$BASE" -T 10 -I -J api-report.json -r api.html -z "-silent -configfile /zap/wrk/zap.conf"
+          (cd "$zap" && python3 "$GITHUB_WORKSPACE/scripts/zap_target.py" verify "$BASE")
+      - name: Отчёты ZAP и нагрузки
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stand-reports
+          path: |
+            ${{ runner.temp }}/reports/load.html
+            ${{ runner.temp }}/reports/zap/*.html
+          retention-days: 14
+          if-no-files-found: ignore
+      - name: Логи при ошибке
+        if: failure()
+        run: $COMPOSE ps -a && $COMPOSE logs --no-color --tail=200
+      - name: Остановить
+        if: always()
+        run: $COMPOSE down -v

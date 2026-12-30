@@ -6,6 +6,7 @@ test_patterns = [
   "backend/tests/**",
   "backend/fuzz/**",
   "frontend/tests/**",
+  "frontend/e2e/**",
   "scripts/smoke_test.py",
 ]
 

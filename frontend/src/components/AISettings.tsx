@@ -5,7 +5,7 @@ import { HELP } from '../help'
 import { Info } from './Info'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api } from '../api'
-import type { AIBudget, AICatalog, AIModels, AIPolicy, AIPreset, AIPrice, AIRole, AIRoleSetting, AISettings as Settings, AIUsage } from '../types'
+import type { AIBudget, AICatalog, AIModels, AIPolicy, AIPreset, AIPrice, AIRole, AIRoleSetting, AISettings as Settings, AIUsage, AIPricing } from '../types'
 import { plural, useLocal } from '../ui'
 import { AccountsSection, templateOf } from './AIAccounts'
 import { ModelSelect } from './AIConnect'
@@ -27,6 +27,10 @@ const PRESETS: { id: AIPreset; label: string; hint: string }[] = [
 ]
 const TASKS: Record<string, string> = {
   analyze_candidate: tr('Отчёт по кандидату'), extract_requirements: tr('Требования из текста'), test: tr('Проверка связи'),
+}
+// Подписи типов запросов для прикидки стоимости (ключ — id из /api/ai/pricing).
+const REQ_LABEL: Record<string, string> = {
+  analyze: tr('Анализ резюме'), summary: tr('Сводка'), chat: tr('Вопрос'),
 }
 
 export const rub = (x: number) => `${x.toLocaleString(LOCALE, { maximumFractionDigits: x < 100 ? 2 : 0 })} ₽`
@@ -87,6 +91,7 @@ export function AISettings({ view, onClose }: { view: 'models' | 'limits'; onClo
   const local = useLocal()
   const [budget, setBudget] = useState<AIBudget | null>(null)
   const [usage, setUsage] = useState<AIUsage | null>(null)
+  const [pricing, setPricing] = useState<AIPricing | null>(null)
   const [roles, setRoles] = useState<Partial<Record<AIRole, AIRoleSetting>>>({})
   const [preset, setPreset] = useState<AIPreset>('balanced')
   const [prices, setPrices] = useState<Record<string, AIPrice>>({})
@@ -107,6 +112,7 @@ export function AISettings({ view, onClose }: { view: 'models' | 'limits'; onClo
     api.aiSettings().then(apply).catch(fail)
     api.aiBudget().then(setBudget).catch(fail)
     api.aiUsageMonth().then(setUsage).catch(fail)
+    api.aiPricing().then(setPricing).catch(noop)
     api.aiCatalog().then(setCatalog).catch(fail)
   }
   useEffect(load, [])
@@ -137,6 +143,7 @@ export function AISettings({ view, onClose }: { view: 'models' | 'limits'; onClo
     if (foreign) throw new Error(tr`«${foreign.label}» модель работает за границей, а резюме сейчас можно отправлять только в Россию. Выберите другого провайдера или измените правило «Куда можно отправлять резюме».`)
     apply(await api.saveAiSettings({ preset, roles: clean, prices: Object.fromEntries(models.map((m) => [m, prices[m] ?? { in: 0, out: 0 }])), ...limits, pd_policy: policy }))
     api.aiBudget().then(setBudget).catch(noop)
+    api.aiPricing().then(setPricing).catch(noop)
   }
   // Сравниваем с сохранённым: вернули прежнее значение — плашка исчезает.
   const state = (x: Pick<Settings, 'roles' | 'preset' | 'prices' | 'pd_policy' | 'monthly_budget' | 'user_daily_limit' | 'warn_percent'>) =>
@@ -213,6 +220,31 @@ export function AISettings({ view, onClose }: { view: 'models' | 'limits'; onClo
               </tr>
             )
           })}</tbody>
+        </table>
+      </section>}
+
+      {pricing && <section data-set="estimate" className="stack-s">
+        <h2>{tr('Примерная стоимость запроса')}</h2>
+        <p className="muted small">{tr`Приблизительно, для порядка величины. Цены сверены ${new Date(pricing.checked).toLocaleDateString(LOCALE)}.`}</p>
+        {pricing.selected.length > 0 && <table className="users">
+          <TableHead><th>{tr('Ваша модель')}</th>{pricing.requests.map((q) => <th key={q.id}>{REQ_LABEL[q.id] ?? q.id}</th>)}</TableHead>
+          <tbody>{pricing.selected.map((m) => (
+            <tr key={m.model}>
+              <td className="mono small">{m.model}{m.role === pricing.analysis_role ? tr(' · анализ') : ''}{m.source === 'reference' ? tr(' · по ориентиру') : ''}</td>
+              {pricing.requests.map((q) => <td key={q.id}>{m.costs ? rub(m.costs[q.id] ?? 0) : tr('укажите цену')}</td>)}
+            </tr>
+          ))}</tbody>
+        </table>}
+        <p className="muted small">{tr('Ориентир по провайдерам:')}</p>
+        <table className="users">
+          <TableHead><th>{tr('Провайдер')}</th><th>{tr('Модель')}</th>{pricing.requests.map((q) => <th key={q.id}>{REQ_LABEL[q.id] ?? q.id}</th>)}</TableHead>
+          <tbody>{pricing.reference.map((m) => (
+            <tr key={m.model}>
+              <td>{m.provider}</td>
+              <td className="mono small"><a href={m.url} target="_blank" rel="noreferrer">{m.model}</a></td>
+              {pricing.requests.map((q) => <td key={q.id}>{m.costs ? rub(m.costs[q.id] ?? 0) : '—'}</td>)}
+            </tr>
+          ))}</tbody>
         </table>
       </section>}
 

@@ -12,12 +12,17 @@ from ..storage import get_storage
 log = logging.getLogger(__name__)
 
 
+def delete_file(key: str) -> None:
+    """Удалить файл резюме. Сбой хранилища остаётся в журнале и не отменяет то, что уже сделано в базе."""
+    try:
+        get_storage().delete(key)
+    except Exception:
+        log.exception("не удалось удалить файл %s", key)
+
+
 def delete_candidate_data(db, cand: Candidate, user_id: str | None, reason: str) -> None:
     """Удалить кандидата вместе с файлом, текстами и анализами; в журнале остаётся только факт удаления."""
-    try:
-        get_storage().delete(cand.storage_key)
-    except Exception:
-        log.exception("не удалось удалить файл %s", cand.storage_key)
+    delete_file(cand.storage_key)
     audit(db, cand.organization_id, user_id, "candidate.delete", "candidate", cand.id, reason=reason)
     db.delete(cand)
 

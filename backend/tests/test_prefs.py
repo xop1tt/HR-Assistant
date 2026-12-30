@@ -62,6 +62,12 @@ def test_background_upload_is_resized_and_stripped(client):
     assert client.get("/api/me/background").status_code == 404
 
 
+def test_picture_uploads_are_in_the_audit_log(client):
+    for address, action in (("background", "user.background"), ("avatar", "user.avatar")):
+        assert client.put(f"/api/me/{address}", files={"file": ("a.png", _png(100, 100), "image/png")}).status_code == 200
+        assert action in [e["action"] for e in client.get("/api/audit").json()], action
+
+
 def test_background_rejects_non_images(client):
     r = client.put("/api/me/background", files={"file": ("x.png", b"<svg onload=alert(1)>", "image/png")})
     assert r.status_code == 400

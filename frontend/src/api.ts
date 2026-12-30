@@ -1,5 +1,5 @@
 import { tr } from './i18n'
-import type { AuthConfig, SecurityPolicy, AIBudget, AICatalog, AIModels, AIQuickConnectIn, AIQuickConnectOut, Analytics, AIProvider, AIProviderIn, AISettings, AIUsage, AnalysisVersion, AuditEvent, Candidate, CandidateDetail, ChatMessage, CandidateListItem, Decision, HistoryEvent, Invite, InviteInfo, Matrix, Metrics, Prefs, QueueItem, RecoveryResult, RejectReason, RequirementIn, Today, TransferProgress, VacancyPoolSummary, UploadResult, User, Vacancy, VacancySummary, ResumeSource, ResumeSourceIn, SourceBrief, SourceCatalog, SourceContact, SourceSearchIn, SourceSearchPage } from './types'
+import type { AuthConfig, SecurityPolicy, AIBudget, AICatalog, AIModels, AIQuickConnectIn, AIQuickConnectOut, Analytics, AIProvider, AIProviderIn, AISettings, AIUsage, AIPricing, AnalysisVersion, AuditEvent, Candidate, CandidateDetail, ChatMessage, CandidateListItem, Decision, HistoryEvent, Invite, InviteInfo, Matrix, Metrics, Prefs, QueueItem, RecoveryResult, RejectReason, RequirementIn, Today, TransferProgress, VacancyPoolSummary, UploadResult, User, Vacancy, VacancySummary, ResumeSource, ResumeSourceIn, SourceBrief, SourceCatalog, SourceContact, SourceSearchIn, SourceSearchPage } from './types'
 import { addCrash } from './crash'
 import { noop } from './noop'
 
@@ -145,6 +145,7 @@ export const api = {
   aiStatus: () => req<{ source: 'organization' | 'server'; roles: Record<string, { provider: string; model: string }> }>('/ai/status'),
   aiBudget: () => req<AIBudget>('/ai/budget'),
   aiUsageMonth: (month?: string) => req<AIUsage>(`/ai/usage${month ? `?month=${month}` : ''}`),
+  aiPricing: () => req<AIPricing>('/ai/pricing'),
   sourceCatalog: () => req<SourceCatalog>('/sources/catalog'),
   sources: () => req<ResumeSource[]>('/sources'),
   enabledSources: () => req<SourceBrief[]>('/sources/enabled'),

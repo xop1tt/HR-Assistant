@@ -116,9 +116,9 @@ def chat_user(vacancy_title: str, requirements: list[dict], analysis: dict | Non
     parts = [f"Вакансия: {vacancy_title}\n\nТребования:\n{json.dumps(requirements, ensure_ascii=False, indent=1)}"]
     if analysis:
         parts.append(f"Итог анализа:\n{json.dumps(analysis, ensure_ascii=False, indent=1)}")
-    parts.append(f"Резюме (обезличено):\n<<<\n{resume_text}\n>>>")
+    parts.append(f"Резюме (обезличено):\n<<<\n{fence(resume_text)}\n>>>")
     if history:
         lines = "\n".join(f"{'Рекрутер' if m['role'] == 'user' else 'Ты'}: {m['text']}" for m in history)
-        parts.append(f"Предыдущие сообщения:\n<<<\n{lines}\n>>>")
-    parts.append(f"Вопрос рекрутера:\n<<<\n{question}\n>>>")
+        parts.append(f"Предыдущие сообщения:\n<<<\n{fence(lines)}\n>>>")
+    parts.append(f"Вопрос рекрутера:\n<<<\n{fence(question)}\n>>>")
     return "\n\n".join(parts)

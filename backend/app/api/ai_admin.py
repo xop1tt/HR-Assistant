@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 
 from .. import keystore
-from ..ai import catalog, gigachat
+from ..ai import catalog, gigachat, pricing
 from ..ai.base import LLMRequest, ProviderError
 from ..ai.router import ROLES
 from ..audit import audit
@@ -194,7 +194,7 @@ def _settings_out(c: Ctx) -> SettingsOut:
                              .order_by(AIProvider.created_at)).all()
     return SettingsOut(
         providers=[_provider_out(p) for p in providers],
-        preset=st.preset if st else "balanced", roles=st.roles if st else {}, prices=st.prices if st else {},
+        preset=st.preset if st else "economy", roles=st.roles if st else {}, prices=st.prices if st else {},
         monthly_budget=st.monthly_budget if st else 0, user_daily_limit=st.user_daily_limit if st else 0,
         warn_percent=st.warn_percent if st else 80, pd_policy=(st.pd_policy if st else None) or "ru_only",
         secret_ready=keystore.available(),
@@ -231,6 +231,43 @@ def _url(value: str) -> str:
 @router.get("/settings", response_model=SettingsOut)
 def get_ai_settings(c: Annotated[Ctx, Depends(admin_ctx)]):
     return _settings_out(c)
+
+
+@router.get("/pricing")
+def get_ai_pricing(c: Annotated[Ctx, Depends(admin_ctx)]):
+    """Примерная стоимость одного запроса: справочно по провайдерам и конкретнее по моделям,
+    которые выбрала организация. Цены приблизительные, сверены pricing.CHECKED."""
+    st = svc.get_settings_row(c.db, c.org)
+    prices = (st.prices if st else {}) or {}
+
+    def resolve(model: str) -> dict:
+        entered = prices.get(model) or {}
+        pin, pout = float(entered.get("in") or 0), float(entered.get("out") or 0)
+        if pin or pout:  # оба нуля — цену не вводили; один ноль — бесплатно, как и в «Расходе» (cost_of)
+            return {"in": pin, "out": pout, "source": "entered"}
+        ref = pricing.reference_match(model)
+        if ref:
+            return {"in": ref["in"], "out": ref["out"], "source": "reference"}
+        return {"in": 0.0, "out": 0.0, "source": "unknown"}
+
+    preset = st.preset if st else "economy"
+    analysis_role = "fast" if preset == "economy" else "strong"
+    selected, seen = [], set()
+    for role in ("fast", "strong"):
+        model = (((st.roles if st else {}) or {}).get(role) or {}).get("model")
+        if not model or model in seen:
+            continue
+        seen.add(model)
+        p = resolve(model)
+        selected.append({"role": role, "model": model, "in": p["in"], "out": p["out"],
+                         "source": p["source"],
+                         "costs": pricing.request_cost(p) if p["source"] != "unknown" else None})
+
+    reference = [{**r, "costs": pricing.request_cost({"in": r["in"], "out": r["out"]})}
+                 for r in pricing.REFERENCE]
+    return {"checked": pricing.CHECKED, "approximate": True, "preset": preset,
+            "analysis_role": analysis_role, "requests": pricing.REQUEST_TYPES,
+            "reference": reference, "selected": selected}
 
 
 @router.put("/settings", response_model=SettingsOut)

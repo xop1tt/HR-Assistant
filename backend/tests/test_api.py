@@ -1,3 +1,13 @@
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
+
+import pytest
+from sqlalchemy import select, text
+
+from app.db import SessionLocal, engine, is_postgres, set_org
+from app.models import Candidate, Vacancy
 from tests.conftest import first
 
 
@@ -122,3 +132,131 @@ def test_duplicate_resume_is_not_uploaded_twice(client, fixture_text, fixture_by
     v2 = _create_vacancy(client, fixture_text)
     other = client.post(f"/api/vacancies/{v2['id']}/candidates", files=[("files", ("k.txt", good, "text/plain"))]).json()
     assert len(other["candidates"]) == 1
+
+
+def test_same_resume_from_two_uploads_at_once_is_saved_once(client, fixture_text, fixture_bytes, monkeypatch):
+    """Двойное нажатие: вторая загрузка проходит целиком, пока первая ещё разбирает тот же файл."""
+    from app.api import routes
+    from app.services import retention
+
+    url = f"/api/vacancies/{_create_vacancy(client, fixture_text)['id']}/candidates"
+    files = [("files", ("k.txt", fixture_bytes("resume_good.txt"), "text/plain"))]
+    real, deleted, inner = routes.anonymize, [], []
+
+    def slow(text):
+        if not inner:  # первая загрузка уже проверила повторы и ещё ничего не записала
+            inner.append(None)
+            inner.append(client.post(url, files=files).json())
+        return real(text)
+
+    monkeypatch.setattr(routes, "anonymize", slow)
+    def broken(key):
+        deleted.append(key)
+        raise OSError("хранилище недоступно")
+
+    monkeypatch.setattr(retention, "get_storage", lambda: SimpleNamespace(delete=broken))
+    late = client.post(url, files=files)
+    assert late.status_code == 201, late.text
+    assert len(inner[1]["candidates"]) == 1
+    assert late.json()["candidates"] == [] and "уже загружено" in late.json()["errors"][0]["error"]
+    assert len(client.get(url).json()) == 1
+    assert len(deleted) == 1  # файл непринятой копии удаляется, а сбой хранилища не портит уже готовый ответ
+
+
+@pytest.mark.skipif(engine.dialect.name != "postgresql", reason="нужен PostgreSQL")
+def test_upload_waits_for_another_server_process(client, fixture_text, fixture_bytes, monkeypatch):
+    """Второй процесс сервера уже пишет то же резюме, но ещё не закончил: сверка повторов дожидается его."""
+    from app.services.extraction import extract_text, text_fingerprint
+
+    vacancy = _create_vacancy(client, fixture_text)["id"]
+    org = client.get("/api/auth/me").json()["organization_id"]
+    data = fixture_bytes("resume_good.txt")
+    files = [("files", ("k.txt", data, "text/plain"))]
+    waiting = text("select count(*) from pg_locks where not granted")
+    with SessionLocal() as other, ThreadPoolExecutor(1) as pool:
+        set_org(other, org)
+        other.execute(select(Vacancy.id).where(Vacancy.id == vacancy).with_for_update(key_share=True))
+        other.add(Candidate(organization_id=org, vacancy_id=vacancy, file_name="k.txt", storage_key="x", display_name="Копия",
+                            raw_text="", anonymized_text="", text_hash=text_fingerprint(extract_text(data, "k.txt")), status="done"))
+        other.flush()
+        upload = pool.submit(client.post, f"/api/vacancies/{vacancy}/candidates", files=files)
+        deadline = time.monotonic() + 20
+        while not other.scalar(waiting) and not upload.done():
+            assert time.monotonic() < deadline
+            time.sleep(0.05)
+        other.commit()
+        body = upload.result(20).json()
+    assert body["candidates"] == [] and "уже загружено (Алексей Королёв)" in body["errors"][0]["error"]
+
+
+def test_upload_does_not_lock_the_database_while_files_are_parsed(client, fixture_text, fixture_bytes, monkeypatch):
+    """Пока разбирается второй файл пачки, остальные могут писать: решение по кандидату не ждёт конца загрузки."""
+    from app.api import routes
+
+    vacancy = _create_vacancy(client, fixture_text)
+    real, parsed = routes.extract_text, []
+
+    def parse(data, name):
+        parsed.append(name)
+        with SessionLocal() as db:
+            if not is_postgres(db):  # в SQLite пишет кто-то один: замок загрузки был бы виден сразу
+                db.execute(text("PRAGMA busy_timeout = 100"))
+                db.execute(text("BEGIN IMMEDIATE"))
+                db.rollback()
+                db.execute(text("PRAGMA busy_timeout = 30000"))  # соединение вернётся в пул
+        return real(data, name)
+
+    monkeypatch.setattr(routes, "extract_text", parse)
+    files = [("files", (f"{i}.txt", fixture_bytes("resume_good.txt") + f"\nПроект {i}".encode(), "text/plain")) for i in range(3)]
+    r = client.post(f"/api/vacancies/{vacancy['id']}/candidates", files=files)
+    assert r.status_code == 201, r.text
+    assert len(parsed) == 3 and [c["file_name"] for c in r.json()["candidates"]] == ["0.txt", "1.txt", "2.txt"]
+
+
+def test_upload_returns_the_connection_while_files_are_parsed(client, fixture_text, fixture_bytes, monkeypatch):
+    """Соединений с базой 15: если загрузка держит своё, пока ищет имена, полтора десятка загрузок останавливают всех."""
+    from app.api import routes
+    from app.db import engine
+
+    url = f"/api/vacancies/{_create_vacancy(client, fixture_text)['id']}/candidates"
+    busy = []
+
+    def watch(name):
+        real = getattr(routes, name)
+        monkeypatch.setattr(routes, name, lambda *args: (busy.append(engine.pool.checkedout()), real(*args))[1])
+
+    watch("extract_text")
+    watch("anonymize")
+    files = [("files", (f"{i}.txt", fixture_bytes("resume_good.txt") + f"\nПроект {i}".encode(), "text/plain")) for i in range(2)]
+    r = client.post(url, files=files)
+    assert r.status_code == 201, r.text
+    assert len(r.json()["candidates"]) == 2
+    assert busy == [0, 0, 0, 0]
+
+
+def test_names_are_searched_in_two_threads_at_most(client, fixture_text, fixture_bytes, monkeypatch):
+    """Поиск имён занимает процессор целиком: чем больше загрузок считают сразу, тем дольше ждут остальные запросы."""
+    from app.api import routes
+
+    url = f"/api/vacancies/{_create_vacancy(client, fixture_text)['id']}/candidates"
+    real, lock, now, most = routes.anonymize, threading.Lock(), [0], [0]
+
+    def count(text):
+        with lock:
+            now[0] += 1
+            most[0] = max(most[0], now[0])
+        time.sleep(0.1)
+        try:
+            return real(text)
+        finally:
+            with lock:
+                now[0] -= 1
+
+    def upload(i):
+        body = fixture_bytes("resume_good.txt") + f"\nПроект {i}".encode()
+        return client.post(url, files=[("files", (f"{i}.txt", body, "text/plain"))]).status_code
+
+    monkeypatch.setattr(routes, "anonymize", count)
+    with client, ThreadPoolExecutor(6) as pool:  # with client: один цикл событий на все запросы, как в работе
+        assert list(pool.map(upload, range(6))) == [201] * 6
+    assert most[0] == 2

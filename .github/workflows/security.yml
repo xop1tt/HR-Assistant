@@ -134,8 +134,10 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Подписи и происхождение пакетов из реестра npm
         # Подменённый пакет (не тот, что опубликован в реестре) не пройдёт проверку подписи.
-        # Известные уязвимости npm проверяет workflow CI (npm audit --audit-level=high).
         run: npm audit signatures
+      - name: Известные уязвимости
+        # То же проверяет workflow CI при изменениях; здесь — раз в неделю: уязвимости находят и в неизменном коде.
+        run: npm audit --audit-level=high
 
   rust:
     name: Rust (cargo deny, cargo audit)
@@ -163,6 +165,18 @@ jobs:
         # Ошибка на уязвимостях, отозванных (yanked) и «unsound» версиях; заброшенные пакеты — в отчёте,
         # решение по ним — в deny.toml. Исключения уязвимостей — в .cargo/audit.toml (те же, что в deny.toml).
         run: cargo-audit audit --deny unsound --deny yanked
+
+  dependencies:
+    # Итог проверок зависимостей трёх экосистем одной строкой: его показывает плашка в README.
+    name: Зависимости
+    needs: [python, npm, rust]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: test "$FAILED" = false
 
   containers:
     name: Docker (Trivy)

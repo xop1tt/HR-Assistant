@@ -8,14 +8,30 @@ class Base(DeclarativeBase):
     pass
 
 
+def _strip_values(context) -> None:
+    """Убрать значения строк из ошибок PostgreSQL. hide_parameters прячет параметры запроса, но сам сервер добавляет
+    к ошибке DETAIL: «Key (email)=(…) already exists» или «Failing row contains (…)» со всей строкой. В таблицах с RLS
+    он этого не делает, а в users, invites и jobs — да. Остаётся первая фраза: в ней имя таблицы, столбца или
+    ограничения. У ошибок в самом значении (класс 22) она приводит и его, поэтому от них остаётся только тип."""
+    orig = context.original_exception
+    diag = getattr(orig, "diag", None)
+    if diag is None or diag.message_primary is None:
+        return  # обрыв связи и ошибки самого драйвера: ответа сервера нет
+    kind = type(orig).__name__
+    orig.args = (kind if (diag.sqlstate or "").startswith("22") else diag.message_primary,)
+    if context.sqlalchemy_exception is not None:
+        context.sqlalchemy_exception.args = (f"({kind}) {orig.args[0]}",)
+
+
 def make_engine(url: str):
+    """hide_parameters: текст ошибки базы попадает в журнал сервера и в jobs.error, а в параметрах запроса — резюме и контакты."""
     if url.startswith("sqlite"):
         from pathlib import Path
 
         path = url.removeprefix("sqlite:///")
         if path and path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
-        sqlite_engine = create_engine(url, connect_args={"check_same_thread": False, "timeout": 30})
+        sqlite_engine = create_engine(url, hide_parameters=True, connect_args={"check_same_thread": False, "timeout": 30})
 
         @event.listens_for(sqlite_engine, "connect")
         def _sqlite_pragmas(dbapi_conn, _record):
@@ -35,7 +51,9 @@ def make_engine(url: str):
                 conn.exec_driver_sql("BEGIN")
 
         return sqlite_engine
-    return create_engine(url, pool_pre_ping=True)
+    pg_engine = create_engine(url, hide_parameters=True, pool_pre_ping=True)
+    event.listen(pg_engine, "handle_error", _strip_values)
+    return pg_engine
 
 
 engine = make_engine(get_settings().database_url)

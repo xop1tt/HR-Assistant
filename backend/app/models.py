@@ -272,7 +272,7 @@ class AISettings(Base):
     __tablename__ = "ai_settings"
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
     organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True, unique=True)
-    preset: Mapped[str] = mapped_column(String(16), default="balanced")  # economy | balanced | quality
+    preset: Mapped[str] = mapped_column(String(16), default="economy")  # economy (дешевле всего) | balanced | quality | screening
     # Роль → провайдер и модель: fast, strong, fallback.
     roles: Mapped[dict] = mapped_column(JSON, default=dict)
     # {"model": {"in": руб за 1 млн входных токенов, "out": руб за 1 млн выходных}}

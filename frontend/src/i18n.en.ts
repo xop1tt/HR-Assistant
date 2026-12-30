@@ -1,6 +1,16 @@
 // Английский перевод интерфейса: ключ — русский текст из tr() или plural() (см. i18n.ts). Полноту проверяет
 // scripts/check-i18n.mjs при сборке; тексты без перевода: node scripts/check-i18n.mjs --list.
 export const EN: Record<string, string> = {
+  'Примерная стоимость запроса': 'Approximate cost per request',
+  'Приблизительно, для порядка величины. Цены сверены {0}.': 'Approximate, ballpark only. Prices checked {0}.',
+  'Ваша модель': 'Your model',
+  ' · анализ': ' · analysis',
+  ' · по ориентиру': ' · reference price',
+  'укажите цену': 'set a price',
+  'Ориентир по провайдерам:': 'Provider reference:',
+  'Анализ резюме': 'Resume analysis',
+  'Сводка': 'Summary',
+  'Вопрос': 'Question',
   'Загрузка…': 'Loading…',
   'Не удалось выполнить действие': 'Something went wrong',
   'Не загружены: ': 'Not uploaded: ',
