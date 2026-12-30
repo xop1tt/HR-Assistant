@@ -5,9 +5,9 @@ name: PR title
 #   feat(api)!: …  — несовместимое изменение (или строка «BREAKING CHANGE: …» в описании PR)
 on:
   pull_request:
-    # Только PR в beta: туда идёт squash, и заголовок становится коммитом для расчёта версии.
-    # Релизные PR beta→main носят заголовок вида «release: 0.6.4» — на них проверка не нужна.
-    branches: [beta]
+    # В main проверка тоже обязательная (правило «main: только релизы»): если её не запускать,
+    # релизный PR вечно ждёт её результата. Для main дополнительно разрешён «release: 1.2.3».
+    branches: [main, beta]
     types: [opened, edited, synchronize, reopened]
 
 permissions:
@@ -27,9 +27,11 @@ jobs:
       - name: Заголовок в формате Conventional Commits
         env:
           TITLE: ${{ github.event.pull_request.title }}
+          BASE: ${{ github.event.pull_request.base.ref }}
         run: |
           re='^(feat|fix|perf|security|docs|chore|ci|test|refactor|build|style|revert)(\([^)]+\))?!?: .+'
-          if [[ "$TITLE" =~ $re ]]; then
+          release='^release: v?[0-9]+\.[0-9]+\.[0-9]+$'
+          if [[ "$TITLE" =~ $re || ( "$BASE" == main && "$TITLE" =~ $release ) ]]; then
             echo "ok: $TITLE"
           else
             echo "::error::Заголовок PR «$TITLE» не в формате Conventional Commits, например «feat: выбор канала обновлений». От него зависит номер следующей версии."
