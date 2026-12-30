@@ -29,6 +29,9 @@ def test_reference_match_prefers_longer_name():
     assert pricing.reference_match("gpt://b1gxxx/yandexgpt-lite/latest")["model"] == "yandexgpt-lite"
     assert pricing.reference_match("gpt://b1gxxx/yandexgpt/latest")["model"] == "yandexgpt"
     assert pricing.reference_match("нет-такой-модели") is None
+    # Отдельная модель не наследует цену похожей по имени.
+    assert pricing.reference_match("GigaChat-2-Pro")["model"] == "GigaChat-2-Pro"
+    assert pricing.reference_match("GigaChat-2-Turbo") is None
 
 
 def test_new_org_defaults_to_economy(client):

@@ -32,6 +32,8 @@ REQUEST_TYPES: list[RequestType] = [
 REFERENCE: list[Reference] = [
     {"model": "GigaChat-2", "provider": "GigaChat", "in": 65.0, "out": 65.0,
      "url": "https://developers.sber.ru/docs/ru/gigachat/tariffs/legal-tariffs"},
+    {"model": "GigaChat-2-Pro", "provider": "GigaChat", "in": 500.0, "out": 500.0,
+     "url": "https://developers.sber.ru/docs/ru/gigachat/tariffs/legal-tariffs"},
     {"model": "GigaChat-2-Max", "provider": "GigaChat", "in": 650.0, "out": 650.0,
      "url": "https://developers.sber.ru/docs/ru/gigachat/tariffs/legal-tariffs"},
     {"model": "yandexgpt-lite", "provider": "YandexGPT", "in": 200.0, "out": 200.0,
@@ -49,10 +51,13 @@ def request_cost(price: dict) -> dict[str, float]:
 
 
 def reference_match(model: str) -> Reference | None:
-    """Справочная цена для имени модели (нечёткое совпадение; длинное имя важнее короткого,
-    чтобы «yandexgpt-lite» не досталась цена «yandexgpt»)."""
-    m = (model or "").lower()
-    for r in sorted(REFERENCE, key=lambda r: -len(r["model"])):
-        if r["model"].lower() in m:
+    """Справочная цена для имени модели по точному совпадению. Имя сверяется целиком, а у Яндекса
+    (gpt://<каталог>/<модель>/latest) — как отдельный сегмент пути, чтобы «GigaChat-2-Pro» не получил
+    цену «GigaChat-2», а каталог Яндекса не спутался с моделью."""
+    m = (model or "").lower().strip()
+    segments = set(m.replace(":", "/").split("/"))
+    for r in REFERENCE:
+        key = r["model"].lower()
+        if m == key or key in segments:
             return r
     return None

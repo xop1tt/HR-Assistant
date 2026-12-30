@@ -143,6 +143,7 @@ export function AISettings({ view, onClose }: { view: 'models' | 'limits'; onClo
     if (foreign) throw new Error(tr`«${foreign.label}» модель работает за границей, а резюме сейчас можно отправлять только в Россию. Выберите другого провайдера или измените правило «Куда можно отправлять резюме».`)
     apply(await api.saveAiSettings({ preset, roles: clean, prices: Object.fromEntries(models.map((m) => [m, prices[m] ?? { in: 0, out: 0 }])), ...limits, pd_policy: policy }))
     api.aiBudget().then(setBudget).catch(noop)
+    api.aiPricing().then(setPricing).catch(noop)
   }
   // Сравниваем с сохранённым: вернули прежнее значение — плашка исчезает.
   const state = (x: Pick<Settings, 'roles' | 'preset' | 'prices' | 'pd_policy' | 'monthly_budget' | 'user_daily_limit' | 'warn_percent'>) =>
