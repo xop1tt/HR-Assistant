@@ -20,6 +20,8 @@ export default defineConfig({
       // Только типы: исполняемого кода нет.
       exclude: ['src/types.ts'],
       reporter: ['text-summary', 'text', 'lcovonly'],
+      // Ниже этого проверка frontend не проходит. Растёт покрытие — поднимайте и порог.
+      thresholds: { lines: 94, functions: 88, branches: 87 },
     },
   },
 })

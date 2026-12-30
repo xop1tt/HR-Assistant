@@ -181,18 +181,19 @@ export function AISettings({ view, onClose }: { view: 'models' | 'limits'; onClo
 
       <section className="stack-s">
         <h2>{tr('Ограничения')}</h2>
+        {/* Подпись связана с полем через htmlFor: значок «i» внутри label забрал бы её себе. */}
         <div className="ai-limits">
-          <label className="field" data-set="budget"><span className="lim-t">{tr('Бюджет на месяц, ₽')}<Info about={tr('Месячный бюджет')} text={HELP.budget} /></span>
-            <input type="number" min={0} value={limits.monthly_budget} onChange={(e) => { setLimits({ ...limits, monthly_budget: Math.max(0, Number(e.target.value) || 0) }) }} />
+          <div className="field" data-set="budget"><span className="lim-t"><label htmlFor="lim-budget">{tr('Бюджет на месяц, ₽')}</label><Info about={tr('Месячный бюджет')} text={HELP.budget} /></span>
+            <input id="lim-budget" type="number" min={0} value={limits.monthly_budget} onChange={(e) => { setLimits({ ...limits, monthly_budget: Math.max(0, Number(e.target.value) || 0) }) }} />
             <span className="muted small">{tr('0 — без ограничения')}</span>
-          </label>
-          <label className="field" data-set="budget-warn"><span className="lim-t">{tr('Предупредить при расходе, %')}<Info about={tr('Предупреждение о расходе')} text={HELP.warnPercent} /></span>
-            <input type="number" min={1} max={100} value={limits.warn_percent} onChange={(e) => { setLimits({ ...limits, warn_percent: Math.min(100, Math.max(1, Number(e.target.value) || 80)) }) }} />
-          </label>
-          <label className="field" data-set="daily-limit"><span className="lim-t">{tr('Резюме в сутки на человека')}<Info about={tr('Лимит на человека')} text={HELP.dailyLimit} /></span>
-            <input type="number" min={0} value={limits.user_daily_limit} onChange={(e) => { setLimits({ ...limits, user_daily_limit: Math.max(0, Number(e.target.value) || 0) }) }} />
+          </div>
+          <div className="field" data-set="budget-warn"><span className="lim-t"><label htmlFor="lim-warn">{tr('Предупредить при расходе, %')}</label><Info about={tr('Предупреждение о расходе')} text={HELP.warnPercent} /></span>
+            <input id="lim-warn" type="number" min={1} max={100} value={limits.warn_percent} onChange={(e) => { setLimits({ ...limits, warn_percent: Math.min(100, Math.max(1, Number(e.target.value) || 80)) }) }} />
+          </div>
+          <div className="field" data-set="daily-limit"><span className="lim-t"><label htmlFor="lim-day">{tr('Резюме в сутки на человека')}</label><Info about={tr('Лимит на человека')} text={HELP.dailyLimit} /></span>
+            <input id="lim-day" type="number" min={0} value={limits.user_daily_limit} onChange={(e) => { setLimits({ ...limits, user_daily_limit: Math.max(0, Number(e.target.value) || 0) }) }} />
             <span className="muted small">{tr('0 — без ограничения')}</span>
-          </label>
+          </div>
         </div>
       </section>
 

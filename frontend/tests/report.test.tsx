@@ -214,9 +214,9 @@ describe('разбор по одному', () => {
     await heading('Очередь разобрана')
     expect(screen.getByText('Решений за этот разбор: 3 из 3 (интервью 1, резерв 1, отказ 1).')).toBeVisible()
     expect(byId('c2').decision).toBe('reject')
-    // После конца очереди решения с клавиатуры не принимаются.
+    // После конца очереди решения с клавиатуры не принимаются, назад — можно.
     key('Digit1')
-    await press(user, 'Вернуться к последнему')
+    key('KeyK')
     await heading('Мария Соколова')
     expect(screen.getByText(/Решение принято: отказ/)).toBeVisible()
     expect(server.calls('PUT /candidates/:id/decision')).toHaveLength(3)

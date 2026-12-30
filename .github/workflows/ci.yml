@@ -81,7 +81,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run build
       - name: Тесты интерфейса
-        run: npm test
+        run: npm run test:coverage
       - name: Аудит зависимостей npm
         run: npm audit --audit-level=high
 
