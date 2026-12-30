@@ -3,6 +3,7 @@ import { HELP } from '../help'
 import { Info } from './Info'
 import { LangSwitch } from './LangSwitch'
 import { useEffect, useRef, useState } from 'react'
+import { useLater } from '../later'
 import { api, ApiError } from '../api'
 import type { AICatalog, User } from '../types'
 import { ConnectFlow } from './AIConnect'
@@ -38,8 +39,9 @@ export function RecoveryCode({ code, login, doneLabel, onDone, onSaved }: {
 }) {
   const [saved, setSaved] = useState(false)
   const [copied, setCopied] = useState(false)
+  const later = useLater()
   const copy = async () => {
-    try { await navigator.clipboard.writeText(code); setCopied(true); setTimeout(() => setCopied(false), 2000) } catch { /* буфер недоступен */ }
+    try { await navigator.clipboard.writeText(code); setCopied(true); later(() => setCopied(false), 2000) } catch { /* буфер недоступен */ }
   }
   const file = () => {
     const text = tr`AI-ассистент рекрутера — код восстановления пароля\r\n\r\nЛогин: ${login}\r\nКод: ${code}\r\n\r\n`
