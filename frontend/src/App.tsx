@@ -108,6 +108,49 @@ function breadcrumbs(route: Route, vacancy: Vacancy | null, detail: CandidateDet
   }
 }
 
+// Данные рабочего экрана: список вакансий, открытая вакансия с кандидатами и досье открытого кандидата.
+function useWorkspaceData(vacancyId: string | null, candId: string | null, fail: (e: unknown) => void) {
+  const [vacancies, setVacancies] = useState<VacancySummary[]>([])
+  const [vacancy, setVacancy] = useState<Vacancy | null>(null)
+  const [candidates, setCandidates] = useState<Candidate[]>([])
+  const [detail, setDetail] = useState<CandidateDetail | null>(null)
+
+  const loadVacancies = useCallback(async () => {
+    try { setVacancies(await api.vacancies()) } catch (e) { fail(e) }
+  }, [fail])
+  const loadVacancy = useCallback(async (id: string) => {
+    const [v, c] = await Promise.all([api.vacancy(id), api.candidates(id)])
+    setVacancy(v)
+    setCandidates(c)
+  }, [])
+  const loadDetail = useCallback(async (id: string) => setDetail(await api.candidate(id)), [])
+  const refresh = useCallback(async () => {
+    if (vacancyId) await loadVacancy(vacancyId)
+    if (candId) await loadDetail(candId)
+  }, [vacancyId, candId, loadVacancy, loadDetail])
+
+  useEffect(() => {
+    if (!vacancyId) { setVacancy(null); setCandidates([]); return }
+    loadVacancy(vacancyId).catch(fail)
+  }, [vacancyId, loadVacancy, fail])
+  useEffect(() => {
+    if (!candId) { setDetail(null); return }
+    loadDetail(candId).catch(fail)
+  }, [candId, loadDetail, fail])
+
+  // Пока идёт анализ, обновляем список раз в 2 секунды.
+  const pending = candidates.some((c) => c.status === 'uploaded' || c.status === 'processing')
+  useEffect(() => {
+    if (!pending || !vacancyId) return
+    const t = setInterval(() => { refresh().catch(() => { /* следующая попытка через 2 секунды */ }) }, 2000)
+    return () => clearInterval(t)
+  }, [pending, vacancyId, refresh])
+  // Список вакансий со счётчиками нужен при входе и каждый раз, когда анализ начался или закончился.
+  useEffect(() => { if (!pending) void loadVacancies() }, [pending, loadVacancies])
+
+  return { vacancies, vacancy, candidates, detail, pending, loadVacancies, loadVacancy, refresh }
+}
+
 function Workspace({ user, onUser, onLogout, onChangePassword }: {
   user: User; onUser: (u: User) => void; onLogout: () => void; onChangePassword: () => void
 }) {
@@ -131,10 +174,6 @@ function Workspace({ user, onUser, onLogout, onChangePassword }: {
   const tab = route.page === 'vacancies' ? route.tab ?? 'candidates' : 'candidates'
 
   const [editOpen, setEditOpen] = useState(false)
-  const [vacancies, setVacancies] = useState<VacancySummary[]>([])
-  const [vacancy, setVacancy] = useState<Vacancy | null>(null)
-  const [candidates, setCandidates] = useState<Candidate[]>([])
-  const [detail, setDetail] = useState<CandidateDetail | null>(null)
   const [matrix, setMatrix] = useState<Matrix | null>(null)
   const [wizard, setWizard] = useState(false)
   const [sourcing, setSourcing] = useState(false)
@@ -145,6 +184,7 @@ function Workspace({ user, onUser, onLogout, onChangePassword }: {
   const [selected, setSelected] = useState<string[]>([])
   const evOpen = prefs.ui.evidence_open
   const fail = useCallback((e: unknown) => toast((e as Error).message || tr('Не удалось выполнить действие'), 'error'), [toast])
+  const { vacancies, vacancy, candidates, detail, pending, loadVacancies, loadVacancy, refresh } = useWorkspaceData(vacancyId, candId, fail)
   // Возврат с hh.ru или SuperJob после входа работодателя.
   useSourceLoginReturn(go)
   useEffect(() => { setSourcing(false) }, [vacancyId])
@@ -163,53 +203,13 @@ function Workspace({ user, onUser, onLogout, onChangePassword }: {
   }
   const toggleEv = () => setUI({ evidence_open: !evOpen })
 
-  const loadVacancies = useCallback(async () => {
-    try { setVacancies(await api.vacancies()) } catch (e) { fail(e) }
-  }, [fail])
-
-  const loadVacancy = useCallback(async (id: string) => {
-    const [v, c] = await Promise.all([api.vacancy(id), api.candidates(id)])
-    setVacancy(v)
-    setCandidates(c)
-  }, [])
-
-  const loadDetail = useCallback(async (id: string) => setDetail(await api.candidate(id)), [])
-
-  useEffect(() => { loadVacancies() }, [loadVacancies])
-  useEffect(() => {
-    setMatrix(null)
-    if (!vacancyId) { setVacancy(null); setCandidates([]); return }
-    loadVacancy(vacancyId).catch(fail)
-  }, [vacancyId, loadVacancy, fail])
-  useEffect(() => {
-    setActiveReq(null)
-    if (!candId) { setDetail(null); return }
-    loadDetail(candId).catch(fail)
-  }, [candId, loadDetail, fail])
+  useEffect(() => { setMatrix(null) }, [vacancyId])
+  useEffect(() => { setActiveReq(null) }, [candId])
   // Матрица нужна сравнению и колонке «Покрытие» в таблице кандидатов.
   const onTable = route.page === 'vacancies' && !!vacancyId && !candId && tab === 'candidates'
   useEffect(() => {
     if ((comparing || onTable) && vacancyId) api.matrix(vacancyId).then(setMatrix).catch(fail)
   }, [comparing, onTable, vacancyId, candidates, fail])
-
-  // Пока идёт анализ, обновляем список раз в 2 секунды.
-  const pending = candidates.some((c) => c.status === 'uploaded' || c.status === 'processing')
-  useEffect(() => {
-    if (!pending || !vacancyId) return
-    const t = setInterval(async () => {
-      try {
-        await loadVacancy(vacancyId)
-        if (candId) await loadDetail(candId)
-      } catch { /* следующая попытка через 2 секунды */ }
-    }, 2000)
-    return () => clearInterval(t)
-  }, [pending, vacancyId, candId, loadVacancy, loadDetail])
-  useEffect(() => { if (!pending) loadVacancies() }, [pending, loadVacancies])
-
-  const refresh = async () => {
-    if (vacancyId) await loadVacancy(vacancyId)
-    if (candId) await loadDetail(candId)
-  }
 
   const upload = async (files: FileList | null) => {
     if (!files?.length || !vacancyId) return
