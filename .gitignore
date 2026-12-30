@@ -8,6 +8,7 @@ backend/config/ai_providers.json
 node_modules/
 frontend/dist/
 coverage/
+.coverage
 coverage.xml
 *-lcov.info
 .env
