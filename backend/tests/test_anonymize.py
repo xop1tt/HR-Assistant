@@ -68,6 +68,28 @@ def test_birth_date_after_words_and_colon_is_removed(line):
     assert "1992" not in anonymize(line).text
 
 
+@pytest.mark.parametrize("text", [
+    "Дата рождения\n12 марта 1992", "Дата рождения (число, месяц, год)\n12.05.1992", "Дата рождения:\n12\nмая\n1992 г.",
+    "ФИО: Иван Петров, родился в Москве\nРодился 12.05.1992", "ФИО: Дата Рождения\nДата рождения: 12.05.1992",
+])
+def test_birth_date_is_removed_on_next_line_and_with_label_words_in_name(monkeypatch, text):
+    monkeypatch.setattr(rules, "_ner_models", lambda: None)
+    assert "1992" not in anonymize(text).text
+
+
+@pytest.mark.parametrize("years", ["2015 - 2020", "01.2015 - 05.2020"])
+def test_empty_birth_date_keeps_next_section(years):
+    """Метка без даты не забирает год из опыта вместе с заголовком раздела."""
+    text = f"Дата рождения:\nОпыт работы\n{years} Ромашка"
+    assert anonymize(text).text == text
+
+
+def test_lowercase_name_is_removed_only_as_a_pair(monkeypatch):
+    monkeypatch.setattr(rules, "_ner_models", lambda: None)
+    res = anonymize("ФИО: Петров Роман Ильич\nанкета: роман петров\nнаписал роман\nРодился 12.05.1992")
+    assert res.text == "[ФИО]\nанкета: [ФИО] [ФИО]\nнаписал роман\n[ДАТА РОЖДЕНИЯ]"
+
+
 def test_every_name_word_is_removed(monkeypatch):
     """Без модели: слово в конце длинной строки «ФИО:», повтор слова и другой регистр."""
     monkeypatch.setattr(rules, "_ner_models", lambda: None)
