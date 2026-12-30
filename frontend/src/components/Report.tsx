@@ -1,7 +1,7 @@
 import { LOCALE, tr } from '../i18n'
 import { HELP } from '../help'
 import { Info } from './Info'
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import { useLater } from '../later'
 import { api } from '../api'
 import type { AnalysisResult, CandidateDetail, Decision, RejectReason, Requirement, RequirementCheck } from '../types'
@@ -38,7 +38,8 @@ export function Report({ cand, requirements, active, onActivate, onChanged, onDe
   const [copied, setCopied] = useState(false)
   const later = useLater()
   const [printing, setPrinting] = useState(false)
-  useEffect(() => {
+  // Подписка до показа досье на экране: печать сразу после открытия не потеряет вопросы к интервью.
+  useLayoutEffect(() => {
     const before = () => setPrinting(true)
     const after = () => setPrinting(false)
     window.addEventListener('beforeprint', before)

@@ -1,4 +1,6 @@
 """Тест качества (этап 9): метрики считаются правильно, конвейер проходит на моке, набор корректен."""
+import json
+
 import pytest
 
 from app import quality
@@ -56,12 +58,21 @@ def test_pipeline_runs_on_mock():
 
 def test_cli_check_exit_code(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
-    out = tmp_path / "r.json"
-    assert quality.main(["--runs", "1", "--out", str(out)]) == 0
-    assert out.exists()
+    assert quality.main(["--runs", "1", "--save"]) == 0
+    assert json.loads((tmp_path / "quality-report.json").read_text(encoding="utf-8"))["metrics"]["errors"] == 0
     with pytest.raises(SystemExit):
-        quality.main(["--out", "../r.json"])
+        quality.main(["--dataset", ".."])
     assert "внутри" in capsys.readouterr().err
+
+
+def test_cli_takes_models_from_settings(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(get_settings(), "ai_config_path", tmp_path / "models.json")
+    with pytest.raises(SystemExit):  # без файла тест не подменяет настоящую модель моком
+        quality.main(["--configured"])
+    assert "HRA_AI_CONFIG_PATH" in capsys.readouterr().err
+    (tmp_path / "models.json").write_text(json.dumps({
+        "providers": [{"name": "m", "type": "mock"}], "roles": {"fast": "m", "strong": "m"}}), encoding="utf-8")
+    assert quality.main(["--configured"]) == 0
 
 
 def test_metrics_endpoint(client, monkeypatch, fixture_bytes):
