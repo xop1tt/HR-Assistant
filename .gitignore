@@ -7,6 +7,7 @@ backend/.env
 backend/config/ai_providers.json
 node_modules/
 frontend/dist/
+*.tsbuildinfo
 coverage/
 .coverage
 coverage.xml
