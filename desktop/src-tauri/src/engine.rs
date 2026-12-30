@@ -95,10 +95,7 @@ fn free_port() -> Result<u16, String> {
 }
 
 pub fn log_path<R: Runtime>(app: &AppHandle<R>) -> PathBuf {
-    app.path()
-        .app_log_dir()
-        .unwrap_or_else(|_| std::env::temp_dir())
-        .join("engine.log")
+    app.state::<crate::AppState>().log_dir.join("engine.log")
 }
 
 /// Последние строки журнала движка: показываются, если он не запустился.

@@ -74,6 +74,40 @@ export default function App() {
   )
 }
 
+// Настройки открываются из меню программы («Настройки…», «Проверить обновления») и по Ctrl+запятая
+// (раньше сочетание было у системного меню окна).
+function useSettingsShortcuts(go: (r: Route) => void) {
+  useEffect(() => onDesktopOpen((section) => go(parseRoute(`#/settings/${section}`))), [go])
+  useEffect(() => {
+    if (!isDesktop()) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey && !e.altKey && e.code === 'Comma') { e.preventDefault(); go({ page: 'settings' }) }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [go])
+}
+
+// Хлебные крошки над страницей. Пока вакансия или кандидат загружаются, на их месте «…».
+function breadcrumbs(route: Route, vacancy: Vacancy | null, detail: CandidateDetail | null): Crumb[] {
+  const root: Crumb = { label: tr('Вакансии'), to: { page: 'vacancies' } }
+  const title = vacancy?.title ?? '…'
+  const inVacancy = (vacancyId: string, last: string): Crumb[] =>
+    [root, { label: title, to: { page: 'vacancies', vacancyId } }, { label: last }]
+  switch (route.page) {
+    case 'today': return [{ label: tr('Сегодня') }]
+    case 'candidates': return [{ label: tr('Кандидаты') }]
+    case 'reports': return [{ label: tr('Отчёты') }]
+    case 'settings': return [{ label: tr('Настройки') }]
+    case 'triage': return inVacancy(route.vacancyId, tr('Разбор по одному'))
+    case 'compare': return inVacancy(route.vacancyId, route.ids ? tr('Сравнение') : tr('Матрица'))
+    case 'vacancies':
+      if (!route.vacancyId) return [{ label: root.label }]
+      if (route.candidateId) return inVacancy(route.vacancyId, detail ? candName(detail) : '…')
+      return [root, { label: title }]
+  }
+}
+
 function Workspace({ user, onUser, onLogout, onChangePassword }: {
   user: User; onUser: (u: User) => void; onLogout: () => void; onChangePassword: () => void
 }) {
@@ -84,17 +118,7 @@ function Workspace({ user, onUser, onLogout, onChangePassword }: {
   const settings = current.page === 'settings' ? current : null
   const route = lastPage.current
   const closeSettings = useCallback(() => go(lastPage.current), [go])
-  // Меню программы «Настройки…» и «Проверить обновления» открывают нужный раздел.
-  useEffect(() => onDesktopOpen((section) => go(parseRoute(`#/settings/${section}`))), [go])
-  // Ctrl+запятая открывает настройки программы (раньше сочетание было у системного меню окна).
-  useEffect(() => {
-    if (!isDesktop()) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey && !e.altKey && e.code === 'Comma') { e.preventDefault(); go({ page: 'settings' }) }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [go])
+  useSettingsShortcuts(go)
   const { prefs, setUI } = usePrefs()
   const ask = useConfirm()
   const toast = useToast()
@@ -228,24 +252,7 @@ function Workspace({ user, onUser, onLogout, onChangePassword }: {
     } catch (e) { fail(e) }
   }
 
-  // ---------- Хлебные крошки ----------
-  const vacCrumbs: Crumb[] = [{ label: tr('Вакансии'), to: { page: 'vacancies' } }]
-  if (vacancyId) vacCrumbs.push({ label: vacancy?.title ?? '…', to: { page: 'vacancies', vacancyId } })
-  const crumbs: Crumb[] = (() => {
-    switch (route.page) {
-      case 'today': return [{ label: tr('Сегодня') }]
-      case 'candidates': return [{ label: tr('Кандидаты') }]
-      case 'reports': return [{ label: tr('Отчёты') }]
-      case 'settings': return [{ label: tr('Настройки') }]
-      case 'triage': return [...vacCrumbs, { label: tr('Разбор по одному') }]
-      case 'compare': return [...vacCrumbs, { label: compareIds ? tr('Сравнение') : tr('Матрица') }]
-      case 'vacancies':
-        if (!vacancyId) return [{ label: tr('Вакансии') }]
-        if (candId) return [...vacCrumbs, { label: detail ? candName(detail) : '…' }]
-        return [...vacCrumbs.slice(0, 1), { label: vacancy?.title ?? '…' }]
-    }
-  })()
-
+  const crumbs = breadcrumbs(route, vacancy, detail)
   const showEvidence = !!detail && evOpen && !comparing
   const totalCandidates = vacancies.reduce((n, v) => n + v.candidates_total, 0)
   const stale = candidates.filter((c) => c.stale).length

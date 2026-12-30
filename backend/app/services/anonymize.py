@@ -57,7 +57,7 @@ STREET = re.compile(
 GENDER_LINE = re.compile(
     r"^.*\b(?:мужчина|женщина|male|female)\b.*$|^[^\S\n]*(?:мужской|женский)[^\S\n]*$", re.IGNORECASE | re.MULTILINE)
 NAME_LINE = re.compile(r"^\s*([А-ЯЁA-Z][а-яёa-z\-]+(?:\s+[А-ЯЁA-Z][а-яёa-z\-]+){1,2})\s*$")
-NAME_LABEL = re.compile(r"^[^\S\n]*(?:ФИО|Имя|Name)\s*:\s*(.+)$", re.IGNORECASE | re.MULTILINE)
+NAME_LABEL = re.compile(r"^[^\S\n]*(?:ФИО|Имя|Name)\s*:\s*(\S.*)$", re.IGNORECASE | re.MULTILINE)
 
 WORD = re.compile(r"\w+")
 MARKS = ("[ФИО]", "[EMAIL]", "[ССЫЛКА]", "[КОНТАКТ]", "[ТЕЛЕФОН]", "[ДАТА РОЖДЕНИЯ]", "[ЛИЧНЫЕ ДАННЫЕ СКРЫТЫ]", "[ВОЗРАСТ]", "[АДРЕС]")

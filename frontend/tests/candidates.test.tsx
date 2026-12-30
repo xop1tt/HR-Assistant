@@ -96,7 +96,7 @@ describe('таблица кандидатов вакансии', () => {
     await openApp('#/v/v2')
     await heading('Кандидатов пока нет')
     await press(user, 'Найти на площадках')
-    await screen.findByRole('dialog', { name: 'Найти кандидатов на площадках' })
+    expect(await screen.findByRole('dialog', { name: 'Найти кандидатов на площадках' })).toBeInTheDocument()
   })
 })
 

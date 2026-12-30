@@ -30,6 +30,20 @@ export function SetRow({ title, hint, info, children, stack, labelFor, anchor }:
   )
 }
 
+/** Вариант выбора карточкой. Название варианта — имя кнопки, пояснение экранный диктор читает отдельно. */
+export function RadioCard({ name, title, hint, tip, checked, disabled, onSelect }: {
+  name: string; title: string; hint: string; tip?: string; checked: boolean; disabled?: boolean; onSelect: () => void
+}) {
+  const id = useId()
+  return (
+    <label className={checked ? 'mode-opt on' : 'mode-opt'} title={tip}>
+      <input type="radio" name={name} checked={checked} disabled={disabled} onChange={onSelect}
+        aria-labelledby={id} aria-describedby={`${id}-hint`} />
+      <span><b id={id}>{title}</b><span className="muted small" id={`${id}-hint`}>{hint}</span></span>
+    </label>
+  )
+}
+
 /** Переключатель «вкл/выкл» (role="switch"): то же значение, что и флажок, но в виде тумблера. */
 export function Toggle({ checked, onChange, label, disabled, title }: {
   checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean; title?: string

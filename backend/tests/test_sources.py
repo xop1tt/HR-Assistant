@@ -32,8 +32,8 @@ SJ = {"kind": "superjob", "name": "SuperJob", "client_id": "123", "client_secret
       "redirect_uri": "https://hr.example.ru/"}
 
 
-def _connect(client, body=HH, code="good-code"):
-    src = client.post("/api/sources", json=body)
+def _connect(client, body=None, code="good-code"):
+    src = client.post("/api/sources", json=body or HH)
     assert src.status_code == 201, src.text
     src = src.json()
     url = client.post(f"/api/sources/{src['id']}/connect").json()["url"]

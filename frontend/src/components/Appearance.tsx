@@ -458,19 +458,19 @@ function MiniWindow({ theme }: { theme: keyof typeof TILE }) {
 
 function ThemePicker({ value, onChange }: { value: ThemeChoice; onChange: (v: ThemeChoice) => void }) {
   const id = useId()
-  const move = (e: React.KeyboardEvent) => {
+  const move = (e: React.KeyboardEvent<HTMLButtonElement>) => {
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]
     if (!step) return
     e.preventDefault()
     const next = THEMES[(THEMES.findIndex((x) => x.id === value) + step + THEMES.length) % THEMES.length]!.id
     onChange(next)
-    e.currentTarget.querySelector<HTMLElement>(`[data-theme-id=${next}]`)?.focus()
+    e.currentTarget.parentElement?.querySelector<HTMLElement>(`[data-theme-id=${next}]`)?.focus()
   }
   return (
-    <div className="theme-pick" role="radiogroup" aria-label={tr('Тема')} onKeyDown={move}>
+    <div className="theme-pick" role="radiogroup" aria-label={tr('Тема')}>
       {THEMES.map((th) => (
         <button key={th.id} type="button" role="radio" data-theme-id={th.id} aria-checked={value === th.id} tabIndex={value === th.id ? 0 : -1}
-          className={value === th.id ? 'theme-tile on' : 'theme-tile'} onClick={() => onChange(th.id)}>
+          className={value === th.id ? 'theme-tile on' : 'theme-tile'} onClick={() => onChange(th.id)} onKeyDown={move}>
           <svg viewBox="0 0 56 56" aria-hidden="true">
             <MiniWindow theme={th.id === 'dark' ? 'dark' : 'light'} />
             {th.id === 'system' && <>
