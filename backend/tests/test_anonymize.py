@@ -39,12 +39,10 @@ def test_address_is_masked():
 
 
 def test_ner_masks_names_anywhere():
-    from app.services import anonymize as a
-
-    if not a.ner_available():
+    if not rules.ner_available():
         pytest.skip("Natasha не установлена (requirements-ner.txt)")
     text = "Python-разработчик\nОпыт 5 лет. Рекомендация: руководитель отдела Анна Сергеевна Смирнова.\nFastAPI, PostgreSQL."
-    out = a.anonymize(text).text
+    out = anonymize(text).text
     assert "Смирнова" not in out and "Анна" not in out
     assert "FastAPI, PostgreSQL" in out and "Python-разработчик" in out
 

@@ -1,3 +1,4 @@
+import { inBackground } from './inBackground'
 import { tr } from './i18n'
 import { useEffect, useSyncExternalStore } from 'react'
 import { noop } from './noop'
@@ -111,7 +112,7 @@ export function desktopCommand(cmd: 'state' | 'save' | 'check' | 'install' | 're
 
 /** Состояние программы (обновления, режим работы) и его изменения. */
 export function useDesktop(): DesktopState | null {
-  useEffect(() => { if (isDesktop() && !state) desktopCommand('state') }, [])
+  useEffect(() => { if (isDesktop() && !state) inBackground(desktopCommand('state')) }, [])
   return useSyncExternalStore(subscribe, desktopState)
 }
 

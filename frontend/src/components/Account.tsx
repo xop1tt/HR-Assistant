@@ -1,3 +1,4 @@
+import { inBackground } from '../inBackground'
 import { tr } from '../i18n'
 import { HELP } from '../help'
 import { Info } from './Info'
@@ -361,7 +362,7 @@ export function AccountSettings({ user, onUser, onChangePassword, onSignedOut }:
       {local && <button className="btn danger" onClick={() => { if (canLeave()) onSignedOut() }}><Icon name="logout" />{tr('Выйти')}</button>}
     </div>
 
-    <form onSubmit={(e) => { e.preventDefault(); saveAll() }}>
+    <form onSubmit={(e) => { e.preventDefault(); inBackground(saveAll()) }}>
       <SetGroup title={tr('Профиль')}>
         <SetRow anchor="photo" title={tr('Фото')} hint={tr('JPG, PNG или WebP. Обрежется до квадрата.')}>
           <AvatarPicker user={user} onUser={onUser} buttonsOnly />

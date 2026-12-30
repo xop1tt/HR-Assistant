@@ -1,3 +1,4 @@
+import { inBackground } from '../inBackground'
 import { HELP } from '../help'
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import { api } from '../api'
@@ -194,7 +195,7 @@ export function PrefsProvider({ children }: { children: React.ReactNode }) {
       if (syncLanguage(p)) return
       rememberTheme(p.appearance.theme)
       setPrefs(p); setSaved(p.appearance)
-      shareLook(p.appearance)
+      inBackground(shareLook(p.appearance))
     })
       .catch(() => { loaded.current = true }).finally(() => setReady(true))
   }, [])
@@ -332,7 +333,7 @@ export function AppearanceSettings() {
             <button className="btn sm" disabled={busy} onClick={() => file.current?.click()}>{busy ? tr('Загружаю…') : prefs.background_version ? tr('Заменить свою картинку') : tr('Загрузить свою картинку')}</button>
             {prefs.background_version > 0 && <button className="btn ghost sm danger-text" onClick={removeUpload}>{tr('Удалить свою картинку')}</button>}
           </div>
-          <input ref={file} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => { upload(e.target.files?.[0]); e.target.value = '' }} />
+          <input ref={file} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => { inBackground(upload(e.target.files?.[0])); e.target.value = '' }} />
         </SetRow>}
 
         {look.bg_mode === 'color' && <SetRow title={tr('Цвет фона')}>

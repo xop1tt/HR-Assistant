@@ -1,4 +1,4 @@
-import { invoke, listen } from './host'
+import { inBackground, invoke, listen } from './host'
 import { setLook, t, type Look } from './look'
 
 // Стартовая страница главного окна: пока запускается локальный движок или проверяется сервер,
@@ -58,5 +58,5 @@ byId('retry').addEventListener('click', () => invoke('retry_open').catch(showErr
 byId('local').addEventListener('click', () => invoke('use_local').catch(showError))
 byId('logs').addEventListener('click', () => invoke('open_log_folder').catch(showError))
 byId('skip').addEventListener('click', () => invoke('skip_update').catch(showError))
-listen<State>('update-state', (e) => render(e.payload))
-invoke<State>('get_state').then(render)
+inBackground(listen<State>('update-state', (e) => render(e.payload)))
+inBackground(invoke<State>('get_state').then(render))

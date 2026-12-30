@@ -1,3 +1,4 @@
+import { inBackground } from '../inBackground'
 import { tr } from '../i18n'
 import { HELP } from '../help'
 import { Info } from './Info'
@@ -103,7 +104,7 @@ function useKeyCapture(tpl: AITemplate, desktop: boolean, onFilled: () => void) 
       setHint(ready ? tr('Всё получено со страницы провайдера. Осталось нажать «Подключить».')
         : tpl.options.folder_id && !folderRef.current ? tr('Ключ получен. Теперь скопируйте там код каталога (начинается с b1g) или впишите его ниже.')
           : tr('Код каталога получен. Теперь скопируйте ключ.'))
-      if (ready) desktopCommand('browse-close')
+      if (ready) inBackground(desktopCommand('browse-close'))
     }
     return () => { delete window.__hraDesktopKey }
   }, [tpl, desktop])
@@ -128,7 +129,7 @@ function useKeyCapture(tpl: AITemplate, desktop: boolean, onFilled: () => void) 
         setHint(tr('Ключ подставлен из буфера обмена. Осталось нажать «Подключить».'))
       }
     }
-    grab()
+    inBackground(grab())
     window.addEventListener('focus', grab)
     document.addEventListener('visibilitychange', grab)
     return () => { window.removeEventListener('focus', grab); document.removeEventListener('visibilitychange', grab) }

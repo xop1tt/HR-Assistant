@@ -1,3 +1,4 @@
+import { inBackground } from '../inBackground'
 import { LOCALE, tr } from '../i18n'
 import { keyed } from '../keys'
 import { HELP } from '../help'
@@ -56,7 +57,7 @@ export function Report({ cand, requirements, active, onActivate, onChanged, onDe
   }
   const reject = (reason: RejectReason, comment: string) => {
     setRejecting(false)
-    run(async () => { await api.decide(cand.id, 'reject', { reason, comment }); onChanged() })
+    inBackground(run(async () => { await api.decide(cand.id, 'reject', { reason, comment }); onChanged() }))
   }
   const setConsent = (consent: 'unknown' | 'given') => run(async () => { await api.setConsent(cand.id, consent); onChanged() })
   const reanalyze = () => run(async () => { await api.reanalyze(cand.id); onChanged() })

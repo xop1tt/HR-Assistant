@@ -1,3 +1,4 @@
+import { inBackground } from './inBackground'
 import { tr } from './i18n'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, setUnauthorizedHandler } from './api'
@@ -393,7 +394,7 @@ function Workspace({ user, onUser, onLogout, onChangePassword }: {
       {settings && <SettingsModal user={user} section={settings.section} focus={settings.focus} go={go} onClose={closeSettings}
         onChangePassword={onChangePassword} onSignedOut={onLogout} onUser={onUser} />}
       <input ref={fileInput} type="file" multiple accept=".pdf,.docx,.doc,.rtf,.odt,.txt,.zip" hidden
-        onChange={(e) => { upload(e.target.files); e.target.value = '' }} />
+        onChange={(e) => { inBackground(upload(e.target.files)); e.target.value = '' }} />
 
       {editOpen && opened && <RequirementsEditor vacancy={opened} onClose={() => setEditOpen(false)}
         onSaved={async () => { setEditOpen(false); await refresh(); await loadVacancies(); toast(tr('Требования сохранены')) }} />}

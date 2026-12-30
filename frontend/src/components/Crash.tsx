@@ -1,3 +1,4 @@
+import { inBackground } from '../inBackground'
 import { tr } from '../i18n'
 import { HELP } from '../help'
 import { Component, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
@@ -15,7 +16,7 @@ export function CrashPrompt() {
   const { prefs, ready } = usePrefs()
   const queue = useSyncExternalStore(onCrash, crashQueue)
   const ask = prefs.ui.crash_reports
-  useEffect(() => { if (ready) loadSaved() }, [ready])
+  useEffect(() => { if (ready) inBackground(loadSaved()) }, [ready])
   useEffect(() => { if (ready && !ask && queue.length) dropAll() }, [ready, ask, queue])
   const report = queue[0]
   if (!ready || !ask || !report) return null

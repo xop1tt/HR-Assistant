@@ -1,3 +1,4 @@
+import { inBackground } from './inBackground'
 import { tr } from './i18n'
 import { desktopCommand, desktopState, isDesktop } from './desktop'
 
@@ -33,7 +34,7 @@ export function addCrash(raw: unknown) {
   seen.add(key)
   change([...queue, report])
 }
-const forgetSaved = () => { if (desktopState()?.crashes?.length) desktopCommand('crashes-clear') }
+const forgetSaved = () => { if (desktopState()?.crashes?.length) inBackground(desktopCommand('crashes-clear')) }
 export function dropCrash() {
   change(queue.slice(1))
   if (!queue.length) forgetSaved()

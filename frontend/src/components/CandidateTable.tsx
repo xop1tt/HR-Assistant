@@ -1,3 +1,4 @@
+import { inBackground } from '../inBackground'
 import { LOCALE, tr } from '../i18n'
 import { ActionsHead, TableHead } from './TableHead'
 import { HELP } from '../help'
@@ -181,10 +182,10 @@ export function CandidateTable({ candidates, requirements, matrix, filters, onFi
                           <a className="menu-item" role="menuitem" href={api.fileUrl(c.id)} onClick={close}><Icon name="download" />{tr('Скачать резюме')}</a>
                           {c.status === 'done' && <>
                             <div className="menu-sep" />
-                            <button className="menu-item" role="menuitem" disabled={c.decision === 'invite'} onClick={() => { close(); one(c, 'invite') }}>{tr('Пригласить на интервью')}</button>
-                            <button className="menu-item" role="menuitem" disabled={c.decision === 'reserve'} onClick={() => { close(); one(c, 'reserve') }}>{tr('В резерв')}</button>
+                            <button className="menu-item" role="menuitem" disabled={c.decision === 'invite'} onClick={() => { close(); inBackground(one(c, 'invite')) }}>{tr('Пригласить на интервью')}</button>
+                            <button className="menu-item" role="menuitem" disabled={c.decision === 'reserve'} onClick={() => { close(); inBackground(one(c, 'reserve')) }}>{tr('В резерв')}</button>
                             <button className="menu-item" role="menuitem" disabled={c.decision === 'reject'} onClick={() => { close(); onSelected([c.id]); setRejecting(true) }}>{tr('Отказать…')}</button>
-                            {c.decision && <button className="menu-item" role="menuitem" onClick={() => { close(); one(c, null) }}>{tr('Снять решение')}</button>}
+                            {c.decision && <button className="menu-item" role="menuitem" onClick={() => { close(); inBackground(one(c, null)) }}>{tr('Снять решение')}</button>}
                           </>}
                         </>}
                       </MenuButton>
@@ -220,7 +221,7 @@ export function CandidateTable({ candidates, requirements, matrix, filters, onFi
         </div>
       )}
       {rejecting && <RejectDialog name={ready.length === 1 && ready[0] ? candName(ready[0]) : `${ready.length} ${plural(ready.length, 'кандидат', 'кандидата', 'кандидатов')}`}
-        onCancel={() => setRejecting(false)} onConfirm={(reason, comment) => { setRejecting(false); decide('reject', { reason, comment }) }} />}
+        onCancel={() => setRejecting(false)} onConfirm={(reason, comment) => { setRejecting(false); inBackground(decide('reject', { reason, comment })) }} />}
     </div>
   )
 }

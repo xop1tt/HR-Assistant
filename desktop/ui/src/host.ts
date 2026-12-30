@@ -11,3 +11,8 @@ export function invoke<T>(cmd: string, args: Record<string, unknown> = {}): Prom
 export async function listen<T>(event: string, f: (e: { payload: T }) => void): Promise<void> {
   await tauriListen<T>(event, f)
 }
+
+/** Запустить и не ждать. Своих ошибок не прячет: они идут в unhandledrejection. */
+export function inBackground(job: Promise<unknown>): void {
+  job.catch((error: unknown) => { throw error })
+}

@@ -53,7 +53,6 @@ const dictionary = (f, variable) => {
 const en = dictionary('i18n.en.ts', 'EN')
 const holes = (s) => (s.match(/\{\d+\}/g) ?? []).toSorted().join()
 const missing = [...used].filter(([k]) => !en.has(k))
-if (process.argv.includes('--list')) { process.stdout.write(`${JSON.stringify(missing.map(([k]) => k), null, 1)}\n`); process.exit(0) }
 const extra = [...en.keys()].filter((k) => !used.has(k))
 const broken = [...en].filter(([k, v]) => !v || RU.test(v) || [...new Set(holes(v).split(','))].some((h) => h && !k.includes(h))).map(([k]) => k)
 const [ruHelp, enHelp] = [dictionary('help.ts', 'RU'), dictionary('help.en.ts', 'EN')]
@@ -113,6 +112,11 @@ const report = [
   ['Нет перевода подсказки в src/help.en.ts', help],
   ['Ошибки в «Помощи»', desk],
 ].filter(([, list]) => list.length)
-for (const [title, list] of report) process.stderr.write(`${title}: ${list.length}\n  ${list.join('\n  ')}\n`)
-if (report.length) process.exit(1)
-process.stdout.write(`Перевод: ${used.size} текстов, ${ruHelp.size} подсказок, ${ruDesk.size} ответов «Помощи» — всё на месте.\n`)
+if (process.argv.includes('--list')) {
+  process.stdout.write(`${JSON.stringify(missing.map(([k]) => k), null, 1)}\n`)
+} else if (report.length) {
+  for (const [title, list] of report) process.stderr.write(`${title}: ${list.length}\n  ${list.join('\n  ')}\n`)
+  process.exitCode = 1
+} else {
+  process.stdout.write(`Перевод: ${used.size} текстов, ${ruHelp.size} подсказок, ${ruDesk.size} ответов «Помощи» — всё на месте.\n`)
+}

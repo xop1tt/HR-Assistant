@@ -112,7 +112,8 @@ def test_ready_reports_broken_storage_without_details(client, monkeypatch):
     from app.api import health
 
     class Broken:
-        def check(self):
+        @staticmethod
+        def check():
             raise RuntimeError("секретная подробность")
 
     monkeypatch.setattr(health, "get_storage", Broken)

@@ -1,3 +1,4 @@
+import { inBackground } from '../inBackground'
 import { LOCALE, tr } from '../i18n'
 import { HELP } from '../help'
 import { Info } from './Info'
@@ -185,7 +186,7 @@ function ProgramSection({ onUpdates }: { onUpdates: () => void }) {
         {!desktop.local_available && <p className="notice n-warn small" style={{ margin: 0 }}>{tr('В этой сборке нет локального движка: работа возможна только с сервером компании.')}</p>}
       </SetRow>
       {server && <SetRow anchor="server-url" title={tr('Адрес сервера')} info={HELP.serverUrl} stack>
-        <form className="row" noValidate onSubmit={(e) => { e.preventDefault(); saveAll() }}>
+        <form className="row" noValidate onSubmit={(e) => { e.preventDefault(); inBackground(saveAll()) }}>
           <input type="url" required value={url} placeholder="https://hr.company.ru" aria-label={tr('Адрес сервера')} autoComplete="url"
             style={{ flex: 1, minWidth: 240 }} disabled={locked} onChange={(e) => setDraftUrl(e.target.value)} />
         </form>

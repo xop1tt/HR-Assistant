@@ -1,3 +1,4 @@
+import { inBackground } from '../inBackground'
 import { LOCALE, tr } from '../i18n'
 import { keyed } from '../keys'
 import { HELP } from '../help'
@@ -81,10 +82,10 @@ export function ResumeChat({ cand }: { cand: CandidateDetail }) {
         {error && <p className="error-box small" role="alert">{error}</p>}
         <div ref={end} />
       </div>
-      <form className="chat-input" onSubmit={(e) => { e.preventDefault(); send(text) }}>
+      <form className="chat-input" onSubmit={(e) => { e.preventDefault(); inBackground(send(text)) }}>
         <textarea ref={input} rows={2} value={text} maxLength={2000} disabled={noText} placeholder={tr('Вопрос о кандидате…')} title={tr('Enter — отправить, Shift+Enter — новая строка')}
           aria-label={tr('Вопрос модели о резюме')} onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(text) } }} />
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); inBackground(send(text)) } }} />
         <div className="row between" style={{ flexWrap: 'nowrap' }}>
           <span className="muted small" title={tr('Shift+Enter — новая строка')}>{tr('Enter — отправить')}</span>
           {actions}

@@ -116,7 +116,8 @@ class _Resp:
     def raise_for_status(self):
         """Ответ успешный: исключения нет."""
 
-    def json(self):
+    @staticmethod
+    def json():
         return {"choices": [{"message": {"content": json.dumps(OK)}}], "usage": {"prompt_tokens": 10, "completion_tokens": 2}}
 
 

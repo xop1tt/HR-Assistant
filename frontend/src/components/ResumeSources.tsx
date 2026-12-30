@@ -1,3 +1,4 @@
+import { inBackground } from '../inBackground'
 import { LOCALE, tr } from '../i18n'
 import { keyed } from '../keys'
 import { HELP } from '../help'
@@ -51,7 +52,7 @@ export function SourcesSettings({ onClose }: { onClose: () => void }) {
       setCatalog(cat); setRows(list); setError('')
     } catch (e) { setError((e as Error).message) }
   }
-  useEffect(() => { load() }, [])
+  useEffect(() => { inBackground(load()) }, [])
 
   const itemOf = (kind: SourceKind) => catalog?.available.find((x) => x.kind === kind)
   const replace = (s: ResumeSource) => setRows((r) => r?.map((x) => x.id === s.id ? s : x) ?? null)
@@ -74,12 +75,12 @@ export function SourcesSettings({ onClose }: { onClose: () => void }) {
   const disconnect = async (s: ResumeSource) => {
     if (!await ask({ title: tr`Отключить «${s.name}»?`, ok: tr('Отключить'),
       text: tr('Программа забудет вход на площадке. Импортированные кандидаты останутся. Чтобы искать снова, войдите на площадке ещё раз.') })) return
-    run(s.id, async () => replace(await api.disconnectSource(s.id)))
+    inBackground(run(s.id, async () => replace(await api.disconnectSource(s.id))))
   }
   const remove = async (s: ResumeSource) => {
     if (!await ask({ title: tr`Удалить учётную запись «${s.name}»?`, ok: tr('Удалить'), danger: true,
       text: tr('Ключи приложения и вход будут удалены. Импортированные кандидаты останутся в вакансиях, но открыть их контакты через эту запись будет нельзя.') })) return
-    run(s.id, async () => { await api.deleteSource(s.id); setRows((r) => r?.filter((x) => x.id !== s.id) ?? null) })
+    inBackground(run(s.id, async () => { await api.deleteSource(s.id); setRows((r) => r?.filter((x) => x.id !== s.id) ?? null) }))
   }
   const edit = (s: ResumeSource) => {
     const item = itemOf(s.kind)
@@ -168,10 +169,10 @@ export function SourcesSettings({ onClose }: { onClose: () => void }) {
             </div>
           </Sheet>
           : <SourceDialog {...dialog} hasSecret={Boolean(rows?.find((x) => x.id === dialog.id)?.has_secret)}
-              onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load() }} />}
+              onClose={() => setDialog(null)} onSaved={() => { setDialog(null); inBackground(load()) }} />}
       </SheetMode.Provider>}
       {paste && <SheetMode.Provider value="modal">
-        <PasteDialog onClose={() => setPaste(false)} onDone={(s) => { setPaste(false); load(); toast(tr`«${s.name}» подключена`, 'ok') }} />
+        <PasteDialog onClose={() => setPaste(false)} onDone={(s) => { setPaste(false); inBackground(load()); toast(tr`«${s.name}» подключена`, 'ok') }} />
       </SheetMode.Provider>}
     </Sheet>
   )

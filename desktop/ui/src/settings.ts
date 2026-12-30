@@ -1,4 +1,4 @@
-import { invoke, listen } from './host'
+import { inBackground, invoke, listen } from './host'
 import { locale, setLook, t, type Look } from './look'
 
 type Channel = 'stable' | 'beta'
@@ -175,15 +175,15 @@ document.querySelectorAll<HTMLInputElement>('input[name=channel]').forEach((r) =
     byId('beta-yes').focus()
     return
   }
-  save({ channel: 'stable' })
+  inBackground(save({ channel: 'stable' }))
 }))
-byId('beta-yes').addEventListener('click', () => { show(byId('beta-confirm'), false); save({ channel: 'beta' }) })
+byId('beta-yes').addEventListener('click', () => { show(byId('beta-confirm'), false); inBackground(save({ channel: 'beta' })) })
 byId('beta-no').addEventListener('click', () => show(byId('beta-confirm'), false))
-byId<HTMLInputElement>('auto-download').addEventListener('change', (e) => { save({ auto_download: (e.target as HTMLInputElement).checked }) })
-byId<HTMLInputElement>('auto-install').addEventListener('change', (e) => { save({ auto_install: (e.target as HTMLInputElement).checked }) })
+byId<HTMLInputElement>('auto-download').addEventListener('change', (e) => { inBackground(save({ auto_download: (e.target as HTMLInputElement).checked })) })
+byId<HTMLInputElement>('auto-install').addEventListener('change', (e) => { inBackground(save({ auto_install: (e.target as HTMLInputElement).checked })) })
 // Назад к рабочему месту: программа открывает его заново (движок или сервер из настроек).
 byId('back').addEventListener('click', () => run('retry_open'))
-byId('server-form').addEventListener('submit', (e) => { e.preventDefault(); save({ server_url: byId<HTMLInputElement>('server-url').value }) })
+byId('server-form').addEventListener('submit', (e) => { e.preventDefault(); inBackground(save({ server_url: byId<HTMLInputElement>('server-url').value })) })
 document.querySelectorAll<HTMLInputElement>('input[name=mode]').forEach((r) => r.addEventListener('change', () => {
   if (!state) return
   if (r.value === 'server') {
@@ -193,7 +193,7 @@ document.querySelectorAll<HTMLInputElement>('input[name=mode]').forEach((r) => r
     return
   }
   wantServer = false
-  save({ server_url: '' })
+  inBackground(save({ server_url: '' }))
 }))
 byId('retry').addEventListener('click', () => run('retry_open'))
 byId('logs').addEventListener('click', () => run('open_log_folder'))
@@ -201,5 +201,5 @@ byId('check').addEventListener('click', () => run('check_now', { download: false
 byId('download').addEventListener('click', () => run('check_now', { download: true }))
 byId('install').addEventListener('click', () => run('install_update'))
 
-listen<State>('update-state', (e) => render(e.payload))
-invoke<State>('get_state').then(render)
+inBackground(listen<State>('update-state', (e) => render(e.payload)))
+inBackground(invoke<State>('get_state').then(render))

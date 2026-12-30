@@ -342,7 +342,7 @@ describe('предупреждения об ИИ над рабочими экр�
   it('бюджет на исходе — с суммами и переходом к лимитам', async () => {
     Object.assign(server.db.budget, { warn: true, percent: 85, spent: 4250 })
     const { user } = await openApp('#/v/v1')
-    expect(await screen.findByText(/Потрачено 85% месячного бюджета на ИИ: 4\s250 ₽ из 5\s000 ₽/)).toBeVisible()
+    expect(await screen.findByText(/Потрачено 85% месячного бюджета на ИИ: 4\s250 ₽ из 5\s000 ₽/u)).toBeVisible()
     await press(user, 'Бюджеты и лимиты')
     await at('#/settings/ai-limits')
   })

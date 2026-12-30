@@ -112,7 +112,8 @@ class _FakeResp:
     def raise_for_status(self):
         """Ответ успешный: исключения нет."""
 
-    def json(self):
+    @staticmethod
+    def json():
         # Отвечаем валидным отчётом: все требования «нет данных».
         content = {"summary": "ok", "requirements": [], "strengths": [], "risks": [], "contradictions": [],
                    "interview_questions": []}

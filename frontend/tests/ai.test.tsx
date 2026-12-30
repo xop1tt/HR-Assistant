@@ -299,7 +299,7 @@ describe('бюджеты и лимиты', () => {
     const { user } = await openApp('#/settings/ai-limits')
     expect(await screen.findByRole('img', { name: 'Потрачено 25% месячного бюджета' })).toBeVisible()
     expect(screen.getByText('1,6 млн')).toBeVisible()
-    expect(await screen.findByRole('row', { name: /^Отчёт по кандидату/ })).toHaveTextContent(/1\s200 ₽/)
+    expect(await screen.findByRole('row', { name: /^Отчёт по кандидату/ })).toHaveTextContent(/1\s200 ₽/u)
     expect(screen.getByRole('row', { name: /^other_task/ })).toBeVisible()
     fireEvent.change(screen.getByLabelText(/^Бюджет на месяц/), { target: { value: '-5' } })
     fireEvent.change(screen.getByLabelText(/^Предупредить при расходе/), { target: { value: '300' } })

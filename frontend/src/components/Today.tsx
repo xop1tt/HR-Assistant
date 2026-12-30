@@ -1,3 +1,4 @@
+import { inBackground } from '../inBackground'
 import { tr } from '../i18n'
 import { TableHead } from './TableHead'
 import { HELP } from '../help'
@@ -17,7 +18,7 @@ export function TodayPage({ user, vacancies, go, onNew }: { user: User; vacancie
   const [data, setData] = useState<TodayData | null>(null)
   useEffect(() => {
     const load = () => api.today().then(setData).catch(() => setData(null))
-    load()
+    inBackground(load())
     const timer = setInterval(load, 30000)
     return () => clearInterval(timer)
   }, [])
