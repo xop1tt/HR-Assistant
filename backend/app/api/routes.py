@@ -1,7 +1,8 @@
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
-from typing import Annotated
+from typing import Annotated, Any
 from urllib.parse import quote
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
@@ -43,6 +44,17 @@ def _candidate(db: Session, org: str, candidate_id: str) -> Candidate:
     if c is None or c.organization_id != org:
         raise HTTPException(404, "Кандидат не найден")
     return c
+
+
+async def _without_db[T](c: Ctx, work: Callable[..., T], *args: Any) -> T:
+    """Долгая работа в пуле потоков; соединение с базой на это время возвращается в пул (commit). Их всего 15,
+    а поиск имён и OCR идут от секунд до минут: столько одновременных загрузок останавливали бы всех остальных.
+    Обратно соединение берём тоже в пуле потоков: ожидание свободного в цикле событий остановило бы весь сервер."""
+    c.db.commit()
+    try:
+        return await run_in_threadpool(work, *args)
+    finally:
+        await run_in_threadpool(c.db.connection)
 
 
 # Поля анализа, которых хватает строке списка кандидатов (без тяжёлого JSON result).
@@ -257,7 +269,7 @@ async def upload_candidates(vacancy_id: str, background: BackgroundTasks, files:
         try:
             # Разбор PDF, OCR и DOC — долгая работа процессора: в пуле потоков, а не в цикле событий,
             # иначе пока идёт загрузка пачки резюме, сервер не отвечает остальным пользователям.
-            text = await run_in_threadpool(extract_text, data, name)
+            text = await _without_db(c, extract_text, data, name)
         except ExtractionError as exc:
             errors.append(s.UploadError(file_name=name, error=str(exc)))
             continue
@@ -269,9 +281,9 @@ async def upload_candidates(vacancy_id: str, background: BackgroundTasks, files:
             who = dup.display_name or dup.file_name
             errors.append(s.UploadError(file_name=name, error=f"Это резюме уже загружено ({who})"))
             continue
-        anon = await run_in_threadpool(anonymize, text)
+        anon = await _without_db(c, anonymize, text)
         key = f"{c.org}/{v.id}/{uuid.uuid4().hex}"
-        await run_in_threadpool(storage.put, key, data, content_type)
+        await _without_db(c, storage.put, key, data, content_type)
         # Длины по схеме таблицы: имя из метки «ФИО:» и content_type присылает загружающий,
         # а слишком длинное значение иначе роняет вставку (500) и попадает в журнал ошибкой БД.
         cand = Candidate(organization_id=c.org, vacancy_id=v.id, file_name=name, content_type=content_type[:128],

@@ -210,3 +210,24 @@ def test_upload_does_not_lock_the_database_while_files_are_parsed(client, fixtur
     r = client.post(f"/api/vacancies/{vacancy['id']}/candidates", files=files)
     assert r.status_code == 201, r.text
     assert len(parsed) == 3 and [c["file_name"] for c in r.json()["candidates"]] == ["0.txt", "1.txt", "2.txt"]
+
+
+def test_upload_returns_the_connection_while_files_are_parsed(client, fixture_text, fixture_bytes, monkeypatch):
+    """Соединений с базой 15: если загрузка держит своё, пока ищет имена, полтора десятка загрузок останавливают всех."""
+    from app.api import routes
+    from app.db import engine
+
+    url = f"/api/vacancies/{_create_vacancy(client, fixture_text)['id']}/candidates"
+    busy = []
+
+    def watch(name):
+        real = getattr(routes, name)
+        monkeypatch.setattr(routes, name, lambda *args: (busy.append(engine.pool.checkedout()), real(*args))[1])
+
+    watch("extract_text")
+    watch("anonymize")
+    files = [("files", (f"{i}.txt", fixture_bytes("resume_good.txt") + f"\nПроект {i}".encode(), "text/plain")) for i in range(2)]
+    r = client.post(url, files=files)
+    assert r.status_code == 201, r.text
+    assert len(r.json()["candidates"]) == 2
+    assert busy == [0, 0, 0, 0]

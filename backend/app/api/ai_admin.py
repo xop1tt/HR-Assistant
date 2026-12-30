@@ -243,8 +243,8 @@ def get_ai_pricing(c: Annotated[Ctx, Depends(admin_ctx)]):
     def resolve(model: str) -> dict:
         entered = prices.get(model) or {}
         pin, pout = float(entered.get("in") or 0), float(entered.get("out") or 0)
-        if pin or pout:
-            return {"in": pin, "out": pout or pin, "source": "entered"}
+        if pin or pout:  # оба нуля — цену не вводили; один ноль — бесплатно, как и в «Расходе» (cost_of)
+            return {"in": pin, "out": pout, "source": "entered"}
         ref = pricing.reference_match(model)
         if ref:
             return {"in": ref["in"], "out": ref["out"], "source": "reference"}
