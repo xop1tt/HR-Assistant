@@ -198,10 +198,8 @@ jobs:
           # Тег v* создаёт сам workflow: правило тегов запрещает только менять и удалять их.
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
         run: |
-          PRE="" TITLE="$TAG"
-          if [ "$CHANNEL" = beta ]; then
-            PRE="--prerelease --latest=false"
-            TITLE="$TAG — предварительный релиз"
-          fi
+          PRE=""
+          # --prerelease: оранжевая плашка GitHub у бета-выпусков. В названии только номер версии.
+          if [ "$CHANNEL" = beta ]; then PRE="--prerelease --latest=false"; fi
           # shellcheck disable=SC2086
-          gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "$TITLE" --notes-file dl/notes/notes.md $PRE
+          gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "$TAG" --notes-file dl/notes/notes.md $PRE
