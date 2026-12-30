@@ -2,8 +2,29 @@ import { tr } from '../i18n'
 import type { User } from '../types'
 import type { Route } from '../router'
 import { Icon, type IconName } from './Icon'
-import { MenuButton } from './Overlay'
+import { MenuButton, useToast } from './Overlay'
 import { Avatar } from './Account'
+import { desktopCommand, useDesktop } from '../desktop'
+
+// Обновление скачано и проверено: нажатие закрывает программу, ставит новую версию и открывает её снова.
+// Цвет постоянный (--update), от акцентного не зависит. Пока программа перепроверяет канал, ставить нельзя.
+function UpdateButton() {
+  const s = useDesktop()
+  const toast = useToast()
+  const installing = s?.phase === 'installing'
+  if (!s || (s.update_mode ?? 'auto') !== 'auto' || !(installing || s.ready_version)) return null
+  const label = installing ? tr('Перезапускаю…') : tr('Перезапустить для обновления')
+  const restart = async () => {
+    const err = await desktopCommand('install')
+    if (err) toast(err, 'error')
+  }
+  return (
+    <button className="rail-update" aria-label={label} title={installing ? label : tr`${label}: версия ${s.ready_version} скачана`}
+      disabled={s.phase !== 'ready'} onClick={restart}>
+      <Icon name="refresh" /><span className="label">{label}</span>
+    </button>
+  )
+}
 
 // Полоса разделов слева: разделы, внизу учётная запись (в её меню — учётная запись, настройки и выход).
 // Сворачивает её кнопка в заголовке окна (TitleBar.tsx).
@@ -32,6 +53,7 @@ export function Rail({ user, route, vacancyId, counts, collapsed, go, onLogout }
         { disabled: !vacancyId, title: vacancyId ? (inVacancy ? tr('Матрица кандидатов этой вакансии') : tr('Матрица последней открытой вакансии')) : tr('Сначала откройте вакансию') })}
       {link('chart', tr('Отчёты'), route.page === 'reports', () => go({ page: 'reports' }))}
       <div className="rail-bottom">
+        <UpdateButton />
         <div className="rail-me">
           <MenuButton label={tr`Учётная запись: ${who}`} title={`${who} · ${sub}`} className="me-btn" floating align="left" icon={<>
             <Avatar user={user} />

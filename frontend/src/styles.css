@@ -1146,6 +1146,14 @@ html:not(.has-bg) .topbar { background: var(--bg); }
 .rail-bottom .rail-me { margin: 4px 0 0; }
 .rail-me .me-btn { padding: 6px 6px; }
 .rail-me .me-btn .avatar { width: 28px; height: 28px; }
+/* «Перезапустить для обновления»: сине-голубая в любой теме и при любом акцентном цвете; белый текст на ней — 4,7 : 1. */
+.rail-update { --update: #0A7CB0; --update-hover: #086A97; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 6px 10px; border: 0; border-radius: var(--r-md);
+  background: var(--update); color: #fff; font-weight: 600; line-height: 1.25; text-align: left; cursor: pointer; transition: background-color var(--t); }
+.rail-update:hover:not(:disabled) { background: var(--update-hover); }
+.rail-update:disabled { opacity: .6; cursor: default; }
+.rail-update .ic { flex: none; width: 16px; height: 16px; }
+.rail.collapsed .rail-update { justify-content: center; width: 40px; padding: 0; }
+@media (max-width: 1023px) { .rail-update { justify-content: center; width: 40px; padding: 0; margin: 0 auto; } }
 
 /* Подключение провайдера ИИ (AIConnect): шаги «получите ключ» → «вставьте ключ». */
 .connect .tpl .small:not(.muted) { color: var(--ink); line-height: 1.35; }
