@@ -4,6 +4,8 @@ import pytest
 
 from app.ai import pricing
 from app.config import get_settings
+from app.db import close_session, open_session
+from app.services.ai_settings import ensure_settings_row
 
 KEY = "sk-test-0123456789abcd"
 
@@ -77,3 +79,26 @@ def test_pricing_unknown_model_has_no_cost(client, secret):
     sel = client.get("/api/ai/pricing").json()["selected"]
     assert sel and sel[0]["model"] == "mystery-7b"
     assert sel[0]["source"] == "unknown" and sel[0]["costs"] is None
+
+
+def test_existing_org_keeps_its_choice_on_update(client, secret):
+    # Организация, настроенная до смены умолчания: свой провайдер, свои модели, старый пресет «balanced».
+    # Выкатка новой версии не должна молча переключить её на «экономию» или сбросить выбранные модели.
+    p = client.post("/api/ai/providers", json={"name": "Cloud", "base_url": "https://api.example.com/v1",
+                                               "api_key": KEY, "region": "ru"}).json()
+    client.put("/api/ai/settings", json={
+        "preset": "balanced",
+        "roles": {"fast": {"provider_id": p["id"], "model": "small"},
+                  "strong": {"provider_id": p["id"], "model": "big"}}})
+    org = client.get("/api/auth/me").json()["organization_id"]
+    db = open_session(org)
+    try:
+        # ensure_settings_row зовётся на каждом запросе; для существующей строки он ничего не трогает.
+        row = ensure_settings_row(db, org)
+        assert row.preset == "balanced"
+        assert row.roles["strong"]["model"] == "big"
+        assert row.roles["fast"]["model"] == "small"
+    finally:
+        close_session(db)
+    # И по API видно то же самое — пресет и модели не переписаны.
+    assert client.get("/api/ai/settings").json()["preset"] == "balanced"

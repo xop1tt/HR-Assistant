@@ -35,6 +35,7 @@ OWNER_ONLY = {
     "GET /api/ai/settings", "PUT /api/ai/settings", "POST /api/ai/providers", "PUT /api/ai/providers/{provider_id}",
     "DELETE /api/ai/providers/{provider_id}", "GET /api/ai/catalog", "GET /api/ai/providers/{provider_id}/models",
     "POST /api/ai/providers/{provider_id}/test", "POST /api/ai/quick-connect", "GET /api/ai/usage",
+    "GET /api/ai/pricing",
     "GET /api/admin/system", "GET /api/transfer", "POST /api/transfer", "POST /api/admin/import", "GET /api/sources",
     "POST /api/sources", "PUT /api/sources/{source_id}", "DELETE /api/sources/{source_id}",
     "POST /api/sources/{source_id}/connect", "POST /api/sources/oauth/complete", "POST /api/sources/{source_id}/check",
