@@ -293,6 +293,24 @@ describe('окно ключа в программе', () => {
   })
 })
 
+describe('бюджеты и лимиты', () => {
+  it('показывает расход и сохраняет ограничения вместе с остальными настройками', async () => {
+    const { user } = await openApp('#/settings/ai-limits')
+    expect(await screen.findByRole('img', { name: 'Потрачено 25% месячного бюджета' })).toBeVisible()
+    expect(screen.getByText('1,6 млн')).toBeVisible()
+    expect(await screen.findByRole('row', { name: /^Отчёт по кандидату/ })).toHaveTextContent(/1\s200 ₽/)
+    expect(screen.getByRole('row', { name: /^other_task/ })).toBeVisible()
+    fireEvent.change(screen.getByLabelText(/^Бюджет на месяц/), { target: { value: '-5' } })
+    fireEvent.change(screen.getByLabelText(/^Предупредить при расходе/), { target: { value: '300' } })
+    fireEvent.change(screen.getByLabelText(/^Резюме в сутки/), { target: { value: '7' } })
+    fireEvent.change(screen.getByLabelText('Цена входа GigaChat-2-Max'), { target: { value: '1950' } })
+    fireEvent.change(screen.getByLabelText('Цена выхода GigaChat-2-Max'), { target: { value: '1950.5' } })
+    await save(user)
+    expect(server.sent('PUT /ai/settings')).toMatchObject({ monthly_budget: 0, warn_percent: 100, user_daily_limit: 7, preset: 'balanced',
+      prices: { 'GigaChat-2-Max': { in: 1950, out: 1950.5 }, 'GigaChat-Pro': { in: 1500, out: 1500 } } })
+  })
+})
+
 describe('предупреждение над рабочими экранами', () => {
   it('бюджет на исходе, исчерпан и суточный лимит', async () => {
     Object.assign(server.db.budget, { percent: 85, spent: 4250, warn: true })

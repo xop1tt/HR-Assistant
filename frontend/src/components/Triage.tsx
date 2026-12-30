@@ -76,9 +76,11 @@ export function Triage({ vacancy, candidates, filters, detail, candId, go, onCha
       if (t.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) return
       // Коды клавиш не зависят от раскладки: J и О — одна и та же клавиша.
       const k = e.code
+      // После конца очереди текущего кандидата нет: «назад» возвращает к последнему.
+      const back = () => moveTo(finished && queue ? queue.length - 1 : idx - 1)
       const act: Record<string, () => void> = {
         KeyJ: () => moveTo(idx + 1), ArrowRight: () => moveTo(idx + 1),
-        KeyK: () => moveTo(idx - 1), ArrowLeft: () => moveTo(idx - 1),
+        KeyK: back, ArrowLeft: back,
         Digit1: () => decide('invite'), Numpad1: () => decide('invite'),
         Digit2: () => decide('reserve'), Numpad2: () => decide('reserve'),
         Digit3: () => decide('reject'), Numpad3: () => decide('reject'),
@@ -92,7 +94,7 @@ export function Triage({ vacancy, candidates, filters, detail, candId, go, onCha
     }
     window.addEventListener('keydown', on)
     return () => window.removeEventListener('keydown', on)
-  }, [rejecting, moveTo, idx, decide, toggleEv, exit, help, finished])
+  }, [rejecting, moveTo, queue, idx, decide, toggleEv, exit, help, finished])
 
   if (!queue) return <div className="empty">{tr('Собираем очередь…')}</div>
   const counts: Record<string, number> = {}
