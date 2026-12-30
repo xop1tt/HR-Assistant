@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/dom'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import { media } from './support/setup'
-import { openPage, tauri } from './support/tauri'
+import { openPage, pageMarkup, tauri } from './support/tauri'
 
 // Страницы самой программы до рабочего места: стартовая и настройки (desktop/ui).
 afterEach(() => { document.body.replaceChildren(); document.title = ''; delete document.documentElement.dataset.theme })
@@ -72,6 +72,17 @@ describe('стартовая страница', () => {
     await openPage('start', start({ ...server, connecting: false, server_error: 'Нет связи', ...patch }))
     expect(button('Повторить')).toBeVisible()
     expect(screen.queryByRole('button', { name: 'Работать на этом компьютере' })).toBeNull()
+  })
+})
+
+describe('защита страниц программы (CSP)', () => {
+  it.each(['start', 'settings'] as const)('%s: ничего встроенного, ни стилей, ни скриптов', (name) => {
+    const doc = pageMarkup(name)
+    const csp = doc.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute('content')
+    expect(csp).toContain("default-src 'self'")
+    expect(csp).not.toContain('unsafe')
+    // Со строгой политикой встроенный стиль молча не применится.
+    expect(doc.querySelectorAll('style, [style], script:not([src])')).toHaveLength(0)
   })
 })
 
