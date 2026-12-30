@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import select, text
 
-from app.db import SessionLocal, engine, set_org
+from app.db import SessionLocal, engine, is_postgres, set_org
 from app.models import Candidate, Vacancy
 from tests.conftest import first
 
@@ -190,10 +190,7 @@ def test_upload_waits_for_another_server_process(client, fixture_text, fixture_b
 
 def test_upload_does_not_lock_the_database_while_files_are_parsed(client, fixture_text, fixture_bytes, monkeypatch):
     """Пока разбирается второй файл пачки, остальные могут писать: решение по кандидату не ждёт конца загрузки."""
-    from sqlalchemy import text
-
     from app.api import routes
-    from app.db import SessionLocal, is_postgres
 
     vacancy = _create_vacancy(client, fixture_text)
     real, parsed = routes.extract_text, []
