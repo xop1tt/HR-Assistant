@@ -137,3 +137,50 @@ def test_s3_ensure_bucket_creates_missing():
     assert st.ensure_bucket() is True
     assert st.ensure_bucket() is False
     st.check()
+
+
+def test_storage_is_chosen_by_settings(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    from app import storage
+
+    s = SimpleNamespace(storage_backend="s3", s3_bucket="", s3_prefix="r/", s3_endpoint_url="https://s3.test", s3_region="ru",
+                        s3_server_side_encryption=None, storage_dir=tmp_path / "files")
+    made = {}
+    import boto3
+
+    monkeypatch.setattr(boto3, "client", lambda name, **kw: made.update(kw, name=name) or object())
+    monkeypatch.setattr(storage, "get_settings", lambda: s)
+    choose = storage.get_storage.__wrapped__
+    with pytest.raises(RuntimeError, match="HRA_S3_BUCKET"):
+        choose()
+    s.s3_bucket = "hra"
+    st = choose()
+    assert isinstance(st, S3Storage) and (st.bucket, st.prefix) == ("hra", "r/")
+    assert made == {"name": "s3", "endpoint_url": "https://s3.test", "region_name": "ru"}
+    s.storage_backend = "local"
+    assert choose().root == tmp_path / "files"
+
+
+def test_local_storage_reports_read_only_folder(monkeypatch, tmp_path):
+    from app import storage
+
+    st = storage.LocalStorage(tmp_path)
+    st.check()
+    monkeypatch.setattr(storage.os, "access", lambda *_: False)
+    with pytest.raises(RuntimeError, match="нет доступа на запись"):
+        st.check()
+
+
+def test_ready_reports_what_is_down(client, monkeypatch):
+    from app.api import health
+
+    class Down:
+        def check(self):
+            raise RuntimeError("s3://секрет")
+
+    monkeypatch.setattr(health, "get_storage", Down)
+    monkeypatch.setattr(health, "text", lambda _: health.__dict__["_real_text"]("select 1 from no_such_table"))
+    monkeypatch.setattr(health, "_real_text", __import__("sqlalchemy").text, raising=False)
+    r = client.get("/api/ready")
+    assert r.status_code == 503 and r.json() == {"status": "error", "checks": {"database": "error", "storage": "error"}}

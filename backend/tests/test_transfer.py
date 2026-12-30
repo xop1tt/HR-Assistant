@@ -102,3 +102,155 @@ def test_import_rejects_ids_that_are_not_uuid(client):
            "candidates": [{"id": "../../other/x", "file": "", "status": "done"}]}
     assert client.post("/api/admin/import", json=bad).status_code == 422
     assert client.post("/api/admin/import", json={"vacancy": {"id": "../x"}}).status_code == 422
+
+
+class Broken(FakeServer):
+    """Сервер, который ломается при входе или на приёме данных."""
+
+    def __init__(self, on_login=None, on_import=None):
+        super().__init__()
+        self.on_login, self.on_import = on_login, on_import
+
+    def post(self, path, json=None, headers=None, timeout=None):
+        answer = self.on_login if path == "/api/auth/login" else self.on_import
+        if isinstance(answer, Exception):
+            raise answer
+        return answer or super().post(path, json, headers, timeout)
+
+
+@pytest.mark.parametrize(("server", "text"), [
+    (Broken(on_login=httpx.ConnectError("x")), "Сервер не отвечает: ConnectError"),
+    (Broken(on_login=httpx.Response(502)), r"ошибкой при входе \(502\)"),
+    (Broken(on_import=httpx.ReadTimeout("x")), "продолжит с того же места"),
+    (Broken(on_import=httpx.Response(422, json={"detail": "Неверный формат данных"})), r"\(422\): Неверный формат данных"),
+    (Broken(on_import=httpx.Response(502, text="Bad gateway")), r"Сервер не принял данные \(502\)$"),
+])
+def test_transfer_failures_are_explained(client, fixture_bytes, server, text):
+    _make_data(client, fixture_bytes)
+    with pytest.raises(transfer.TransferError, match=text):
+        _collect(client, server)
+
+
+def test_candidate_without_file_is_still_transferred(client, fixture_bytes, monkeypatch):
+    """Файл мог удалиться по сроку хранения: текст и анализ всё равно переносятся."""
+    _make_data(client, fixture_bytes)
+    real, keys = transfer.get_storage(), []
+
+    class FirstFileIsGone:
+        def get(self, key):
+            keys.append(key)
+            if len(keys) == 1:
+                raise FileNotFoundError(key)
+            return real.get(key)
+
+    monkeypatch.setattr(transfer, "get_storage", FirstFileIsGone)
+    first, second = _collect(client)[0]["candidates"]
+    assert first["file"] == "" and first["analyses"] and first["anonymized_text"]
+    assert second["file"]
+
+
+@pytest.fixture
+def local_mode(monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "local_mode", True)
+    transfer.progress.reset()
+    yield
+    transfer.progress.reset()
+
+
+def _wait_transfer(client):
+    import time
+
+    for _ in range(500):
+        s = client.get("/api/transfer").json()
+        if s["state"] != "running":
+            return s
+        time.sleep(0.01)
+    raise AssertionError("перенос не закончился")
+
+
+BODY = {"server_url": "https://hr.example.ru", "email": "owner@example.ru", "password": "p"}
+
+
+def test_transfer_runs_in_background(client, fixture_bytes, monkeypatch, request):
+    _make_data(client, fixture_bytes)
+    request.getfixturevalue("local_mode")
+    opened = {}
+
+    class Client(FakeServer):
+        def __init__(self, **kw):
+            super().__init__()
+            opened.update(kw)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+    monkeypatch.setattr(httpx, "Client", Client)
+    r = client.post("/api/transfer", json=BODY)
+    assert r.status_code == 200 and r.json()["server"] == "https://hr.example.ru"
+    done = _wait_transfer(client)
+    assert opened["base_url"] == "https://hr.example.ru" and opened["follow_redirects"] is False
+    assert (done["state"], done["vacancies"], done["vacancies_total"], done["candidates"], done["candidates_total"]) == ("done", 1, 1, 2, 2)
+    assert client.post("/api/admin/import", json={}).status_code == 403  # принимает только сервер
+
+
+@pytest.mark.parametrize(("exc", "text"), [
+    (transfer.TransferError("Сервер не принял email или пароль"), "Сервер не принял email или пароль"),
+    (RuntimeError("подробности с ключом"), "Сбой переноса: RuntimeError"),
+])
+def test_background_failure_is_shown(client, monkeypatch, local_mode, exc, text):
+    def push(*_):
+        raise exc
+
+    monkeypatch.setattr(transfer, "push", push)
+    client.post("/api/transfer", json=BODY)
+    s = _wait_transfer(client)
+    assert (s["state"], s["error"]) == ("error", text)
+
+
+def test_second_transfer_is_refused(client, local_mode):
+    transfer.progress.state = "running"
+    r = client.post("/api/transfer", json=BODY)
+    assert r.status_code == 422 and r.json()["detail"] == "Перенос уже идёт"
+
+
+VID, CID = "b" * 32, "c" * 32
+
+
+def _batch(cand=None, analysis=None, **vacancy):
+    c = {"id": CID, "status": "done", "file": "", "consent": "?", "file_name": "", "analyses": [], **(cand or {})}
+    if analysis is not None:
+        c["analyses"] = [{"result": {}, "score": 50, "recommendation": "mid", **analysis}]
+    return {"vacancy": {"id": VID, "title": "", **vacancy}, "candidates": [c]}
+
+
+@pytest.mark.parametrize(("batch", "text"), [
+    (_batch({"decision": "hire"}), "Неверное решение"),
+    (_batch(analysis={"result": "x"}), "Неверный формат анализа"),
+    (_batch(analysis={"score": "много"}), "Неверный балл"),
+    (_batch(analysis={"recommendation": "great"}), "Неверная рекомендация"),
+    (_batch({"created_at": "вчера"}), "Неверный формат данных"),
+    (_batch(requirements=[{"kind": "must"}]), "Неверный формат данных"),
+])
+def test_import_rejects_broken_batches(client, batch, text):
+    r = client.post("/api/admin/import", json=batch)
+    assert r.status_code == 422 and text in r.json()["detail"]
+    assert client.get("/api/vacancies").json() == []  # ничего не осталось наполовину
+
+
+def test_import_fills_gaps_and_requeues_unfinished(client):
+    batch = _batch({"status": "processing", "source": "avito", "source_url": "javascript:alert(1)", "raw_text": "Python 5 лет"},
+                   requirements=[{"text": "Python", "kind": "?", "weight": 9}])
+    batch["candidates"].append({"id": "d" * 32, "consent": "withdrawn"})
+    r = client.post("/api/admin/import", json=batch)
+    assert r.json() == {"added": 1, "skipped": 1}, r.text  # отозвавшие согласие не переносятся
+    v = client.get(f"/api/vacancies/{VID}").json()
+    assert v["title"] == "Без названия" and [(x["kind"], x["weight"]) for x in v["requirements"]] == [("must", 3)]
+    c = client.get(f"/api/candidates/{CID}").json()
+    assert (c["file_name"], c["source"], c["source_url"], c["consent"]) == ("resume", "upload", "", "unknown")
+    assert c["status"] != "processing"
+    client.delete(f"/api/vacancies/{VID}")

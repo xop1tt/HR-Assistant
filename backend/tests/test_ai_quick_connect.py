@@ -180,3 +180,57 @@ def test_yandex_models_list_as_uris(client, monkeypatch, secret):
     assert body["available"] == ["gpt://b1gabcdefghij12/yandexgpt-lite/latest", "gpt://b1gabcdefghij12/yandexgpt/latest"]
     r = client.get(f"/api/ai/providers/{body['provider']['id']}/models").json()
     assert r["models"] == body["available"]
+
+
+def test_pick_models_without_list_uses_defaults():
+    tpl = {"default_models": {"strong": "big"}, "models": {}}
+    assert catalog.pick_models(tpl, []) == {"fast": "big", "strong": "big"}
+    assert catalog.pick_models({"default_models": {"fast": "small"}}, []) == {"fast": "small", "strong": "small"}
+    assert catalog.pick_models({}, ["text-embedding-3", "whisper-1", "llm-x"]) == {"fast": "llm-x", "strong": "llm-x"}
+
+
+def test_ollama_on_this_computer_in_desktop_program():
+    local, server = (catalog.template("ollama", local_mode=m) for m in (True, False))
+    assert local["base_url"] == "http://localhost:11434/v1" and "note" not in local
+    assert "адрес-сервера" in server["base_url"] and "note" in server
+
+
+@pytest.mark.parametrize(("error", "field", "text"), [
+    (httpx.ConnectError("refused"), "", "Проверьте интернет"),
+    (httpx.ReadTimeout("t"), "", "Проверьте интернет"),
+    (500, "", ""),
+])
+def test_quick_connect_when_provider_is_down(client, monkeypatch, secret, error, field, text):
+    def fake_get(url, **_):
+        if isinstance(error, Exception):
+            raise error
+        return _resp(error, url=url)
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+    r = client.post("/api/ai/quick-connect", json={"template": "cloudru", "api_key": KEY}).json()
+    assert r["ok"] is False and r["field"] == field and text in r["message"] and r["message"]
+    assert client.get("/api/ai/settings").json()["providers"] == []
+
+
+def test_quick_connect_own_server_problems(client, monkeypatch, secret):
+    body = {"template": "custom", "base_url": "https://llm.example.com/v1"}
+    monkeypatch.setattr(httpx, "get", lambda *_, **__: (_ for _ in ()).throw(httpx.ConnectError("refused")))
+    r = client.post("/api/ai/quick-connect", json=body).json()
+    assert (r["ok"], r["field"]) == (False, "url")  # свой сервер: скорее всего, ошибка в адресе
+    _fake(monkeypatch, [])
+    r = client.post("/api/ai/quick-connect", json=body).json()
+    assert r["field"] == "url" and "впишите название модели" in r["message"]
+    r = client.post("/api/ai/quick-connect", json={"template": "gigachat", "api_key": AUTH, "options": {"scope": "НЕТ"}}).json()
+    assert (r["ok"], r["field"]) == (False, "scope")
+
+
+def test_quick_connect_without_putting_to_work(client, monkeypatch, secret):
+    _fake(monkeypatch, ["m1"])
+    body = {"template": "custom", "base_url": "https://llm.example.com/v1", "use_now": False}
+    r = client.post("/api/ai/quick-connect", json=body).json()
+    assert r["ok"] and r["used"] is False and r["message"] == "Готово: провайдер подключён."
+    # Второй такой же получает номер; зарубежный при политике «только РФ» в работу не идёт.
+    r = client.post("/api/ai/quick-connect", json={**body, "use_now": True}).json()
+    assert r["provider"]["name"].endswith("2")
+    if r["provider"]["region"] == "foreign":
+        assert r["used"] is False and "резюме ему не отправляются" in r["message"]

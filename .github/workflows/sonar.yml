@@ -33,9 +33,11 @@ jobs:
       - run: sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-rus
       - run: "pip install --only-binary :all: --no-binary docopt --require-hashes -r backend/requirements-dev.txt -c backend/requirements-lock.txt"
       - working-directory: backend
-        run: pytest -q --cov=app --cov-branch --cov-report=xml:../coverage.xml
-      # В отчёте пути от backend/, а Sonar ищет файлы от корня репозитория.
-      - run: sed -i -E 's#<source>.*</source>#<source>backend/app</source>#' coverage.xml
+        run: pytest -q --cov=app --cov=../scripts --cov=../desktop/engine --cov-branch --cov-report=
+      # Отчёт собирается из корня репозитория: Sonar ищет файлы от него, а не от backend/.
+      - run: |
+          coverage xml --data-file=backend/.coverage -o coverage.xml
+          sed -i -E 's#<source>.*</source>#<source>.</source>#' coverage.xml
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: "22", cache: npm, cache-dependency-path: frontend/package-lock.json }
       - working-directory: frontend
