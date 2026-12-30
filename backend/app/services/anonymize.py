@@ -21,8 +21,17 @@ EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 URL = re.compile(r"(?:https?://|www\.)\S+|\b(?:t\.me|vk\.com|github\.com|linkedin\.com|hh\.ru)/\S+", re.IGNORECASE)
 TELEGRAM = re.compile(r"(?<![\w.])@[A-Za-z][\w]{3,}")
 PHONE = re.compile(r"(?:\+7|\b8)[\s\-()]*\d{3}[\s\-()]*\d{3}[\s\-]*\d{2}[\s\-]*\d{2}\b|\+\d{1,3}[\s\-()]*\d[\d\s\-()]{7,}\d")
+_MONTH = (
+    r"(?:\d{1,2}|янв\w*|фев\w*|мар\w*|апр\w*|ма[йя]|июн\w*|июл\w*|авг\w*|сен\w*|окт\w*|ноя\w*|дек\w*|"
+    r"jan\w*|feb\w*|mar\w*|apr\w*|may|jun\w*|jul\w*|aug\w*|sep\w*|oct\w*|nov\w*|dec\w*)"
+)
+# Пояснения между меткой и годом допускаются только в строке метки: иначе «Дата рождения:» без даты заберёт год
+# из следующего раздела вместе с его заголовком. На других строках подходит полная дата или год, стоящий отдельно.
+# «*+» не возвращает пробелы: иначе длинный пропуск после метки перебирался бы заново для каждого варианта.
 BIRTH = re.compile(
-    r"(?:дата\s+рождения|родил(?:ся|ась)|д\.?\s?р\.?|date\s+of\s+birth|born)[\s:]*[\w\s:().,/-]{0,40}?\d{4}(?:\s*г(?:ода|\.)?)?",
+    r"(?:дата\s+рождения|родил(?:ся|ась)|д\.?\s?р\.?|date\s+of\s+birth|born)(?:[^\S\n]|:)*+(?:[\w:().,/-]|[^\S\n]){0,40}?"
+    r"(?:\d{4}|[\s:]{0,20}(?:\d{1,2}[\s.,/-]{1,5}" + _MONTH + r"[\s.,/-]{1,5}\d{4}"
+    r"|\d{4}(?=[^\S\n]*(?:г(?:од|ода|\.)?)?[^\S\n]*(?:\n|\Z))))(?:\s*г(?:ода|\.)?)?",
     re.IGNORECASE,
 )
 AGE = re.compile(r"\b(?:возраст|age)[\s:]*\d{1,3}(?:\s*(?:год|года|лет|years?))?", re.IGNORECASE)
@@ -43,6 +52,8 @@ NAME_LINE = re.compile(r"^\s*([А-ЯЁA-Z][а-яёa-z\-]+(?:\s+[А-ЯЁA-Z][а-�
 NAME_LABEL = re.compile(r"^[^\S\n]*(?:ФИО|Имя|Name)\s*:\s*(.+)$", re.IGNORECASE | re.MULTILINE)
 
 WORD = re.compile(r"\w+")
+MARKS = ("[ФИО]", "[EMAIL]", "[ССЫЛКА]", "[КОНТАКТ]", "[ТЕЛЕФОН]", "[ДАТА РОЖДЕНИЯ]", "[ЛИЧНЫЕ ДАННЫЕ СКРЫТЫ]", "[ВОЗРАСТ]", "[АДРЕС]")
+WORD_OR_MARK = re.compile("|".join(map(re.escape, MARKS)) + r"|\w+")
 # Полное имя ищется целиком и без учёта регистра; длинная строка «ФИО:» не должна раздувать это выражение.
 MAX_NAME_PARTS = 10
 
@@ -78,21 +89,28 @@ def _mask_name_words(text: str, name: str, removed: dict[str, int]) -> str:
     """Скрыть отдельные части имени. Текст проходится один раз, сколько бы слов ни стояло после «ФИО:»."""
     parts = {w for w in WORD.findall(name) if len(w) > 1}
     folded = {w.casefold() for w in parts}
-    hits = 0
+    # Готовые метки вида «[ДАТА РОЖДЕНИЯ]» не трогаем, даже если их слово есть в строке «ФИО:».
+    words = [m for m in WORD_OR_MARK.finditer(text) if not m.group().startswith("[")]
+    known = [m.group().casefold() in folded for m in words]
 
-    def repl(m: re.Match) -> str:
-        nonlocal hits
+    def together(i: int, j: int) -> bool:
+        """Две разные части имени через пробел: «иван петров» — это имя, даже строчными."""
+        if not (i >= 0 and j < len(words) and known[i] and known[j]):
+            return False
+        gap = text[words[i].end():words[j].start()]
+        return gap.isspace() and words[i].group().casefold() != words[j].group().casefold()
+
+    out, end, hits = [], 0, 0
+    for i, m in enumerate(words):
         word = m.group()
-        # «ИВАНОВ» и «Иванов» — одно имя, а строчное «роман» или «вера» — обычное слово.
-        if word in parts or (word[0].isupper() and word != "ФИО" and word.casefold() in folded):
+        # «ИВАНОВ» и «Иванов» — одно имя, а одиночное строчное «роман» или «вера» — обычное слово.
+        if word in parts or (known[i] and (word[0].isupper() or together(i - 1, i) or together(i, i + 1))):
+            out += [text[end:m.start()], "[ФИО]"]
+            end = m.end()
             hits += 1
-            return "[ФИО]"
-        return word
-
-    out = WORD.sub(repl, text)
     if hits:
         removed["name"] = removed.get("name", 0) + hits
-    return out
+    return "".join([*out, text[end:]])
 
 
 def anonymize(text: str) -> AnonymizedText:
@@ -107,10 +125,6 @@ def anonymize(text: str) -> AnonymizedText:
     name = guess_name(text)
     out = text
     out = sub(NAME_LABEL, "[ФИО]", out, "name")
-    if name:
-        full = re.compile(r"\s+".join(map(re.escape, name.split()[:MAX_NAME_PARTS])), re.IGNORECASE)
-        out = sub(full, "[ФИО]", out, "name")
-        out = _mask_name_words(out, name, removed)
     out = sub(EMAIL, "[EMAIL]", out, "email")
     out = sub(URL, "[ССЫЛКА]", out, "url")
     out = sub(TELEGRAM, "[КОНТАКТ]", out, "contact")
@@ -121,6 +135,11 @@ def anonymize(text: str) -> AnonymizedText:
     out = sub(AGE, "[ВОЗРАСТ]", out, "age")
     out = sub(ADDRESS_LINE, "[АДРЕС]", out, "address")
     out = sub(STREET, "[АДРЕС]", out, "address")
+    # Имя — после остальных правил: слово из «ФИО:» («…, родился в Москве») иначе сотрёт метку даты или адреса.
+    if name:
+        full = re.compile(r"\s+".join(map(re.escape, name.split()[:MAX_NAME_PARTS])), re.IGNORECASE)
+        out = sub(full, "[ФИО]", out, "name")
+        out = _mask_name_words(out, name, removed)
     out = _mask_ner_names(out, removed)
     return AnonymizedText(text=out, name=name, removed=removed)
 
