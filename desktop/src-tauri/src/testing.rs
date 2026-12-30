@@ -76,3 +76,13 @@ pub fn serve(answers: Vec<Vec<u8>>) -> Server {
     });
     Server { base, paths }
 }
+
+pub fn block<T>(f: impl std::future::Future<Output = T>) -> T {
+    crate::net::ensure_crypto();
+    tauri::async_runtime::block_on(f)
+}
+
+pub fn client() -> reqwest::Client {
+    crate::net::ensure_crypto();
+    reqwest::Client::builder().no_proxy().build().unwrap()
+}
