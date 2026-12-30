@@ -102,6 +102,19 @@ describe('обновления', () => {
     expect(status()).toBe('Доступна версия 0.7.0-beta.1 (Beta).')
     expect(screen.getByText('Не хватает места на диске')).toBeVisible()
   })
+  it('состояние, пришедшее сразу после отрисовки, не теряется', async () => {
+    const program = startDesktop({ last_check: null })
+    const [{ useDesktop }, { useLayoutEffect }, { render }] = await Promise.all([import('../src/desktop'), import('react'), import('@testing-library/react')])
+    act(() => program.push({}))
+    // Программа отвечает до эффектов React, когда экран уже нарисован по прежнему состоянию.
+    function Early() {
+      const s = useDesktop()
+      useLayoutEffect(() => { if (!program.state.last_check) program.push({ last_check: 1_781_000_000 }) }, [])
+      return <output>{s?.last_check ? 'проверено' : 'не проверялось'}</output>
+    }
+    render(<Early />)
+    expect(screen.getByRole('status')).toHaveTextContent(/^проверено$/)
+  })
   it('проверить, скачать, установить', async () => {
     const program = startDesktop({ available: update })
     const { user } = await openApp('#/settings/about')
