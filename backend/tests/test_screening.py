@@ -49,7 +49,7 @@ class _Resp:
         self.content = content
 
     def raise_for_status(self):
-        pass
+        """Ответ успешный: исключения нет."""
 
     def json(self):
         return {"choices": [{"message": {"content": json.dumps(self.content, ensure_ascii=False)}}],

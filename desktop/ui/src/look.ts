@@ -12,7 +12,7 @@ const system = window.matchMedia('(prefers-color-scheme: light)')
 const fill = (s: string, args: unknown[]) => s.replace(/\{(\d+)\}/g, (_, i) => String(args[Number(i)] ?? ''))
 /** Перевод: t`Доступна версия ${v}.` ищется в en.ts как «Доступна версия {0}.» */
 export function t(s: string | TemplateStringsArray, ...args: unknown[]): string {
-  const key = typeof s === 'string' ? s : s.reduce((a, part, i) => a + `{${i - 1}}` + part)
+  const key = typeof s === 'string' ? s : s.reduce((a, part, i) => `${a}{${i - 1}}${part}`)
   return fill(look.language === 'en' ? EN[key] ?? key : key, args)
 }
 export const locale = () => (look.language === 'en' ? 'en-GB' : 'ru-RU')
@@ -25,7 +25,7 @@ for (let n = walker.nextNode(); n; n = walker.nextNode()) {
   const text = (n.textContent ?? '').replace(/\s+/g, ' ')
   if (/[а-яё]/i.test(text)) nodes.push([n as Text, text])
 }
-document.querySelectorAll('[aria-label]').forEach((el) => attrs.push([el, 'aria-label', el.getAttribute('aria-label')!]))
+document.querySelectorAll('[aria-label]').forEach((el) => attrs.push([el, 'aria-label', el.getAttribute('aria-label') ?? '']))
 const title = document.title
 
 function paint() {
@@ -47,5 +47,5 @@ export function setLook(next: Look) {
 
 system.addEventListener('change', paint)
 document.querySelectorAll<HTMLButtonElement>('[data-win]').forEach((b) =>
-  b.addEventListener('click', () => { invoke('window_control', { op: b.dataset.win }).catch(() => {}) }))
+  b.addEventListener('click', () => { invoke('window_control', { op: b.dataset.win }).catch(() => { /* окно уже закрывается: управлять нечем */ }) }))
 paint()

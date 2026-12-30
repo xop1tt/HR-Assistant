@@ -19,6 +19,7 @@ use tauri::{AppHandle, Manager, Runtime};
 /// Первый запуск распаковывает библиотеки и создаёт базу: на медленном диске это не быстро.
 const READY_TIMEOUT: Duration = Duration::from_secs(90);
 const LOOPBACK: &str = "127.0.0.1,localhost";
+const NO_PROXY: &str = "NO_PROXY";
 
 pub struct Running {
     pub child: Child,
@@ -41,7 +42,7 @@ impl Running {
 
 pub fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write;
-    bytes.iter().fold(String::new(), |mut out, b| {
+    bytes.iter().fold(String::default(), |mut out, b| {
         let _ = write!(out, "{b:02x}"); // запись в строку не бывает неудачной
         out
     })
@@ -103,7 +104,7 @@ pub fn log_path<R: Runtime>(app: &AppHandle<R>) -> PathBuf {
 /// Последние строки журнала движка: показываются, если он не запустился.
 pub fn log_tail(path: &Path) -> String {
     let Ok(mut f) = fs::File::open(path) else {
-        return String::new();
+        return String::default();
     };
     let len = f.metadata().map_or(0, |m| m.len());
     let _ = f.seek(SeekFrom::Start(len.saturating_sub(2000)));
@@ -233,9 +234,9 @@ pub fn spawn<R: Runtime>(app: &AppHandle<R>) -> Result<Running, String> {
             .env("HTTP_PROXY", &p)
             .env("ALL_PROXY", &p);
     }
-    let no_proxy = std::env::var("NO_PROXY").unwrap_or_default();
+    let no_proxy = std::env::var(NO_PROXY).unwrap_or_default();
     cmd.env(
-        "NO_PROXY",
+        NO_PROXY,
         if no_proxy.is_empty() {
             LOOPBACK.to_string()
         } else {

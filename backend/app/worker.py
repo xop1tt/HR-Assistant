@@ -1,6 +1,7 @@
 """Воркер фоновых задач: python -m app.worker"""
 import logging
 import signal
+import threading
 import time
 
 from . import tasks  # noqa: F401  регистрирует обработчики
@@ -11,12 +12,11 @@ from .services import ai_health
 from .services.retention import purge_expired
 
 log = logging.getLogger("worker")
-_stop = False
+_stop = threading.Event()
 
 
-def _handle(signum, frame):  # noqa: ARG001
-    global _stop  # noqa: PLW0603
-    _stop = True
+def _handle(_signum, _frame):
+    _stop.set()
 
 
 def main() -> None:
@@ -27,7 +27,7 @@ def main() -> None:
     poll = get_settings().worker_poll_seconds
     log.info("worker started")
     next_purge = 0.0
-    while not _stop:
+    while not _stop.is_set():
         try:
             if time.monotonic() >= next_purge:
                 purge_expired()

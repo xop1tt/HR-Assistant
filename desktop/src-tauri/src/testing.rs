@@ -15,7 +15,7 @@ pub fn temp_dir(name: &str) -> PathBuf {
     let mut id = [0u8; 8];
     getrandom::fill(&mut id).unwrap();
     let dir = root.join(format!("{name}-{}", crate::engine::hex(&id)));
-    fs::create_dir(&dir).unwrap();
+    fs::create_dir_all(&dir).unwrap();
     dir
 }
 

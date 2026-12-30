@@ -212,7 +212,11 @@ pub fn install_if_idle(app: &AppHandle, idle: Duration) {
         .get_webview_window(MAIN)
         .map_or(true, |w| !w.is_visible().unwrap_or(true));
     if hidden {
-        let _ = fs::create_dir_all(st.start_hidden_mark.parent().unwrap_or(Path::new(".")));
+        let _ = fs::create_dir_all(
+            st.start_hidden_mark
+                .parent()
+                .unwrap_or_else(|| Path::new(".")),
+        );
         let _ = fs::write(&st.start_hidden_mark, now().to_string());
     }
     if !try_install_pending(

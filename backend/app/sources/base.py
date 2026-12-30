@@ -110,9 +110,9 @@ class Connector:
         """Кто вошёл: {"employer": ..., "manager": ..., ...}. Бросает SourceError, если это не работодатель."""
         raise NotImplementedError
 
-    def access(self, token: str, account: dict) -> dict:  # noqa: ARG002
+    def access(self, token: str, account: dict) -> dict:
         """Что доступно учётной записи: {"search": bool | None, "view": bool | None, "limit": str}."""
-        return {}
+        raise NotImplementedError
 
     def search(self, token: str, query: SearchQuery) -> SearchPage:
         raise NotImplementedError

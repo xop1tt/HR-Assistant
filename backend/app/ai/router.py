@@ -106,6 +106,11 @@ class Breaker:
             self._fails.pop(k, None)
             self._until.pop(k, None)
 
+    def clear(self) -> None:
+        with self._lock:
+            self._fails.clear()
+            self._until.clear()
+
 
 breaker = Breaker()
 

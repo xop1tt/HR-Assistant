@@ -4,11 +4,12 @@ import { answer, at, button, heading, openApp, press } from './support/app'
 import { startDesktop, stopDesktop } from './support/desktop'
 import { provider } from './support/data'
 import { reply, server } from './support/server'
+import { must } from './support/must'
 
 type User = Awaited<ReturnType<typeof openApp>>['user']
 const GIGA_KEY = `${'QUJD'.repeat(8)}==` // не ключ: повторяющиеся буквы
 const YANDEX_KEY = `AQVN${'test'.repeat(6)}`
-const row = async (name: string) => within((await screen.findByText(name, { selector: '.ai-accounts .b' })).closest('tr')!)
+const row = async (name: string) => within(must((await screen.findByText(name, { selector: '.ai-accounts .b' })).closest('tr')))
 const box = (name: string | RegExp) => screen.findByRole('dialog', { name })
 const save = async (user: User) => {
   await press(user, 'Сохранить')
@@ -23,22 +24,22 @@ async function connectTo(title: string, hash = '#/settings/ai') {
   await user.click(flow.getByRole('button', { name: new RegExp(`^${title}`) }))
   return { user, flow }
 }
-const keyField = () => document.querySelector<HTMLInputElement>('.connect input[type=password]')!
+const keyField = () => must(document.querySelector<HTMLInputElement>('.connect input[type=password]'))
 
 describe('что сейчас работает', () => {
   it('свои модели', async () => {
     await openApp('#/settings/ai')
-    expect(await screen.findByText(/ИИ подключён: быстрая модель — GigaChat · GigaChat-2; умная модель — GigaChat · GigaChat-2-Max\./)).toBeVisible()
+    expect(await screen.findByText(/ИИ подключён: быстрая модель — GigaChat · GigaChat-2; умная модель — GigaChat · GigaChat-2-Max\./u)).toBeVisible()
   })
   it('модели сервера, демонстрационный режим и ничего', async () => {
     Object.assign(server.db.ai, { source: 'server', roles: {}, server_roles: { strong: { provider: 'GigaChat', model: 'GigaChat-2' } } })
-    const a = await openApp('#/settings/ai')
-    expect(await screen.findByText(/Сейчас работают модели сервера: умная — GigaChat · GigaChat-2/)).toBeVisible()
-    a.unmount()
+    const first = await openApp('#/settings/ai')
+    expect(await screen.findByText(/Сейчас работают модели сервера: умная — GigaChat · GigaChat-2/u)).toBeVisible()
+    first.unmount()
     server.db.ai.server_roles = { strong: { provider: 'mock', model: 'keywords' } }
-    const b = await openApp('#/settings/ai')
+    const second = await openApp('#/settings/ai')
     expect(await screen.findByText('Сейчас работает демонстрационный режим.')).toBeVisible()
-    b.unmount()
+    second.unmount()
     server.db.ai.server_roles = {}
     await openApp('#/settings/ai')
     expect(await screen.findByText(/Резюме не оцениваются\. Добавьте провайдера/)).toBeVisible()
@@ -66,7 +67,7 @@ describe('роли моделей', () => {
     await user.click(screen.getByRole('radio', { name: /^Только в Россию/ }))
     await user.selectOptions(await screen.findByLabelText('Модель: Запасная'), 'GigaChat-2-Pro')
     await press(user, 'Сохранить')
-    expect(await screen.findByText(/«Запасная» модель работает за границей/)).toBeVisible()
+    expect(await screen.findByText(/«Запасная» модель работает за границей/u)).toBeVisible()
     expect(server.calls('PUT /ai/settings')).toHaveLength(0)
     await user.click(screen.getByRole('radio', { name: /^В любую страну/ }))
     await user.click(screen.getByRole('radio', { name: /^Точнее/ }))
@@ -99,7 +100,7 @@ describe('роли моделей', () => {
   })
   it('проверка связи показывает ответ модели и ошибку', async () => {
     const { user } = await openApp('#/settings/ai')
-    const line = async (role: string) => within((await screen.findByLabelText(`Провайдер: ${role}`)).closest('tr')!)
+    const line = async (role: string) => within(must((await screen.findByLabelText(`Провайдер: ${role}`)).closest('tr')))
     await user.click((await line('Быстрая')).getByRole('button', { name: 'Проверить' }))
     expect(await screen.findByText('Отвечает, 0,8 с')).toHaveClass('tag-good-fg')
     server.on('POST /ai/providers/:id/test', () => reply(502, 'Провайдер отвечает ошибкой 500'))
@@ -112,7 +113,7 @@ describe('роли моделей', () => {
     const { user } = await openApp('#/settings/ai')
     expect((await screen.findAllByText('Список не пришёл'))[0]).toBeVisible()
     server.on('GET /ai/providers/:id/models', () => server.db.models)
-    await user.click(screen.getAllByRole('button', { name: 'Обновить список' })[0]!)
+    await user.click(must(screen.getAllByRole('button', { name: 'Обновить список' })[0]))
     expect((await screen.findAllByText(/3 модели у провайдера/))[0]).toBeVisible()
   })
 })
@@ -248,11 +249,11 @@ describe('подключение по шагам', () => {
     // Доступ к буферу без нажатия на ссылку не спрашивается.
     const read = vi.spyOn(navigator.clipboard, 'readText')
     act(() => { window.dispatchEvent(new Event('focus')) })
-    await act(async () => {})
+    await act(() => Promise.resolve())
     expect(read).not.toHaveBeenCalled()
     await user.click(flow.getByRole('link', { name: 'Открыть страницу ключа' }))
     act(() => { window.dispatchEvent(new Event('focus')) })
-    await act(async () => {})
+    await act(() => Promise.resolve())
     expect(keyField()).toHaveValue('')
     await navigator.clipboard.writeText(` ${GIGA_KEY}\n`)
     act(() => { window.dispatchEvent(new Event('focus')) })
@@ -270,12 +271,12 @@ describe('окно ключа в программе', () => {
     const { user, flow } = await connectTo('YandexGPT')
     await user.click(flow.getByRole('link', { name: 'Открыть страницу ключа' }))
     await waitFor(() => expect(program.last('browse')).toEqual({ url: 'https://aistudio.yandex.test/' }))
-    act(() => window.__hraDesktopKey!('случайный текст'))
+    act(() => must(window.__hraDesktopKey)('случайный текст'))
     expect(keyField()).toHaveValue('')
-    act(() => window.__hraDesktopKey!(YANDEX_KEY))
+    act(() => must(window.__hraDesktopKey)(YANDEX_KEY))
     expect(await flow.findByText(/Теперь скопируйте там код каталога/)).toBeVisible()
     expect(program.names()).not.toContain('browse-close')
-    act(() => window.__hraDesktopKey!('b1gabcdefghij12345'))
+    act(() => must(window.__hraDesktopKey)('b1gabcdefghij12345'))
     expect(await flow.findByText(/Всё получено со страницы провайдера/)).toBeVisible()
     await waitFor(() => expect(program.names()).toContain('browse-close'))
     await user.click(flow.getByRole('button', { name: 'Выбрать другого' }))
@@ -288,7 +289,7 @@ describe('окно ключа в программе', () => {
     const { user, flow } = await connectTo('YandexGPT')
     await user.click(flow.getByRole('link', { name: 'Открыть страницу ключа' }))
     await waitFor(() => expect(open).toHaveBeenCalledWith('https://aistudio.yandex.test/', '_blank', 'noopener'))
-    act(() => window.__hraDesktopKey!('b1gabcdefghij12345'))
+    act(() => must(window.__hraDesktopKey)('b1gabcdefghij12345'))
     expect(await flow.findByText('Код каталога получен. Теперь скопируйте ключ.')).toBeVisible()
   })
 })
@@ -298,7 +299,7 @@ describe('бюджеты и лимиты', () => {
     const { user } = await openApp('#/settings/ai-limits')
     expect(await screen.findByRole('img', { name: 'Потрачено 25% месячного бюджета' })).toBeVisible()
     expect(screen.getByText('1,6 млн')).toBeVisible()
-    expect(await screen.findByRole('row', { name: /^Отчёт по кандидату/ })).toHaveTextContent(/1\s200 ₽/)
+    expect(await screen.findByRole('row', { name: /^Отчёт по кандидату/ })).toHaveTextContent(/1\s200 ₽/u)
     expect(screen.getByRole('row', { name: /^other_task/ })).toBeVisible()
     fireEvent.change(screen.getByLabelText(/^Бюджет на месяц/), { target: { value: '-5' } })
     fireEvent.change(screen.getByLabelText(/^Предупредить при расходе/), { target: { value: '300' } })
@@ -314,11 +315,11 @@ describe('бюджеты и лимиты', () => {
 describe('предупреждение над рабочими экранами', () => {
   it('бюджет на исходе, исчерпан и суточный лимит', async () => {
     Object.assign(server.db.budget, { percent: 85, spent: 4250, warn: true })
-    const a = await openApp()
+    const app = await openApp()
     expect(await screen.findByText(/Потрачено 85% месячного бюджета на ИИ/)).toBeVisible()
-    await press(a.user, 'Бюджеты и лимиты')
+    await press(app.user, 'Бюджеты и лимиты')
     await at('#/settings/ai-limits')
-    a.unmount()
+    app.unmount()
     Object.assign(server.db.budget, { percent: 104, exceeded: true, used_24h: 100 })
     server.db.owner.role = 'recruiter'
     await openApp('#/')

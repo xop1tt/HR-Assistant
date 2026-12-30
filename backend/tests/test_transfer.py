@@ -137,7 +137,8 @@ def test_candidate_without_file_is_still_transferred(client, fixture_bytes, monk
     real, keys = transfer.get_storage(), []
 
     class FirstFileIsGone:
-        def get(self, key):
+        @staticmethod
+        def get(key):
             keys.append(key)
             if len(keys) == 1:
                 raise FileNotFoundError(key)
@@ -187,7 +188,7 @@ def test_transfer_runs_in_background(client, fixture_bytes, monkeypatch, request
             return self
 
         def __exit__(self, *_):
-            pass
+            """Закрывать нечего."""
 
     monkeypatch.setattr(httpx, "Client", Client)
     r = client.post("/api/transfer", json=BODY)

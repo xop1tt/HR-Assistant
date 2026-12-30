@@ -6,6 +6,7 @@ from sqlalchemy import event
 from app.db import close_session, engine, open_session
 from app.models import Analysis, Candidate, Vacancy
 from app.services.analysis import requirements_hash
+from tests.conftest import first
 
 
 @contextmanager
@@ -61,5 +62,5 @@ def test_lists_do_not_query_per_candidate(client):
     assert many == few, (few, many)
     rows = client.get(f"/api/vacancies/{v['id']}/candidates").json()
     assert len(rows) == 33 and rows[0]["score"] == 60 and rows[0]["stale"] is False
-    summary = next(x for x in client.get("/api/vacancies").json() if x["id"] == v["id"])
+    summary = first(x for x in client.get("/api/vacancies").json() if x["id"] == v["id"])
     assert summary["candidates_total"] == 33 and summary["candidates_good"] == 33

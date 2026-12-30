@@ -8,7 +8,7 @@ export function useLater() {
     return () => { for (const t of all) window.clearTimeout(t); all.clear() }
   }, [])
   return useCallback((run: () => void, ms: number) => {
-    const t = window.setTimeout(() => { timers.current.delete(t); run() }, ms)
-    timers.current.add(t)
+    const timer = window.setTimeout(() => { timers.current.delete(timer); run() }, ms)
+    timers.current.add(timer)
   }, [])
 }

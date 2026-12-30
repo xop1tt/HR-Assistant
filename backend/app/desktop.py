@@ -54,7 +54,7 @@ def _watch_parent() -> None:
     открытым stdin движка, и когда её процесс завершается, чтение возвращает конец файла."""
     try:
         while sys.stdin.buffer.read(1024):
-            pass
+            continue
     # Bandit B110: любая ошибка чтения значит, что программы больше нет.
     except Exception:  # nosec B110  # noqa: BLE001, S110
         pass

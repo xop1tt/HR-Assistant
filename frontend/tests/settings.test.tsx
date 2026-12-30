@@ -6,6 +6,8 @@ import { answer, at, button, choose, heading, openApp, press, toast } from './su
 import { member, PASSWORD } from './support/data'
 import { media, page } from './support/setup'
 import { reply, server } from './support/server'
+import { must } from './support/must'
+import { noop } from '../src/noop'
 
 const LIGHT = '(prefers-color-scheme: light)'
 const root = document.documentElement
@@ -177,7 +179,7 @@ describe('внешний вид', () => {
   it('своя картинка: загрузка, лимит размера и удаление', async () => {
     const { user } = await openApp('#/settings/appearance')
     await user.click(await screen.findByRole('radio', { name: 'Изображение' }))
-    const input = document.querySelector<HTMLInputElement>('.appearance input[type=file]')!
+    const input = must(document.querySelector<HTMLInputElement>('.appearance input[type=file]'))
     const big = new File(['x'], 'big.png', { type: 'image/png' })
     Object.defineProperty(big, 'size', { value: 16 * 1024 * 1024 })
     await user.upload(input, big)
@@ -240,7 +242,7 @@ describe('учётная запись', () => {
     await user.type(await screen.findByLabelText('Логин'), '2')
     await press(user, 'Сохранить')
     expect(await screen.findByText('Чтобы сменить логин, введите текущий пароль.')).toBeVisible()
-    await user.type(document.getElementById('acc-pw-cur')!, PASSWORD)
+    await user.type(must(document.getElementById('acc-pw-cur')), PASSWORD)
     await save(user)
     expect(server.sent('PATCH /auth/me')).toEqual({ name: 'Анна Смирнова', login: 'anna2', current_password: PASSWORD })
     server.on('POST /auth/recovery-code', () => reply(403, 'Неверный пароль'))
@@ -263,11 +265,11 @@ describe('учётная запись', () => {
     server.db.owner.avatar_version = 2
     const { user } = await openApp('#/settings/account')
     await button('Заменить фото')
-    const photo = document.querySelector<HTMLImageElement>('.profile-head img')!
+    const photo = must(document.querySelector<HTMLImageElement>('.profile-head img'))
     expect(photo.src).toContain('/api/me/avatar?v=2')
     fireEvent.error(photo)
     expect(document.querySelector('.profile-head .avatar')).toHaveTextContent('АС')
-    await user.upload(document.querySelector<HTMLInputElement>('.settings-content input[type=file]')!, new File(['x'], 'a.png', { type: 'image/png' }))
+    await user.upload(must(document.querySelector<HTMLInputElement>('.settings-content input[type=file]')), new File(['x'], 'a.png', { type: 'image/png' }))
     await waitFor(() => expect(document.querySelector<HTMLImageElement>('.profile-head img')?.src).toContain('v=3'))
     server.on('DELETE /me/avatar', () => reply(500, 'Не удалилось'))
     await press(user, 'Убрать')
@@ -287,7 +289,7 @@ describe('пользователи', () => {
     await press(user, 'Копировать')
     await button('Скопировано')
     expect(await navigator.clipboard.readText()).toContain('#/invite/tok-123')
-    await user.click(screen.getAllByRole('button', { name: 'Отозвать' })[0]!)
+    await user.click(must(screen.getAllByRole('button', { name: 'Отозвать' })[0]))
     await waitFor(() => expect(server.db.invites.map((i) => i.id)).toEqual(['i2']))
   })
   it('новый пользователь получает временный пароль, который виден один раз', async () => {
@@ -310,7 +312,7 @@ describe('пользователи', () => {
     await save(user)
     expect(server.sent('PATCH /users/petr')).toEqual({ role: 'admin' })
     await press(user, 'Отключить')
-    await waitFor(() => expect(server.db.users.find((u) => u.id === 'petr')!.is_active).toBe(false))
+    await waitFor(() => expect(must(server.db.users.find((u) => u.id === 'petr')).is_active).toBe(false))
     expect(await screen.findByLabelText('Роль anna@romashka.test')).toBeDisabled()
   })
   it('чужие сеансы завершаются после подтверждения', async () => {
@@ -325,7 +327,7 @@ describe('пользователи', () => {
     const { user } = await openApp('#/settings/users')
     const requests = within(await screen.findByRole('region', { name: 'Заявки на доступ' }))
     await user.selectOptions(requests.getByLabelText('Роль q1@romashka.test'), 'Владелец')
-    await user.click(requests.getAllByRole('button', { name: 'Одобрить' })[0]!)
+    await user.click(must(requests.getAllByRole('button', { name: 'Одобрить' })[0]))
     await waitFor(() => expect(server.db.users.find((u) => u.id === 'q1')).toMatchObject({ role: 'admin', signup_pending: false }))
     await press(user, 'Отклонить')
     await answer(user, 'Отклонить заявку q2@romashka.test?', 'Отклонить')
@@ -385,7 +387,7 @@ describe('«Помощь»', () => {
     expect(document.querySelectorAll('.help-snip mark').length).toBeGreaterThan(0)
     await user.keyboard('{Enter}')
     await at('#/settings/help/ai-budget')
-    await user.click(document.querySelector<HTMLElement>('.help-a button.help-link')!)
+    await user.click(must(document.querySelector<HTMLElement>('.help-a button.help-link')))
     await waitFor(() => expect(window.location.hash).toMatch(/^#\/settings\/ai-limits\//))
     await waitFor(() => expect(document.querySelector('[data-flash]')).not.toBeNull())
     await press(user, /^К ответу/)
@@ -393,12 +395,12 @@ describe('«Помощь»', () => {
   })
   it('темы раскрываются, ответ закрывается повторным нажатием', async () => {
     const { user } = await openApp('#/settings/help')
-    await user.click((await screen.findAllByRole('button', { name: /^Вакансии/ })).find((x) => x.className === 'help-topic')!)
+    await user.click(must((await screen.findAllByRole('button', { name: /^Вакансии/ })).find((x) => x.className === 'help-topic')))
     await at('#/settings/help/jobs')
-    const question = document.querySelector<HTMLElement>('.help-q')!
+    const question = must(document.querySelector<HTMLElement>('.help-q'))
     await user.click(question)
     await at('#/settings/help/vac-new')
-    await user.click(document.querySelector<HTMLElement>('.help-q[aria-expanded=true]')!)
+    await user.click(must(document.querySelector<HTMLElement>('.help-q[aria-expanded=true]')))
     await at('#/settings/help/jobs')
     await press(user, 'Все темы')
     await at('#/settings/help')
@@ -424,8 +426,8 @@ describe('«Помощь»', () => {
     const { render } = await import('@testing-library/react')
     const go = vi.fn()
     for (const id of Object.keys(ANSWERS)) {
-      const view = render(<Help user={server.db.owner} focus={id} go={go} query="" onQuery={() => {}} onJump={() => {}} />)
-      const text = view.container.querySelector('.help-a')!
+      const view = render(<Help user={server.db.owner} focus={id} go={go} query="" onQuery={noop} onJump={noop} />)
+      const text = must(view.container.querySelector('.help-a'))
       expect(text.textContent, id).not.toMatch(/\[\[|\]\]|\*\*|^@/)
       for (const b of text.querySelectorAll<HTMLElement>('button.help-link')) { go.mockClear(); fireEvent.click(b); expect(go, `${id}: ${b.textContent}`).toHaveBeenCalled() }
       for (const a of text.querySelectorAll('a')) expect(a.href).toMatch(/^https:\/\/github\.com\/xop1tt\/HR-Assistant\//)
@@ -455,13 +457,13 @@ describe('отчёты', () => {
     expect(screen.getByText(/30,5 ч/)).toBeVisible()
     await user.click(screen.getByRole('radio', { name: 'Год' }))
     await user.selectOptions(screen.getByLabelText('Вакансия'), 'Бухгалтер')
-    await waitFor(() => expect(server.calls('GET /reports/analytics').at(-1)!.query.toString()).toBe('days=365&vacancy_id=v2'))
+    await waitFor(() => expect(must(server.calls('GET /reports/analytics').at(-1)).query.toString()).toBe('days=365&vacancy_id=v2'))
     await press(user, 'Журнал и хранение резюме')
     await at('#/settings/data')
   })
   it('рекрутер видит свои решения; расхода без цен нет', async () => {
     server.db.owner.role = 'recruiter'
-    server.db.analytics.spend!.by_month = [{ month: '2026-06', cost: 0 }]
+    must(server.db.analytics.spend).by_month = [{ month: '2026-06', cost: 0 }]
     server.db.analytics.agreement.rate = null
     await openApp('#/reports')
     await heading('Ваши решения')

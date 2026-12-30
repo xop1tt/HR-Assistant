@@ -44,8 +44,63 @@ def _funnel(cands) -> dict:
     }
 
 
+def _matrix(cands) -> dict[str, dict[str, int]]:
+    """Матрица «рекомендация ИИ × решение рекрутера»."""
+    matrix = {r: dict.fromkeys(DECISIONS, 0) for r in RECS}
+    for x in cands:
+        a = x.latest_analysis
+        if x.decision in DECISIONS and a and a.recommendation in RECS:
+            matrix[a.recommendation][x.decision] += 1
+    return matrix
+
+
+def _recruiters(c: Ctx, cands) -> list[dict]:
+    users = {u.id: u.name or u.email for u in c.db.scalars(select(User).where(User.organization_id == c.org))}
+    by_user: dict[str, list] = defaultdict(list)
+    for x in cands:
+        # Рекрутер видит в разбивке только себя, владелец — всех.
+        if x.decision and x.decided_by and (c.user.role == "admin" or x.decided_by == c.user.id):
+            by_user[x.decided_by].append(x)
+    rows: list[dict] = [{"name": users.get(uid, tr("удалённый пользователь")), "decided": len(items),
+                         "agreement_rate": _agreement(items)[1], "median_hours": _median_hours(items)}
+                        for uid, items in by_user.items()]
+    return sorted(rows, key=lambda x: -x["decided"])
+
+
+def _reject_reasons(c: Ctx, cands) -> dict[str, int]:
+    """Причина отказа — из последнего решения по кандидату в журнале."""
+    rejected = {x.id for x in cands if x.decision == "reject"}
+    if not rejected:
+        return {}
+    events = c.db.scalars(select(AuditEvent).where(AuditEvent.organization_id == c.org,
+                                                   AuditEvent.action == "candidate.decision")
+                          .order_by(AuditEvent.created_at))
+    reasons = {e.object_id: (e.details or {}).get("reason") or "none" for e in events if e.object_id in rejected}
+    return dict(Counter(reasons.get(cid, "none") for cid in rejected))
+
+
+def _by_vacancy(vacancies: dict[str, Vacancy], cands) -> list[dict]:
+    groups: dict[str, list] = defaultdict(list)
+    for x in cands:
+        groups[x.vacancy_id].append(x)
+    rows: list[dict] = [{"id": vid, "title": vacancies[vid].title, **_funnel(items),
+                         "agreement_rate": _agreement(items)[1], "median_hours": _median_hours(items)}
+                        for vid, items in groups.items()]
+    return sorted(rows, key=lambda x: -x["uploaded"])
+
+
+def _retention(c: Ctx, now: datetime) -> dict:
+    org = c.db.get_one(Organization, c.org)
+    due = None
+    if org.retention_days:
+        cutoff = now - timedelta(days=org.retention_days) + timedelta(days=7)
+        due = len(c.db.scalars(select(Candidate.id).where(Candidate.organization_id == c.org,
+                                                          Candidate.created_at < cutoff)).all())
+    return {"days": org.retention_days, "due_7d": due}
+
+
 @router.get("/reports/analytics")
-def analytics(c: Annotated[Ctx, Depends(ctx)], days: int = 30, vacancy_id: str | None = None):  # noqa: C901, PLR0912
+def analytics(c: Annotated[Ctx, Depends(ctx)], days: int = 30, vacancy_id: str | None = None):
     if days not in PERIODS:
         raise HTTPException(422, "Период: 7, 30, 90, 365 дней или 0 — за всё время")
     now = datetime.now(UTC)
@@ -59,71 +114,19 @@ def analytics(c: Annotated[Ctx, Depends(ctx)], days: int = 30, vacancy_id: str |
     if since:
         q = q.where(Candidate.created_at >= since)
     cands = c.db.scalars(q).all()
-    users = {u.id: u.name or u.email for u in c.db.scalars(select(User).where(User.organization_id == c.org))}
-
-    # Матрица «рекомендация ИИ × решение рекрутера».
-    matrix = {r: dict.fromkeys(DECISIONS, 0) for r in RECS}
-    for x in cands:
-        a = x.latest_analysis
-        if x.decision in DECISIONS and a and a.recommendation in RECS:
-            matrix[a.recommendation][x.decision] += 1
-    decided_n, rate = _agreement(cands)
-
-    by_user: dict[str, list] = defaultdict(list)
-    for x in cands:
-        # Рекрутер видит в разбивке только себя, владелец — всех.
-        if x.decision and x.decided_by and (c.user.role == "admin" or x.decided_by == c.user.id):
-            by_user[x.decided_by].append(x)
-    recruiters: list[dict] = []
-    for uid, items in by_user.items():
-        _, r = _agreement(items)
-        recruiters.append({"name": users.get(uid, tr("удалённый пользователь")), "decided": len(items),
-                           "agreement_rate": r, "median_hours": _median_hours(items)})
-    recruiters.sort(key=lambda x: -x["decided"])
-
-    # Причина отказа — из последнего решения по кандидату в журнале.
-    rejected = {x.id for x in cands if x.decision == "reject"}
-    reasons: dict[str, str] = {}
-    if rejected:
-        for e in c.db.scalars(select(AuditEvent).where(AuditEvent.organization_id == c.org,
-                                                       AuditEvent.action == "candidate.decision")
-                              .order_by(AuditEvent.created_at)):
-            if e.object_id in rejected:
-                reasons[e.object_id] = (e.details or {}).get("reason") or "none"
-    reject_reasons = Counter(reasons.get(cid, "none") for cid in rejected)
-
-    per_vacancy: list[dict] = []
-    if not vacancy_id:
-        groups: dict[str, list] = defaultdict(list)
-        for x in cands:
-            groups[x.vacancy_id].append(x)
-        for vid, items in groups.items():
-            _, r = _agreement(items)
-            per_vacancy.append({"id": vid, "title": vacancies[vid].title, **_funnel(items),
-                                "agreement_rate": r, "median_hours": _median_hours(items)})
-        per_vacancy.sort(key=lambda x: -x["uploaded"])
-
-    out: dict = {
+    decided, rate = _agreement(cands)
+    owner = c.user.role == "admin"
+    return {
         "days": days,
         "funnel": _funnel(cands),
-        "agreement": {"decided": decided_n, "rate": rate, "matrix": matrix},
+        "agreement": {"decided": decided, "rate": rate, "matrix": _matrix(cands)},
         "median_hours_to_decision": _median_hours(cands),
-        "recruiters": recruiters,
-        "reject_reasons": dict(reject_reasons),
-        "vacancies": per_vacancy,
-        "spend": None,
-        "retention": None,
+        "recruiters": _recruiters(c, cands),
+        "reject_reasons": _reject_reasons(c, cands),
+        "vacancies": [] if vacancy_id else _by_vacancy(vacancies, cands),
+        "spend": _spend(c, since, cands, vacancy_id) if owner else None,
+        "retention": _retention(c, now) if owner else None,
     }
-    if c.user.role == "admin":
-        out["spend"] = _spend(c, since, cands, vacancy_id)
-        org = c.db.get_one(Organization, c.org)
-        due = None
-        if org.retention_days:
-            cutoff = now - timedelta(days=org.retention_days) + timedelta(days=7)
-            due = len(c.db.scalars(select(Candidate.id).where(Candidate.organization_id == c.org,
-                                                              Candidate.created_at < cutoff)).all())
-        out["retention"] = {"days": org.retention_days, "due_7d": due}
-    return out
 
 
 def _spend(c: Ctx, since, cands, vacancy_id: str | None) -> dict:

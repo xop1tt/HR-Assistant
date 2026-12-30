@@ -76,8 +76,6 @@ def test_cli_takes_models_from_settings(tmp_path, monkeypatch, capsys):
 
 
 def test_metrics_endpoint(client, monkeypatch, fixture_bytes):
-    from app.config import get_settings
-
     assert client.get("/api/metrics").status_code == 404  # выключено без токена
     monkeypatch.setattr(get_settings(), "metrics_token", "m-token")
     assert client.get("/api/metrics").status_code == 401

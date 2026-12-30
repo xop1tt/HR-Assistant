@@ -28,7 +28,7 @@ export function switchLang(lang: Lang) {
 const fill = (s: string, args: readonly unknown[]) => s.replace(/\{(\d+)\}/g, (_, i) => String(args[Number(i)] ?? ''))
 
 export function tr(s: string | TemplateStringsArray, ...args: unknown[]): string {
-  const key = typeof s === 'string' ? s : s.reduce((a, part, i) => a + `{${i - 1}}` + part)
+  const key = typeof s === 'string' ? s : s.reduce((a, part, i) => `${a}{${i - 1}}${part}`)
   return fill(LANG === 'en' ? EN[key] ?? key : key, args)
 }
 

@@ -1,11 +1,13 @@
+import { inBackground } from '../inBackground'
 import { tr } from '../i18n'
 import { HELP } from '../help'
 import { Info } from './Info'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api } from '../api'
 import { desktopCommand, isDesktop } from '../desktop'
 import type { AICatalog, AIQuickConnectOut, AITemplate } from '../types'
 import { Icon } from './Icon'
+import { ScopePick } from './ScopePick'
 
 // Подключение провайдера ИИ в пару шагов: выбрать провайдера → получить ключ на его сайте →
 // вернуться (ключ подставится из буфера обмена сам) → «Подключить». Программа сама проверяет ключ,
@@ -71,44 +73,38 @@ function Picker({ catalog, onPick, onCancel, cancelLabel }: {
   )
 }
 
-function KeyStep({ catalog, tpl, onBack, onConnected }: {
-  catalog: AICatalog; tpl: AITemplate; onBack: () => void; onConnected: (r: AIQuickConnectOut) => void
-}) {
+/**
+ * Ключ со страницы провайдера: из окна ключа программы, из буфера обмена при возвращении или кнопкой «Вставить».
+ * onFilled — ключ или код каталога подставлен: прежняя ошибка больше не относится к делу.
+ */
+function useKeyCapture(tpl: AITemplate, desktop: boolean, onFilled: () => void) {
   const [key, setKey] = useState('')
-  const [scope, setScope] = useState(tpl.options.scope?.default ?? '')
   const [folder, setFolder] = useState('')
-  const own = !!tpl.private || tpl.id === 'custom'
-  const [url, setUrl] = useState(tpl.base_url)
-  const [name, setName] = useState('')
-  const [useNow, setUseNow] = useState(true)
-  const [more, setMore] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState<{ field: Field; message: string } | null>(null)
   const [hint, setHint] = useState('')
+  const filledRef = useRef(onFilled)
+  filledRef.current = onFilled
   const opened = useRef(false)
   const keyRef = useRef('')
   keyRef.current = key
   const folderRef = useRef('')
   folderRef.current = folder
-  const needsKey = tpl.needs_key !== false
-  const desktop = isDesktop()
 
   // Окно ключа в программе: скопированное там приходит сюда. Ключ — в поле ключа, код каталога
   // Яндекса — в своё поле; когда всё нужное есть, окно ключа закрывается.
   useEffect(() => {
-    if (!desktop) return
+    if (!desktop) return undefined
     window.__hraDesktopKey = (text: string) => {
-      const t = String(text || '').trim()
+      const pasted = String(text || '').trim()
       let got = false
-      if (keyLooksRight(tpl, t)) { keyRef.current = t; setKey(t); got = true }
-      else if (tpl.options.folder_id && FOLDER.test(t)) { folderRef.current = t; setFolder(t); got = true }
+      if (keyLooksRight(tpl, pasted)) { keyRef.current = pasted; setKey(pasted); got = true }
+      else if (tpl.options.folder_id && FOLDER.test(pasted)) { folderRef.current = pasted; setFolder(pasted); got = true }
       if (!got) return
-      setErr(null)
-      const ready = !!keyRef.current && (!tpl.options.folder_id || !!folderRef.current)
+      filledRef.current()
+      const ready = Boolean(keyRef.current) && (!tpl.options.folder_id || Boolean(folderRef.current))
       setHint(ready ? tr('Всё получено со страницы провайдера. Осталось нажать «Подключить».')
         : tpl.options.folder_id && !folderRef.current ? tr('Ключ получен. Теперь скопируйте там код каталога (начинается с b1g) или впишите его ниже.')
           : tr('Код каталога получен. Теперь скопируйте ключ.'))
-      if (ready) void desktopCommand('browse-close')
+      if (ready) inBackground(desktopCommand('browse-close'))
     }
     return () => { delete window.__hraDesktopKey }
   }, [tpl, desktop])
@@ -124,16 +120,16 @@ function KeyStep({ catalog, tpl, onBack, onConnected }: {
 
   // Вернулись в программу со страницы провайдера — берём ключ из буфера обмена, если он похож на ключ.
   useEffect(() => {
-    if (!tpl.key_pattern) return
+    if (!tpl.key_pattern) return undefined
     const grab = async () => {
       if (keyRef.current || document.visibilityState !== 'visible') return
       const text = await readClipboard(opened.current)
       if (text && !keyRef.current && keyLooksRight(tpl, text)) {
-        setKey(text); setErr(null)
+        setKey(text); filledRef.current()
         setHint(tr('Ключ подставлен из буфера обмена. Осталось нажать «Подключить».'))
       }
     }
-    void grab()
+    inBackground(grab())
     window.addEventListener('focus', grab)
     document.addEventListener('visibilitychange', grab)
     return () => { window.removeEventListener('focus', grab); document.removeEventListener('visibilitychange', grab) }
@@ -143,10 +139,29 @@ function KeyStep({ catalog, tpl, onBack, onConnected }: {
     const text = await readClipboard(true)
     if (text === null) { setHint(tr('Программе не дали доступ к буферу обмена. Нажмите в поле ключа и вставьте его сочетанием Ctrl+V.')); return }
     if (!text) { setHint(tr('В буфере обмена пусто. Скопируйте ключ на странице провайдера.')); return }
-    setKey(text); setErr(null)
+    setKey(text); filledRef.current()
     setHint(tpl.key_pattern && !keyLooksRight(tpl, text) ? tr('Вставлено. Это не похоже на ключ этого провайдера: проверьте, что скопировали именно ключ.') : tr('Ключ вставлен.'))
   }
+  const typeKey = (text: string) => { setKey(text); setHint('') }
+  /** Ушли за ключом в обычный браузер: по возвращении можно спросить доступ к буферу обмена. */
+  const leave = () => { opened.current = true }
+  return { key, folder, hint, typeKey, setFolder, paste, leave, openKeyPage }
+}
 
+function KeyStep({ catalog, tpl, onBack, onConnected }: {
+  catalog: AICatalog; tpl: AITemplate; onBack: () => void; onConnected: (r: AIQuickConnectOut) => void
+}) {
+  const [scope, setScope] = useState(tpl.options.scope?.default ?? '')
+  const own = Boolean(tpl.private) || tpl.id === 'custom'
+  const [url, setUrl] = useState(tpl.base_url)
+  const [name, setName] = useState('')
+  const [useNow, setUseNow] = useState(true)
+  const [more, setMore] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<{ field: Field; message: string } | null>(null)
+  const needsKey = tpl.needs_key !== false
+  const desktop = isDesktop()
+  const { key, folder, hint, typeKey, setFolder, paste, leave, openKeyPage } = useKeyCapture(tpl, desktop, () => setErr(null))
   const connect = async (e: React.FormEvent) => {
     e.preventDefault()
     setBusy(true); setErr(null)
@@ -154,18 +169,18 @@ function KeyStep({ catalog, tpl, onBack, onConnected }: {
       const options: Record<string, string> = {}
       if (tpl.options.scope) options.scope = scope
       if (tpl.options.folder_id) options.folder_id = folder.trim()
-      const r = await api.aiQuickConnect({ template: tpl.id, api_key: key.trim(), options,
+      const result = await api.aiQuickConnect({ template: tpl.id, api_key: key.trim(), options,
         base_url: url.trim() !== tpl.base_url ? url.trim() : '', name: name.trim(), use_now: useNow })
-      if (r.ok) onConnected(r)
-      else setErr({ field: r.field || '', message: r.message })
+      if (result.ok) onConnected(result)
+      else setErr({ field: result.field || '', message: result.message })
     } catch (e2) { setErr({ field: '', message: (e2 as Error).message }) } finally { setBusy(false) }
   }
 
   const fieldErr = (f: Field) => err?.field === f ? <span className="tag-bad-fg small" role="alert">{err.message}</span> : null
   // Ошибка показывается у своего поля, если оно на экране; иначе — общей плашкой над кнопкой.
-  const shownAt = (f: Field) => f === 'key' || (f === 'url' && (own || more)) || (f === 'scope' && !!tpl.options.scope)
-    || (f === 'folder_id' && !!tpl.options.folder_id)
-  const n = tpl.key_url ? 2 : 1
+  const shownAt = (f: Field) => f === 'key' || (f === 'url' && (own || more)) || (f === 'scope' && Boolean(tpl.options.scope))
+    || (f === 'folder_id' && Boolean(tpl.options.folder_id))
+  const step = tpl.key_url ? 2 : 1
   return (
     <form className="stack-s connect" onSubmit={connect}>
       <div className="row connect-head">
@@ -173,49 +188,16 @@ function KeyStep({ catalog, tpl, onBack, onConnected }: {
         <button type="button" className="btn-link" onClick={onBack}>{tr('Выбрать другого')}</button>
       </div>
 
-      {tpl.key_url && <section className="connect-step">
-        <h3><span className="num">1</span>{tr`Получите ключ на сайте ${tpl.title}`}</h3>
-        {tpl.key_steps && <ol className="connect-howto">{tpl.key_steps.map((s) => <li key={s}>{s}</li>)}</ol>}
-        <a className="btn primary" href={tpl.key_url} target="_blank" rel="noopener noreferrer"
-          onClick={openKeyPage}><Icon name="external" />{tr('Открыть страницу ключа')}</a>
-        <span className="muted small">{desktop
-          ? tr('Страница откроется окном программы. Нажмите там «Копировать» у ключа — он сразу появится здесь.')
-          : tr('Страница откроется в браузере. Когда скопируете ключ и вернётесь сюда, он подставится сам.')}</span>
-        {desktop && <a className="btn-link small" href={tpl.key_url} target="_blank" rel="noopener noreferrer"
-          onClick={() => { opened.current = true }}>{tr('Открыть в обычном браузере')}</a>}
-      </section>}
+      {tpl.key_url && <KeyPageStep tpl={tpl} url={tpl.key_url} desktop={desktop} onOpen={openKeyPage} onBrowser={leave} />}
 
       <section className="connect-step">
-        <h3><span className="num">{n}</span>{needsKey ? tr('Вставьте ключ') : own ? tr('Укажите, где работает нейросеть') : tr('Подключите')}</h3>
-        {own && <label className="field">{tr('Адрес сервера')}
-          <input required value={url} onChange={(e) => setUrl(e.target.value)} className="mono" spellCheck={false}
-            placeholder={tpl.sample_url ?? 'https://…/v1'} />
-          <span className="muted small">{tpl.id === 'custom' ? tr('Адрес API из документации сервиса, обычно заканчивается на /v1.') : tr('Его подскажет администратор. Если нейросеть на этом компьютере — localhost.')}</span>
-          {fieldErr('url')}
-        </label>}
-        <label className="field">{tpl.key_label || tr('Ключ')}{!needsKey && <span className="muted small"> {tr('(если есть)')}</span>}
-          <div className="row" style={{ gap: 8 }}>
-            <input className="grow mono" type="password" autoComplete="off" spellCheck={false} value={key} required={needsKey}
-              onChange={(e) => { setKey(e.target.value); setHint('') }} data-autofocus={tpl.key_url ? undefined : ''} />
-            <button type="button" className="btn" onClick={paste}>{tr('Вставить')}</button>
-          </div>
-          {tpl.key_help && <span className="muted small">{tpl.key_help}</span>}
-          {hint && <span className="small tag-good-fg" role="status">{hint}</span>}
-          {fieldErr('key')}
-        </label>
-        {tpl.options.scope && <fieldset className="field">
-          <legend>{tpl.options.scope.label}</legend>
-          <div className="seg-pick" role="radiogroup" aria-label={tpl.options.scope.label}>
-            {tpl.options.scope.choices.map((c) => (
-              <button type="button" key={c.value} role="radio" aria-checked={scope === c.value}
-                className={scope === c.value ? 'on' : ''} onClick={() => setScope(c.value)}>
-                <span className="b">{c.label}</span>
-              </button>
-            ))}
-          </div>
+        <h3><span className="num">{step}</span>{needsKey ? tr('Вставьте ключ') : own ? tr('Укажите, где работает нейросеть') : tr('Подключите')}</h3>
+        {own && <OwnAddress tpl={tpl} value={url} onChange={setUrl} error={fieldErr('url')} />}
+        <KeyField tpl={tpl} value={key} hint={hint} required={needsKey} onType={typeKey} onPaste={paste} error={fieldErr('key')} />
+        {tpl.options.scope && <ScopePick scope={tpl.options.scope} value={scope} onChange={setScope}>
           <span className="muted small">{tr('Это написано в личном кабинете GigaChat. Если не уверены, оставьте «Я сам».')}</span>
           {fieldErr('scope')}
-        </fieldset>}
+        </ScopePick>}
         {tpl.options.folder_id && <label className="field">{tpl.options.folder_id.label}
           <input required value={folder} onChange={(e) => setFolder(e.target.value)} placeholder={tpl.options.folder_id.placeholder} spellCheck={false} />
           {tpl.options.folder_id.help && <span className="muted small">{tpl.options.folder_id.help}</span>}
@@ -251,12 +233,61 @@ function KeyStep({ catalog, tpl, onBack, onConnected }: {
   )
 }
 
+function KeyPageStep({ tpl, url, desktop, onOpen, onBrowser }: {
+  tpl: AITemplate; url: string; desktop: boolean; onOpen: (e: React.MouseEvent) => void; onBrowser: () => void
+}) {
+  return (
+    <section className="connect-step">
+      <h3><span className="num">1</span>{tr`Получите ключ на сайте ${tpl.title}`}</h3>
+      {tpl.key_steps && <ol className="connect-howto">{tpl.key_steps.map((s) => <li key={s}>{s}</li>)}</ol>}
+      <a className="btn primary" href={url} target="_blank" rel="noopener noreferrer"
+        onClick={onOpen}><Icon name="external" />{tr('Открыть страницу ключа')}</a>
+      <span className="muted small">{desktop
+        ? tr('Страница откроется окном программы. Нажмите там «Копировать» у ключа — он сразу появится здесь.')
+        : tr('Страница откроется в браузере. Когда скопируете ключ и вернётесь сюда, он подставится сам.')}</span>
+      {desktop && <a className="btn-link small" href={url} target="_blank" rel="noopener noreferrer"
+        onClick={onBrowser}>{tr('Открыть в обычном браузере')}</a>}
+    </section>
+  )
+}
+
+function OwnAddress({ tpl, value, onChange, error }: { tpl: AITemplate; value: string; onChange: (v: string) => void; error: ReactNode }) {
+  return (
+    <label className="field">{tr('Адрес сервера')}
+      <input required value={value} onChange={(e) => onChange(e.target.value)} className="mono" spellCheck={false}
+        placeholder={tpl.sample_url ?? 'https://…/v1'} />
+      <span className="muted small">{tpl.id === 'custom' ? tr('Адрес API из документации сервиса, обычно заканчивается на /v1.') : tr('Его подскажет администратор. Если нейросеть на этом компьютере — localhost.')}</span>
+      {error}
+    </label>
+  )
+}
+
+function KeyField({ tpl, value, hint, required, onType, onPaste, error }: {
+  tpl: AITemplate; value: string; hint: string; required: boolean; onType: (v: string) => void; onPaste: () => void; error: ReactNode
+}) {
+  const input = (
+    <div className="row" style={{ gap: 8 }}>
+      <input className="grow mono" type="password" autoComplete="off" spellCheck={false} value={value} required={required}
+        onChange={(e) => onType(e.target.value)} data-autofocus={tpl.key_url ? undefined : ''} />
+      <button type="button" className="btn" onClick={onPaste}>{tr('Вставить')}</button>
+    </div>
+  )
+  return (
+    <label className="field">{tpl.key_label || tr('Ключ')}{!required && <span className="muted small"> {tr('(если есть)')}</span>}
+      {input}
+      {tpl.key_help && <span className="muted small">{tpl.key_help}</span>}
+      {hint && <span className="small tag-good-fg" role="status">{hint}</span>}
+      {error}
+    </label>
+  )
+}
+
 /** Список моделей провайдера с возможностью вписать название вручную. */
 export function ModelSelect({ value, models, onChange, label, disabled }: {
   value: string; models: string[]; onChange: (v: string) => void; label: string; disabled?: boolean
 }) {
   const known = models.includes(value)
-  const [manual, setManual] = useState(!known && !!value && models.length > 0)
+  const [manual, setManual] = useState(!known && Boolean(value) && models.length > 0)
   if (!models.length || manual) {
     return (
       <div className="row" style={{ gap: 8 }}>
@@ -283,8 +314,8 @@ function Connected({ result, onDone }: { result: AIQuickConnectOut; onDone: () =
   const [strong, setStrong] = useState(picked?.strong ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const changed = !!picked && (fast.trim() !== picked.fast || strong.trim() !== picked.strong)
-  const canPick = !!result.used && !!result.provider && models.length > 0
+  const changed = picked !== undefined && (fast.trim() !== picked.fast || strong.trim() !== picked.strong)
+  const canPick = Boolean(result.used) && Boolean(result.provider) && models.length > 0
 
   // Другие модели: сначала пробный запрос к умной модели, потом сохранить выбор.
   const finish = async () => {
@@ -294,14 +325,14 @@ function Connected({ result, onDone }: { result: AIQuickConnectOut; onDone: () =
       const id = result.provider.id
       for (const m of new Set([fast.trim(), strong.trim()])) {
         // oxlint-disable-next-line no-await-in-loop -- модели проверяем по очереди: после первой ошибки остальные не нужны
-        const t = await api.testAiProvider(id, m)
-        if (!t.ok) { setError(tr`Модель ${m} не ответила: ${t.message}`); return }
+        const test = await api.testAiProvider(id, m)
+        if (!test.ok) { setError(tr`Модель ${m} не ответила: ${test.message}`); return }
       }
-      const s = await api.aiSettings()
+      const current = await api.aiSettings()
       await api.saveAiSettings({
-        preset: s.preset, prices: s.prices, monthly_budget: s.monthly_budget, user_daily_limit: s.user_daily_limit,
-        warn_percent: s.warn_percent, pd_policy: s.pd_policy,
-        roles: { ...s.roles, fast: { provider_id: id, model: fast.trim() }, strong: { provider_id: id, model: strong.trim() } },
+        preset: current.preset, prices: current.prices, monthly_budget: current.monthly_budget, user_daily_limit: current.user_daily_limit,
+        warn_percent: current.warn_percent, pd_policy: current.pd_policy,
+        roles: { ...current.roles, fast: { provider_id: id, model: fast.trim() }, strong: { provider_id: id, model: strong.trim() } },
       })
       onDone()
     } catch (e) { setError((e as Error).message) } finally { setBusy(false) }

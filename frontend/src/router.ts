@@ -21,35 +21,41 @@ const ID = /^[A-Za-z0-9_-]{1,64}$/
 export const MAX_COMPARE = 5
 export const SECTIONS: SettingsSection[] = ['appearance', 'ai', 'ai-limits', 'sources', 'users', 'security', 'data', 'transfer', 'app', 'account', 'help', 'about']
 
+// «#/settings/раздел/что-показать». «Состояние системы» переехало в «О программе»;
+// старый адрес открывает и пункт меню «Проверить обновления».
+function parseSettings(name: string | undefined, focus: string | undefined): Route {
+  if (name === 'system') return { page: 'settings', section: 'about' }
+  const section = SECTIONS.find((x) => x === name)
+  if (!section) return { page: 'settings' }
+  return focus && ID.test(focus) ? { page: 'settings', section, focus } : { page: 'settings', section }
+}
+
+// «#/v/вакансия/…»: разбор, сравнение, кандидат, обзор.
+function parseVacancy(vacancyId: string, view: string | undefined, arg = ''): Route {
+  const candidateId = ID.test(arg) ? arg : ''
+  if (view === 'triage') return candidateId ? { page: 'triage', vacancyId, candidateId } : { page: 'triage', vacancyId }
+  if (view === 'compare') {
+    const ids = arg.split(',').filter((x) => ID.test(x)).slice(0, MAX_COMPARE)
+    return ids.length >= 2 ? { page: 'compare', vacancyId, ids } : { page: 'compare', vacancyId }
+  }
+  if (view === 'c' && candidateId) return { page: 'vacancies', vacancyId, candidateId }
+  if (view === 'overview') return { page: 'vacancies', vacancyId, tab: 'overview' }
+  return { page: 'vacancies', vacancyId }
+}
+
 export function parseRoute(hash: string): Route {
-  const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean)
-  if (!parts.length || parts[0] === 'today') return { page: 'today' }
-  if (parts[0] === 'vacancies') return { page: 'vacancies' }
-  if (parts[0] === 'candidates') return { page: 'candidates' }
-  if (parts[0] === 'reports') return { page: 'reports' }
-  // Старые адреса «#/ai» и «#/users» ведут в соответствующие разделы настроек.
-  if (parts[0] === 'users') return { page: 'settings', section: 'users' }
-  if (parts[0] === 'ai') return { page: 'settings', section: 'ai' }
-  if (parts[0] === 'settings') {
-    // «Состояние системы» переехало в «О программе»; старый адрес открывает и пункт меню «Проверить обновления».
-    if (parts[1] === 'system') return { page: 'settings', section: 'about' }
-    const s = parts[1] as SettingsSection | undefined
-    if (!s || !SECTIONS.includes(s)) return { page: 'settings' }
-    return parts[2] && ID.test(parts[2]) ? { page: 'settings', section: s, focus: parts[2] } : { page: 'settings', section: s }
+  const [page, id, view, arg] = hash.replace(/^#\/?/, '').split('/').filter(Boolean)
+  switch (page) {
+    case 'vacancies': return { page: 'vacancies' }
+    case 'candidates': return { page: 'candidates' }
+    case 'reports': return { page: 'reports' }
+    // Старые адреса «#/ai» и «#/users» ведут в соответствующие разделы настроек.
+    case 'users': return { page: 'settings', section: 'users' }
+    case 'ai': return { page: 'settings', section: 'ai' }
+    case 'settings': return parseSettings(id, view)
+    case 'v': return id && ID.test(id) ? parseVacancy(id, view, arg) : { page: 'today' }
+    default: return { page: 'today' }
   }
-  if (parts[0] === 'v' && parts[1] && ID.test(parts[1])) {
-    if (parts[2] === 'triage') {
-      return parts[3] && ID.test(parts[3]) ? { page: 'triage', vacancyId: parts[1], candidateId: parts[3] } : { page: 'triage', vacancyId: parts[1] }
-    }
-    if (parts[2] === 'compare') {
-      const ids = (parts[3] ?? '').split(',').filter((x) => ID.test(x)).slice(0, MAX_COMPARE)
-      return ids.length >= 2 ? { page: 'compare', vacancyId: parts[1], ids } : { page: 'compare', vacancyId: parts[1] }
-    }
-    if (parts[2] === 'c' && parts[3] && ID.test(parts[3])) return { page: 'vacancies', vacancyId: parts[1], candidateId: parts[3] }
-    if (parts[2] === 'overview') return { page: 'vacancies', vacancyId: parts[1], tab: 'overview' }
-    return { page: 'vacancies', vacancyId: parts[1] }
-  }
-  return { page: 'today' }
 }
 
 export function formatRoute(r: Route): string {
@@ -91,15 +97,15 @@ export function useRoute(): [Route, (r: Route, replace?: boolean) => void] {
     return () => window.removeEventListener('hashchange', on)
   }, [])
   const go = useCallback((r: Route, replace = false) => {
-    const h = formatRoute(r)
-    if (h === window.location.hash || (h === '#/' && !window.location.hash)) return
+    const hash = formatRoute(r)
+    if (hash === window.location.hash || (hash === '#/' && !window.location.hash)) return
     if (!canLeave()) return
     if (replace) {
-      window.history.replaceState(null, '', h)
-      shown.current = h
-      setRoute(parseRoute(h))
+      window.history.replaceState(null, '', hash)
+      shown.current = hash
+      setRoute(parseRoute(hash))
     } else {
-      window.location.hash = h
+      window.location.hash = hash
     }
   }, [])
   return [route, go]

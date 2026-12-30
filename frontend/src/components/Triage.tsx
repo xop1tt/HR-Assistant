@@ -61,7 +61,7 @@ export function Triage({ vacancy, candidates, filters, detail, candId, go, onCha
     setBusy(true)
     try {
       await api.decide(candId, d, why)
-      setDone((x) => { const n = { ...x }; if (d) n[candId] = d; else delete n[candId]; return n })
+      setDone((x) => (d ? { ...x, [candId]: d } : Object.fromEntries(Object.entries(x).filter(([id]) => id !== candId))))
       await onChanged()
       if (d) moveTo(idx + 1)
     } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
@@ -72,10 +72,10 @@ export function Triage({ vacancy, candidates, filters, detail, candId, go, onCha
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if (rejecting || e.ctrlKey || e.metaKey || e.altKey) return
-      const t = e.target as HTMLElement
-      if (t.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) return
+      const target = e.target as HTMLElement
+      if (target.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) return
       // Коды клавиш не зависят от раскладки: J и О — одна и та же клавиша.
-      const k = e.code
+      const code = e.code
       // После конца очереди текущего кандидата нет: «назад» возвращает к последнему.
       const back = () => moveTo(finished && queue ? queue.length - 1 : idx - 1)
       const act: Record<string, () => void> = {
@@ -87,8 +87,8 @@ export function Triage({ vacancy, candidates, filters, detail, candId, go, onCha
         KeyE: toggleEv, KeyI: () => setTab((x) => (x === 'q' ? 'dossier' : 'q')),
         Escape: () => (help ? setHelp(false) : exit()), Slash: () => setHelp((x) => !x),
       }
-      const fn = act[k]
-      if (!fn || (finished && !['Escape', 'KeyK', 'ArrowLeft'].includes(k))) return
+      const fn = act[code]
+      if (!fn || (finished && !['Escape', 'KeyK', 'ArrowLeft'].includes(code))) return
       e.preventDefault()
       fn()
     }
@@ -135,7 +135,7 @@ export function Triage({ vacancy, candidates, filters, detail, candId, go, onCha
         <button className="btn-link small" onClick={exit} title={tr('Закончить разбор и вернуться к списку кандидатов. Принятые решения сохранены.')}>{tr('← К списку')}</button>
         <div className="triage-pos" aria-live="polite"><b>{idx + 1}</b> {tr`из ${queue.length}`}</div>
         <div className="triage-prog" aria-hidden="true">
-          {queue.map((id, i) => <span key={id} className={`tp ${done[id] ? 'd-' + done[id] : ''} ${i === idx ? 'cur' : ''}`} />)}
+          {queue.map((id, i) => <span key={id} className={`tp ${done[id] ? `d-${done[id]}` : ''} ${i === idx ? 'cur' : ''}`} />)}
         </div>
         <div className="row" style={{ flexWrap: 'nowrap' }}>
           <button className="icon-btn" aria-label={tr('Предыдущий (K)')} disabled={idx === 0} onClick={() => moveTo(idx - 1)}><Icon name="collapse" /></button>

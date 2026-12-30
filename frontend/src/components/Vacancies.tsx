@@ -1,4 +1,5 @@
 import { LOCALE, tr } from '../i18n'
+import { ActionsHead, TableHead } from './TableHead'
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import type { Today, VacancySummary } from '../types'
@@ -6,6 +7,7 @@ import type { Route } from '../router'
 import { plural } from '../ui'
 import { Icon } from './Icon'
 import { MenuButton } from './Overlay'
+import { noop } from '../noop'
 
 // Список вакансий таблицей: поиск, ключевые цифры, действия в меню строки.
 export function VacanciesPage({ vacancies, admin, go, onNew, onDuplicate, onDelete }: {
@@ -14,10 +16,44 @@ export function VacanciesPage({ vacancies, admin, go, onNew, onDuplicate, onDele
 }) {
   const [q, setQ] = useState('')
   const [today, setToday] = useState<Today | null>(null)
-  useEffect(() => { api.today().then(setToday).catch(() => {}) }, [vacancies])
+  useEffect(() => { api.today().then(setToday).catch(noop) }, [vacancies])
   const waiting = new Map(today?.vacancies.map((v) => [v.id, v.awaiting_decision]) ?? [])
   const list = vacancies.filter((v) => v.title.toLowerCase().includes(q.trim().toLowerCase()))
   const total = vacancies.reduce((a, v) => a + v.candidates_total, 0)
+  const table = (
+    <table className="dtable">
+      <TableHead><th>{tr('Вакансия')}</th><th className="num">{tr('Резюме')}</th><th>{tr('Проанализировано')}</th><th className="num">{tr('Рекомендовано ИИ')}</th><th className="num">{tr('Ждут решения')}</th><th>{tr('Создана')}</th><ActionsHead /></TableHead>
+      <tbody>
+        {list.map((v) => {
+          const pct = v.candidates_total ? Math.round(v.candidates_done / v.candidates_total * 100) : 0
+          const waitingCount = waiting.get(v.id) ?? 0
+          return (
+            <tr key={v.id} onClick={() => go({ page: 'vacancies', vacancyId: v.id })}>
+              <td><button className="btn-link name" style={{ padding: 0, color: 'var(--ink)' }} onClick={(e) => { e.stopPropagation(); go({ page: 'vacancies', vacancyId: v.id }) }}>{v.title}</button></td>
+              <td className="num">{v.candidates_total}</td>
+              <td><span className="scorecell"><span className="bar" aria-hidden="true"><div style={{ width: `${pct}%` }} /></span><span className="muted">{tr`${v.candidates_done} из ${v.candidates_total}`}</span></span></td>
+              <td className="num">{v.candidates_good}</td>
+              <td className="num">{waitingCount ? <span className="badge bd-acc">{waitingCount}</span> : <span className="faint">0</span>}</td>
+              <td className="nowrap muted">{new Date(v.created_at).toLocaleDateString(LOCALE)}</td>
+              <td className="act">
+                <MenuButton floating label={tr`Действия: ${v.title}`}>
+                  {(close) => <>
+                    <button className="menu-item" role="menuitem" onClick={() => { close(); go({ page: 'vacancies', vacancyId: v.id }) }}><Icon name="users" />{tr('Кандидаты')}</button>
+                    <button className="menu-item" role="menuitem" onClick={() => { close(); go({ page: 'vacancies', vacancyId: v.id, tab: 'overview' }) }}><Icon name="brief" />{tr('Обзор и требования')}</button>
+                    <button className="menu-item" role="menuitem" disabled={!waitingCount} onClick={() => { close(); go({ page: 'triage', vacancyId: v.id }) }}><Icon name="triage" />{tr('Разбор по одному')}</button>
+                    <button className="menu-item" role="menuitem" disabled={!v.candidates_total} onClick={() => { close(); go({ page: 'compare', vacancyId: v.id }) }}><Icon name="cols" />{tr('Матрица')}</button>
+                    <div className="menu-sep" />
+                    <button className="menu-item" role="menuitem" onClick={() => { close(); onDuplicate(v.id) }}><Icon name="copy" />{tr('Создать копию')}</button>
+                    {admin && <button className="menu-item danger" role="menuitem" onClick={() => { close(); onDelete(v) }}><Icon name="trash" />{tr('Удалить…')}</button>}
+                  </>}
+                </MenuButton>
+              </td>
+            </tr>
+          )
+        })}
+      </tbody>
+    </table>
+  )
   return (
     <div className="page">
       <div className="page-title">
@@ -36,38 +72,7 @@ export function VacanciesPage({ vacancies, admin, go, onNew, onDuplicate, onDele
           {q && <span className="muted small">{tr`Показано ${list.length} из ${vacancies.length}`}</span>}
         </div>
         <div className="dtable-wrap">
-          <table className="dtable">
-            <thead><tr><th>{tr('Вакансия')}</th><th className="num">{tr('Резюме')}</th><th>{tr('Проанализировано')}</th><th className="num">{tr('Рекомендовано ИИ')}</th><th className="num">{tr('Ждут решения')}</th><th>{tr('Создана')}</th><th className="act"><span className="sr-only">{tr('Действия')}</span></th></tr></thead>
-            <tbody>
-              {list.map((v) => {
-                const pct = v.candidates_total ? Math.round(v.candidates_done / v.candidates_total * 100) : 0
-                const w = waiting.get(v.id) ?? 0
-                return (
-                  <tr key={v.id} onClick={() => go({ page: 'vacancies', vacancyId: v.id })}>
-                    <td><button className="btn-link name" style={{ padding: 0, color: 'var(--ink)' }} onClick={(e) => { e.stopPropagation(); go({ page: 'vacancies', vacancyId: v.id }) }}>{v.title}</button></td>
-                    <td className="num">{v.candidates_total}</td>
-                    <td><span className="scorecell"><span className="bar" aria-hidden="true"><div style={{ width: `${pct}%` }} /></span><span className="muted">{tr`${v.candidates_done} из ${v.candidates_total}`}</span></span></td>
-                    <td className="num">{v.candidates_good}</td>
-                    <td className="num">{w ? <span className="badge bd-acc">{w}</span> : <span className="faint">0</span>}</td>
-                    <td className="nowrap muted">{new Date(v.created_at).toLocaleDateString(LOCALE)}</td>
-                    <td className="act">
-                      <MenuButton floating label={tr`Действия: ${v.title}`}>
-                        {(close) => <>
-                          <button className="menu-item" role="menuitem" onClick={() => { close(); go({ page: 'vacancies', vacancyId: v.id }) }}><Icon name="users" />{tr('Кандидаты')}</button>
-                          <button className="menu-item" role="menuitem" onClick={() => { close(); go({ page: 'vacancies', vacancyId: v.id, tab: 'overview' }) }}><Icon name="brief" />{tr('Обзор и требования')}</button>
-                          <button className="menu-item" role="menuitem" disabled={!w} onClick={() => { close(); go({ page: 'triage', vacancyId: v.id }) }}><Icon name="triage" />{tr('Разбор по одному')}</button>
-                          <button className="menu-item" role="menuitem" disabled={!v.candidates_total} onClick={() => { close(); go({ page: 'compare', vacancyId: v.id }) }}><Icon name="cols" />{tr('Матрица')}</button>
-                          <div className="menu-sep" />
-                          <button className="menu-item" role="menuitem" onClick={() => { close(); onDuplicate(v.id) }}><Icon name="copy" />{tr('Создать копию')}</button>
-                          {admin && <button className="menu-item danger" role="menuitem" onClick={() => { close(); onDelete(v) }}><Icon name="trash" />{tr('Удалить…')}</button>}
-                        </>}
-                      </MenuButton>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
+          {table}
         </div>
       </>}
     </div>

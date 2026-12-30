@@ -20,8 +20,8 @@ export function stem(w: string): string {
 
 const EN_KEYS = "`qwertyuiop[]asdfghjkl;'zxcvbnm,.", RU_KEYS = 'ёйцукенгшщзхъфывапролджэячсмитьбю'
 const swap = (s: string) => [...s.toLowerCase()].map((c) => {
-  const e = EN_KEYS.indexOf(c), r = RU_KEYS.indexOf(c)
-  return e >= 0 ? RU_KEYS[e] : r >= 0 ? EN_KEYS[r] : c
+  const en = EN_KEYS.indexOf(c), ru = RU_KEYS.indexOf(c)
+  return en >= 0 ? RU_KEYS[en] : ru >= 0 ? EN_KEYS[ru] : c
 }).join('')
 
 /** Отличаются не больше чем одной буквой: лишней, пропущенной, другой или соседние переставлены. */
@@ -29,8 +29,8 @@ function near(a: string, b: string): boolean {
   if (Math.abs(a.length - b.length) > 1) return false
   let i = 0
   while (i < a.length && a[i] === b[i]) i++
-  const x = a.slice(i), y = b.slice(i)
-  return x.slice(1) === y.slice(1) || x === y.slice(1) || x.slice(1) === y || (x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2))
+  const restA = a.slice(i), restB = b.slice(i)
+  return restA.slice(1) === restB.slice(1) || restA === restB.slice(1) || restA.slice(1) === restB || (restA[0] === restB[1] && restA[1] === restB[0] && restA.slice(2) === restB.slice(2))
 }
 
 type Index = { doc: Doc; title: string[]; words: string[]; text: string[] }
@@ -55,8 +55,8 @@ export function search(docs: Doc[], q: string): Found {
     const rows = indexOf(docs).map((x) => {
       let score = 0, found = 0
       for (const s of stems) {
-        const n = (hit(x.title, s) ? 10 : 0) + (hit(x.words, s) ? 6 : 0) + (hit(x.text, s) ? 2 : 0)
-        if (n) { score += n; found++ }
+        const points = (hit(x.title, s) ? 10 : 0) + (hit(x.words, s) ? 6 : 0) + (hit(x.text, s) ? 2 : 0)
+        if (points) { score += points; found++ }
       }
       return { id: x.doc.id, score, found }
     })

@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.conftest import first
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -92,7 +94,7 @@ def test_engine_listens_only_on_this_computer(engine):
     assert started["order"] == ["hooks", "migrations", ("server", "127.0.0.1", 8765)]
     assert os.environ["HRA_LOCAL_MODE"] == "true" and os.environ["HRA_AUTO_MIGRATE"] == "false"
     wait_for(lambda: len(started["threads"]) == 2)
-    stop = next(x for x in started["threads"] if x != "parent")
+    stop = first(x for x in started["threads"] if x != "parent")
     assert stop.is_set()  # сервер остановился — воркер тоже
 
 
@@ -180,7 +182,7 @@ def test_server_worker_stops_on_signal(monkeypatch):
         return True
 
     monkeypatch.setattr(get_settings(), "worker_poll_seconds", 0)
-    monkeypatch.setattr(worker, "_stop", False)
+    monkeypatch.setattr(worker, "_stop", threading.Event())
     monkeypatch.setattr(worker, "use_system_certificates", lambda: None)
     loop = Loop(monkeypatch, lambda _: worker, on_round)
     before = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGINT)}

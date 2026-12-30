@@ -45,15 +45,14 @@ for (const f of files) {
 const dictionary = (f, variable) => {
   const map = new Map()
   for (const s of parse(f).program.body) {
-    const d = (s.declaration ?? s).declarations?.find((x) => x.id.name === variable)
-    if (d) for (const p of (d.init.expression ?? d.init).properties) map.set(p.key.value ?? p.key.name, p.value.value)
+    const found = (s.declaration ?? s).declarations?.find((x) => x.id.name === variable)
+    if (found) for (const p of (found.init.expression ?? found.init).properties) map.set(p.key.value ?? p.key.name, p.value.value)
   }
   return map
 }
 const en = dictionary('i18n.en.ts', 'EN')
 const holes = (s) => (s.match(/\{\d+\}/g) ?? []).toSorted().join()
 const missing = [...used].filter(([k]) => !en.has(k))
-if (process.argv.includes('--list')) { console.log(JSON.stringify(missing.map(([k]) => k), null, 1)); process.exit(0) }
 const extra = [...en.keys()].filter((k) => !used.has(k))
 const broken = [...en].filter(([k, v]) => !v || RU.test(v) || [...new Set(holes(v).split(','))].some((h) => h && !k.includes(h))).map(([k]) => k)
 const [ruHelp, enHelp] = [dictionary('help.ts', 'RU'), dictionary('help.en.ts', 'EN')]
@@ -63,8 +62,8 @@ const help = [...ruHelp.keys()].filter((k) => !enHelp.get(k) || RU.test(enHelp.g
 const props = (n) => (n.type === 'ObjectExpression' ? n.properties : n.expression ? props(n.expression) : [])
 const table = (f, variable) => {
   for (const s of parse(f).program.body) {
-    const d = (s.declaration ?? s).declarations?.find((x) => x.id.name === variable)
-    if (d) return props(d.init)
+    const found = (s.declaration ?? s).declarations?.find((x) => x.id.name === variable)
+    if (found) return props(found.init)
   }
   return []
 }
@@ -81,16 +80,16 @@ const topics = readFileSync(join(SRC, 'components/Help.tsx'), 'utf8').match(/con
 const listed = [...topics.matchAll(/items: \[(.+?)\]/g)].flatMap((m) => [...m[1].matchAll(/'(.+?)'/g)].map((x) => x[1]))
 const desk = []
 for (const [id, ru] of ruDesk) {
-  const e = enDesk.get(id)
+  const eng = enDesk.get(id)
   if (listed.filter((x) => x === id).length !== 1) desk.push(`${id}: ответ должен быть ровно в одной теме (Help.tsx)`)
   if (topics.includes(`id: '${id}'`)) desk.push(`${id}: так же называется тема`)
-  if (!e) { desk.push(`${id}: нет перевода`); continue }
-  if (RU.test(e.q + e.k + e.a.replace(/\[\[wiki:.+?\|/g, '['))) desk.push(`${id}: русские буквы в переводе`)
-  const [a, b] = [links(ru.a), links(e.a)]
+  if (!eng) { desk.push(`${id}: нет перевода`); continue }
+  if (RU.test(eng.q + eng.k + eng.a.replace(/\[\[wiki:.+?\|/g, '['))) desk.push(`${id}: русские буквы в переводе`)
+  const [a, b] = [links(ru.a), links(eng.a)]
   const same = (x, y) => x.toSorted().join() === y.toSorted().join()
   if (!same(a.map((x) => x[0]), b.map((x) => x[0]))) desk.push(`${id}: в переводе другие ссылки`)
   const inlined = (t) => [...t.matchAll(/^@(.+)$/gm)].map((m) => m[1])
-  if (!same(inlined(ru.a), inlined(e.a))) desk.push(`${id}: в переводе другие подсказки «@»`)
+  if (!same(inlined(ru.a), inlined(eng.a))) desk.push(`${id}: в переводе другие подсказки «@»`)
   for (const k of inlined(ru.a)) if (!ruHelp.has(k)) desk.push(`${id}: нет подсказки «@${k}»`)
   for (const [to, label] of a) {
     if (to.startsWith('wiki:') || to === 'issues') continue
@@ -113,6 +112,11 @@ const report = [
   ['Нет перевода подсказки в src/help.en.ts', help],
   ['Ошибки в «Помощи»', desk],
 ].filter(([, list]) => list.length)
-for (const [title, list] of report) console.error(`${title}: ${list.length}\n  ${list.join('\n  ')}`)
-if (report.length) process.exit(1)
-console.log(`Перевод: ${used.size} текстов, ${ruHelp.size} подсказок, ${ruDesk.size} ответов «Помощи» — всё на месте.`)
+if (process.argv.includes('--list')) {
+  process.stdout.write(`${JSON.stringify(missing.map(([k]) => k), null, 1)}\n`)
+} else if (report.length) {
+  for (const [title, list] of report) process.stderr.write(`${title}: ${list.length}\n  ${list.join('\n  ')}\n`)
+  process.exitCode = 1
+} else {
+  process.stdout.write(`Перевод: ${used.size} текстов, ${ruHelp.size} подсказок, ${ruDesk.size} ответов «Помощи» — всё на месте.\n`)
+}

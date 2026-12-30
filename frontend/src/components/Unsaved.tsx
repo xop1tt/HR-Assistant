@@ -2,6 +2,7 @@ import { tr } from '../i18n'
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { isDesktop } from '../desktop'
 import { setLeaveGuard } from '../router'
+import { noop } from '../noop'
 
 // Несохранённые изменения в окне настроек. Раздел правит черновик и сообщает о нём через useUnsaved;
 // внизу окна появляется плашка «Сохранить / Сбросить». Пока черновик есть, уйти из раздела или закрыть
@@ -9,7 +10,7 @@ import { setLeaveGuard } from '../router'
 
 type Draft = { save: () => Promise<void>; reset: () => void }
 type UnsavedApi = { set: (id: string, d: RefObject<Draft> | null) => void; saveAll: () => Promise<void> }
-const Ctx = createContext<UnsavedApi>({ set: () => {}, saveAll: async () => {} })
+const Ctx = createContext<UnsavedApi>({ set: noop, saveAll: () => Promise.resolve() })
 
 /**
  * Черновик раздела. save бросает Error с понятным текстом, если сохранить не удалось: его покажет плашка.
@@ -21,7 +22,7 @@ export function useUnsaved(dirty: boolean, save: () => Promise<void>, reset: () 
   const latest = useRef<Draft>({ save, reset })
   latest.current = { save, reset }
   useEffect(() => {
-    if (!dirty) return
+    if (!dirty) return undefined
     set(id, latest)
     return () => set(id, null)
   }, [dirty, id, set])
@@ -38,7 +39,7 @@ export function UnsavedArea({ content, children }: { content: RefObject<HTMLElem
   const [done, setDone] = useState(false)
   const [nudged, setNudged] = useState(false)
   const bar = useRef<HTMLDivElement>(null)
-  const timer = useRef<number | undefined>(undefined)
+  const timer = useRef(0)
 
   const set = useCallback((id: string, d: RefObject<Draft> | null) => {
     if (d) { drafts.current.set(id, d); setDone(false) }
