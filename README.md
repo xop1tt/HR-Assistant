@@ -3,8 +3,19 @@
 **ИИ-ассистент рекрутера: сопоставляет резюме с требованиями вакансии и готовит отчёт.**
 ИИ только рекомендует, решение принимает человек.
 
-[![CI](https://github.com/xop1tt/HR-Assistant/actions/workflows/ci.yml/badge.svg?branch=beta)](https://github.com/xop1tt/HR-Assistant/actions/workflows/ci.yml)
-[![Проверки безопасности](https://github.com/xop1tt/HR-Assistant/actions/workflows/security.yml/badge.svg?branch=beta)](https://github.com/xop1tt/HR-Assistant/actions/workflows/security.yml)
+[![CI](https://img.shields.io/github/actions/workflow/status/xop1tt/HR-Assistant/ci.yml?branch=beta&label=CI)](https://github.com/xop1tt/HR-Assistant/actions/workflows/ci.yml?query=branch%3Abeta)
+[![Backend Tests](https://img.shields.io/github/check-runs/xop1tt/HR-Assistant/beta?nameFilter=backend&label=Backend%20Tests)](https://github.com/xop1tt/HR-Assistant/actions/workflows/ci.yml?query=branch%3Abeta)
+[![Frontend Tests](https://img.shields.io/github/check-runs/xop1tt/HR-Assistant/beta?nameFilter=frontend&label=Frontend%20Tests)](https://github.com/xop1tt/HR-Assistant/actions/workflows/ci.yml?query=branch%3Abeta)
+[![E2E Tests](https://img.shields.io/github/actions/workflow/status/xop1tt/HR-Assistant/e2e.yml?branch=beta&label=E2E%20Tests)](https://github.com/xop1tt/HR-Assistant/actions/workflows/e2e.yml?query=branch%3Abeta)
+[![Code Coverage](https://img.shields.io/sonar/coverage/xop1tt_HR-Assistant/beta?server=https%3A%2F%2Fsonarcloud.io&label=Code%20Coverage)](https://sonarcloud.io/component_measures?id=xop1tt_HR-Assistant&metric=coverage)
+[![Code Quality](https://img.shields.io/github/actions/workflow/status/xop1tt/HR-Assistant/quality.yml?branch=beta&label=Code%20Quality)](https://github.com/xop1tt/HR-Assistant/actions/workflows/quality.yml?query=branch%3Abeta)
+[![Security Scan](https://img.shields.io/github/actions/workflow/status/xop1tt/HR-Assistant/security.yml?branch=beta&label=Security%20Scan)](https://github.com/xop1tt/HR-Assistant/actions/workflows/security.yml?query=branch%3Abeta)
+[![Dependency Audit](https://img.shields.io/github/check-runs/xop1tt/HR-Assistant/beta?nameFilter=%D0%97%D0%B0%D0%B2%D0%B8%D1%81%D0%B8%D0%BC%D0%BE%D1%81%D1%82%D0%B8&label=Dependency%20Audit)](https://github.com/xop1tt/HR-Assistant/actions/workflows/security.yml?query=branch%3Abeta)
+[![Docker Validation](https://img.shields.io/github/check-runs/xop1tt/HR-Assistant/beta?nameFilter=stack&label=Docker%20Validation)](https://github.com/xop1tt/HR-Assistant/actions/workflows/ci.yml?query=branch%3Abeta)
+[![AI Evaluation](https://img.shields.io/github/actions/workflow/status/xop1tt/HR-Assistant/ai-eval.yml?branch=beta&label=AI%20Evaluation)](https://github.com/xop1tt/HR-Assistant/actions/workflows/ai-eval.yml?query=branch%3Abeta)
+
+**Внешние оценки и выпуск:**
+
 [![Релиз](https://img.shields.io/github/v/release/xop1tt/HR-Assistant?include_prereleases&label=%D1%80%D0%B5%D0%BB%D0%B8%D0%B7)](https://github.com/xop1tt/HR-Assistant/releases)
 [![OpenSSF Baseline](https://www.bestpractices.dev/projects/19035/baseline)](https://www.bestpractices.dev/projects/19035/baseline-2)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/xop1tt/HR-Assistant/badge)](https://scorecard.dev/viewer/?uri=github.com/xop1tt/HR-Assistant)
@@ -47,6 +58,7 @@ docker compose up --build
 - [Возможности](https://github.com/xop1tt/HR-Assistant/wiki/Возможности) и [подключение моделей ИИ](https://github.com/xop1tt/HR-Assistant/wiki/Модели-ИИ)
 - [Установка в компании](https://github.com/xop1tt/HR-Assistant/wiki/Установка-в-компании): MSI, групповая политика, прокси
 - [Защита персональных данных](https://github.com/xop1tt/HR-Assistant/wiki/Защита-персональных-данных)
+- [Тестирование и контроль качества](docs/QA.md): какие проверки есть, как запустить и что значат плашки сверху
 - [Запуск для разработки](https://github.com/xop1tt/HR-Assistant/wiki/Запуск-для-разработки) и [устройство проекта](https://github.com/xop1tt/HR-Assistant/wiki/Как-устроен-проект)
 
 ## Участие и лицензия

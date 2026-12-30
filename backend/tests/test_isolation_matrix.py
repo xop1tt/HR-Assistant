@@ -9,9 +9,10 @@ import uuid
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 
 from app.config import get_settings
-from app.db import Base, SessionLocal, close_session, engine, set_org
+from app.db import Base, SessionLocal, close_session, engine, is_postgres, set_org
 from app.security import login_limiter
 from app.services import analysis
 from tests.conftest import PASSWORD, first
@@ -264,3 +265,26 @@ def test_injection_strings_are_just_text(client):
         assert got.headers["content-type"].startswith("application/json")
         assert client.get(f"/api/vacancies/{value}").status_code in (404, 405)
     assert first(client.get("/api/vacancies").json())["title"]
+
+
+def test_database_errors_do_not_show_personal_data():
+    """Ошибка базы уходит в журнал и в jobs.error: значений запроса (резюме, контакты) в ней нет."""
+    with SessionLocal() as db, pytest.raises(DBAPIError) as failed:
+        db.execute(text("INSERT INTO no_such_table VALUES (:resume)"), {"resume": "Королёв +7 916 000-00-67"})
+    assert "no_such_table" in str(failed.value) and "Королёв" not in str(failed.value)
+
+
+@pytest.mark.parametrize("field", ["title", "description", "requirement"])
+def test_null_character_is_a_bad_request_not_a_crash(client, field, caplog):
+    """PostgreSQL не хранит нулевой символ. Нашёл ZAP: сервер отвечал 500 и писал в журнал весь запрос."""
+    value = "тайна\x00"
+    body = {"title": "Повар", "description": "", "requirements": [{"text": "Опыт", "kind": "must"}]}
+    if field == "requirement":
+        body["requirements"][0]["text"] = value
+    else:
+        body[field] = value
+    r = client.post("/api/vacancies", json=body)
+    with SessionLocal() as db:
+        assert r.status_code == (422 if is_postgres(db) else 201), r.text
+    assert "тайна" not in caplog.text
+    assert client.get("/api/vacancies").status_code == 200
