@@ -91,9 +91,8 @@ describe('таблица кандидатов вакансии', () => {
     await toast('База занята')
   })
   it('пустая вакансия предлагает загрузить или найти на площадках', async () => {
-    const { user } = await openApp('#/v/v2')
     server.db.candidates = []
-    await openApp('#/v/v2')
+    const { user } = await openApp('#/v/v2')
     await heading('Кандидатов пока нет')
     await press(user, 'Найти на площадках')
     expect(await screen.findByRole('dialog', { name: 'Найти кандидатов на площадках' })).toBeInTheDocument()

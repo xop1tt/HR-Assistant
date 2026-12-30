@@ -6,6 +6,21 @@ import { server } from './server'
 // Чего нет в jsdom, но есть в браузере. Подмены минимальные: тесты проверяют поведение программы, а не вёрстку.
 configure({ asyncUtilTimeout: 4000 })
 
+// findBy, waitFor и действия пользователя возвращаются, как только экран нарисован. Эффекты этого экрана (подписки,
+// обработчики клавиш) React выполняет чуть позже, через setImmediate, и на загруженной машине тест его обгонял:
+// событие уходило до подписки. Поэтому ждём очередь React: сначала эффекты, потом отрисовку, которую они вызвали.
+// Берём настоящий setImmediate сейчас: в тестах с подменой времени он бы остановился.
+const nextTask = (globalThis as unknown as { setImmediate: (f: () => void) => void }).setImmediate
+const reactStep = () => new Promise<void>((done) => { nextTask(done) })
+configure(({ asyncWrapper }) => ({
+  asyncWrapper: (work) => asyncWrapper(async () => {
+    const result = await work()
+    await reactStep()
+    await reactStep()
+    return result
+  }),
+}))
+
 /** Переходы и перезагрузки страницы: jsdom их не выполняет, поэтому записываем. */
 export const page = {
   assigned: [] as string[], reloads: 0, onAssign: (_url: string) => {},
@@ -64,8 +79,9 @@ beforeEach(() => {
   vi.stubGlobal('fetch', server.fetch)
 })
 
-afterEach(() => {
+afterEach(async () => {
   cleanup()
+  await reactStep() // остаток работы React не должен выполняться после конца файла, когда window уже нет
   vi.useRealTimers()
   const unexpected = [...server.unexpected]
   page.assigned.length = 0
