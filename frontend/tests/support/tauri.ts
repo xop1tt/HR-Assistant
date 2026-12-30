@@ -35,7 +35,7 @@ export async function openPage(name: 'start' | 'settings', state: unknown, look?
   tauri.events.clear()
   tauri.answer = (cmd) => (cmd === 'get_state' ? state : undefined)
   const doc = new DOMParser().parseFromString(html[`../../../desktop/ui/${name}.html`] ?? '', 'text/html')
-  document.body.innerHTML = doc.body.innerHTML
+  document.body.replaceChildren(...doc.body.childNodes)
   document.title = doc.title
   Object.assign(window, { __HRA_LOOK__: look })
   vi.resetModules()

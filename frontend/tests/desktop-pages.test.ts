@@ -5,7 +5,7 @@ import { media } from './support/setup'
 import { openPage, tauri } from './support/tauri'
 
 // Страницы самой программы до рабочего места: стартовая и настройки (desktop/ui).
-afterEach(() => { document.body.innerHTML = ''; document.title = ''; delete document.documentElement.dataset.theme })
+afterEach(() => { document.body.replaceChildren(); document.title = ''; delete document.documentElement.dataset.theme })
 
 const button = (name: string | RegExp) => screen.getByRole('button', { name })
 const radio = (name: RegExp) => screen.getByRole<HTMLInputElement>('radio', { name })
