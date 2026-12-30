@@ -34,7 +34,8 @@ describe('адреса страниц', () => {
     // Старые адреса из закладок.
     ['#/users', { page: 'settings', section: 'users' }],
     ['#/ai', { page: 'settings', section: 'ai' }],
-    ['#/settings/system', { page: 'settings', section: 'about' }],
+    ['#/settings/system', { page: 'settings', section: 'updates' }],
+    ['#/settings/about', { page: 'settings', section: 'updates' }],
     ['#/settings/nope', { page: 'settings' }],
     // Подозрительные идентификаторы в адрес запроса не попадают.
     ['#/v/..%2f..', { page: 'today' }],

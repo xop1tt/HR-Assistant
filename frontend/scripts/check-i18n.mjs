@@ -92,7 +92,7 @@ for (const [id, ru] of ruDesk) {
   if (!same(inlined(ru.a), inlined(eng.a))) desk.push(`${id}: в переводе другие подсказки «@»`)
   for (const k of inlined(ru.a)) if (!ruHelp.has(k)) desk.push(`${id}: нет подсказки «@${k}»`)
   for (const [to, label] of a) {
-    if (to.startsWith('wiki:') || to === 'issues') continue
+    if (to.startsWith('wiki:') || to === 'issues' || to === 'source') continue
     if (to.startsWith('?')) { if (!ruDesk.has(to.slice(1))) desk.push(`${id}: нет ответа «${to}»`); continue }
     if (to.startsWith('page:')) { if (!pages.has(to.slice(5))) desk.push(`${id}: нет страницы «${to}»`); continue }
     if (!targets.has(to)) { desk.push(`${id}: нет настройки «${to}» в helpTargets.ts`); continue }

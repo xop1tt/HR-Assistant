@@ -238,9 +238,18 @@ describe('каркас программы', () => {
     await user.click(within(crumbs).getByRole('button', { name: 'Менеджер по продажам' }))
     await at('#/v/v1')
   })
+  it.each([['#/today', /Анна/], ['#/candidates', 'Кандидаты'], ['#/vacancies', 'Вакансии'], ['#/reports', 'Отчёты']])('%s: название раздела одно, строки над ним нет', async (hash, title) => {
+    await openApp(hash)
+    await heading(title)
+    expect(screen.queryByRole('navigation', { name: 'Вы здесь' })).toBeNull()
+  })
 })
 
 describe('уведомления', () => {
+  it.each(['#/today', '#/candidates', '#/v/v1', '#/v/v1/c/c1'])('%s: колокольчик в заголовке окна', async (hash) => {
+    await openApp(hash)
+    expect((await button(/^Уведомления: /)).closest('.titlebar')).not.toBeNull()
+  })
   it('собраны из данных; просмотренные больше не горят', async () => {
     Object.assign(server.db.budget, { warn: true, percent: 85, used_24h: 100 })
     const { user } = await openApp()

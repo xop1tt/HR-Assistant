@@ -8,6 +8,7 @@ export type Need = 'owner' | 'server' | 'local' | 'desktop'
 
 const SECTION_NEEDS: Partial<Record<SettingsSection, Need[]>> = {
   app: ['desktop'],
+  updates: ['desktop'],
   users: ['server', 'owner'],
   security: ['server', 'owner'],
   ai: ['owner'],

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 // Маршруты живут в location.hash, чтобы работали «назад», «вперёд» и ссылки внутри программы
 // без отдельной библиотеки и без настройки сервера.
-export type SettingsSection = 'appearance' | 'ai' | 'ai-limits' | 'sources' | 'users' | 'security' | 'data' | 'transfer' | 'app' | 'account' | 'help' | 'about'
+export type SettingsSection = 'appearance' | 'ai' | 'ai-limits' | 'sources' | 'users' | 'security' | 'data' | 'transfer' | 'app' | 'account' | 'help' | 'support' | 'updates'
 export type VacancyTab = 'candidates' | 'overview'
 export type Route =
   | { page: 'today' }
@@ -19,12 +19,12 @@ export type Route =
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/
 export const MAX_COMPARE = 5
-export const SECTIONS: SettingsSection[] = ['appearance', 'ai', 'ai-limits', 'sources', 'users', 'security', 'data', 'transfer', 'app', 'account', 'help', 'about']
+export const SECTIONS: SettingsSection[] = ['appearance', 'ai', 'ai-limits', 'sources', 'users', 'security', 'data', 'transfer', 'app', 'account', 'help', 'support', 'updates']
 
-// «#/settings/раздел/что-показать». «Состояние системы» переехало в «О программе»;
-// старый адрес открывает и пункт меню «Проверить обновления».
+// «#/settings/раздел/что-показать». Прежние «Состояние системы» и «О программе» ведут
+// в «Обновления»; адрес system открывает и пункт меню «Проверить обновления».
 function parseSettings(name: string | undefined, focus: string | undefined): Route {
-  if (name === 'system') return { page: 'settings', section: 'about' }
+  if (name === 'system' || name === 'about') return { page: 'settings', section: 'updates' }
   const section = SECTIONS.find((x) => x === name)
   if (!section) return { page: 'settings' }
   return focus && ID.test(focus) ? { page: 'settings', section, focus } : { page: 'settings', section }

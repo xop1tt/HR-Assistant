@@ -20,7 +20,6 @@ import { Users } from './Users'
 import { OrgView } from './Admin'
 import { SecuritySettings } from './Security'
 import { SourcesSettings } from './ResumeSources'
-import { SOURCE_LINK } from './TopBar'
 import { AccountSettings } from './Account'
 import { RadioCard, SetGroup, SetRow, Toggle } from './SettingsUI'
 import { CrashSettings } from './Crash'
@@ -32,13 +31,13 @@ const CHANNEL_NAME: Record<Channel, string> = { stable: tr('Стабильные
 
 // Настройки — окно поверх рабочего места с затемнённым фоном, как в Customers: слева разделы по категориям,
 // справа выбранный раздел с заголовком и кнопкой закрытия. Разделы для организации видит только владелец;
-// в режиме «на этом компьютере» нет пользователей. В настольной программе обновления есть у всех.
-type Group = 'me' | 'app' | 'org' | 'resumes' | 'support'
+// в режиме «на этом компьютере» нет пользователей. «Программа» и «Обновления» есть только в настольной программе.
+type Group = 'me' | 'app' | 'org' | 'resumes' | 'about'
 // subs — подразделы: раскрываются под разделом, пока он открыт, как в Customers. Первый открывается по умолчанию.
 type Sec = { id: SettingsSection; label: string; icon: IconName; group: Group; subs?: { id: SettingsSection; label: string }[] }
 
 // Есть у всех и всегда, поэтому открывается, если просят раздел, которого у человека нет ни одного.
-const ABOUT: Sec = { id: 'about', label: tr('О программе'), icon: 'code', group: 'support' }
+const SUPPORT: Sec = { id: 'support', label: tr('Поддержка'), icon: 'pulse', group: 'about' }
 
 export function sectionsFor(user: User): Sec[] {
   const all: Sec[] = [
@@ -52,8 +51,9 @@ export function sectionsFor(user: User): Sec[] {
     { id: 'sources', label: tr('Площадки с резюме'), icon: 'search', group: 'resumes' },
     { id: 'data', label: tr('Журнал и хранение резюме'), icon: 'shield', group: 'resumes' },
     { id: 'transfer', label: tr('Перенос на сервер'), icon: 'server', group: 'resumes' },
-    { id: 'help', label: tr('Помощь'), icon: 'help', group: 'support' },
-    ABOUT,
+    { id: 'help', label: tr('Помощь'), icon: 'help', group: 'about' },
+    SUPPORT,
+    { id: 'updates', label: tr('Обновления'), icon: 'refresh', group: 'about' },
   ]
   return all.filter((x) => !missing(user, x.id))
 }
@@ -63,7 +63,7 @@ const GROUPS: { id: Group; title: string }[] = [
   { id: 'app', title: tr('Приложение') },
   { id: 'org', title: tr('Организация') },
   { id: 'resumes', title: tr('Резюме') },
-  { id: 'support', title: tr('Поддержка') },
+  { id: 'about', title: tr('О программе') },
 ]
 
 export function SettingsModal({ user, section, focus, go, onClose, onChangePassword, onSignedOut, onUser }: {
@@ -71,7 +71,7 @@ export function SettingsModal({ user, section, focus, go, onClose, onChangePassw
   onChangePassword: () => void; onSignedOut: () => void; onUser: (u: User) => void
 }) {
   const secs = sectionsFor(user)
-  const item = secs.find((x) => x.id === section || x.subs?.some((s) => s.id === section)) ?? secs[0] ?? ABOUT
+  const item = secs.find((x) => x.id === section || x.subs?.some((s) => s.id === section)) ?? secs[0] ?? SUPPORT
   // Открытая страница: подраздел, если они есть, иначе сам раздел.
   const cur = item.subs?.find((x) => x.id === section) ?? item
   const ref = useRef<HTMLDivElement>(null)
@@ -93,7 +93,7 @@ export function SettingsModal({ user, section, focus, go, onClose, onChangePassw
     <SheetMode.Provider value="page">
       {cur.id === 'appearance' && <Sheet title={tr('Внешний вид')} onClose={onClose}><AppearanceSettings /></Sheet>}
       {cur.id === 'account' && <AccountSection user={user} onUser={onUser} onChangePassword={onChangePassword} onSignedOut={onSignedOut} />}
-      {cur.id === 'app' && <Sheet title={tr('Программа')} onClose={onClose}><ProgramSection onUpdates={() => open('about')} /></Sheet>}
+      {cur.id === 'app' && <Sheet title={tr('Программа')} onClose={onClose}><ProgramSection /></Sheet>}
       {cur.id === 'ai' && <AISettings view="models" onClose={onClose} />}
       {cur.id === 'ai-limits' && <AISettings view="limits" onClose={onClose} />}
       {cur.id === 'sources' && <SourcesSettings onClose={onClose} />}
@@ -104,12 +104,11 @@ export function SettingsModal({ user, section, focus, go, onClose, onChangePassw
       {cur.id === 'help' && <Sheet title={tr('Помощь')} onClose={onClose}>
         <Help user={user} focus={section === 'help' ? focus : undefined} go={go} query={query} onQuery={setQuery} onJump={setFrom} />
       </Sheet>}
-      {cur.id === 'about' && <Sheet title={tr('О программе')} onClose={onClose}>
-        <AboutSection />
-        {isDesktop() && <UpdatesBlock />}
-        <CrashSettings />
+      {cur.id === 'support' && <Sheet title={tr('Поддержка')} onClose={onClose}>
+        <SupportSection />
         <ConnectionWarning user={user} />
       </Sheet>}
+      {cur.id === 'updates' && <Sheet title={tr('Обновления')} onClose={onClose}><UpdatesBlock /></Sheet>}
     </SheetMode.Provider>
   )
   const panel = <div ref={content} className="settings-content" key={cur.id} tabIndex={-1} data-autofocus>{page}</div>
@@ -155,7 +154,7 @@ export function SettingsModal({ user, section, focus, go, onClose, onChangePassw
 
 // ---------- Программа: режим работы ----------
 // Настройки самой настольной программы. Команды уходят программе через desktopCommand.
-function ProgramSection({ onUpdates }: { onUpdates: () => void }) {
+function ProgramSection() {
   const desktop = useDesktop()
   // Черновик: null — не меняли, показываем то, что сохранено в программе.
   const [mode, setMode] = useState<'local' | 'server' | null>(null)
@@ -173,7 +172,7 @@ function ProgramSection({ onUpdates }: { onUpdates: () => void }) {
   if (!desktop) return <p className="muted" style={{ margin: 0 }}>{tr('Загрузка…')}</p>
   const urlLocked = lockedOf(desktop).server_url
   const locked = desktop.connecting || urlLocked
-  return <>
+  return (
     <SetGroup title={tr('Режим работы')}>
       {desktop.managed && <SetRow title={tr('Настройки администратора')} hint={tr('Часть настроек программы задаёт администратор компании: их нельзя изменить здесь.')} />}
       <SetRow anchor="mode" title={tr('Где хранятся данные')} info={HELP.mode} stack>
@@ -195,20 +194,10 @@ function ProgramSection({ onUpdates }: { onUpdates: () => void }) {
           {!desktop.connecting && <div style={{ marginTop: 8 }}><button className="btn sm" onClick={() => desktopCommand('retry')}>{tr('Повторить')}</button></div>}</div>}
       </SetRow>}
     </SetGroup>
-    <SetGroup title={tr('Обновления')}>
-      <SetRow title={tr`Версия ${desktop.app_version}`} hint={tr`Канал обновлений: ${CHANNEL_NAME[desktop.settings.channel]}`}>
-        <button className="btn" onClick={onUpdates}>{tr('Открыть обновления')}</button>
-      </SetRow>
-    </SetGroup>
-    {desktop.log_dir && <SetGroup title={tr('Поддержка')}>
-      <SetRow anchor="logs" title={tr('Журналы программы')} info={HELP.logs} hint={desktop.log_dir}>
-        <button className="btn" onClick={() => desktopCommand('logs')}>{tr('Папка журналов')}</button>
-      </SetRow>
-    </SetGroup>}
-  </>
+  )
 }
 
-// ---------- Обновления программы (в «О программе») ----------
+// ---------- Обновления: установленная версия, канал, проверка и установка ----------
 type UpdateDraft = Partial<Pick<DesktopSettings, 'channel' | 'auto_download' | 'auto_install' | 'check_on_start'>>
 type UpdateCommand = (c: 'check' | 'install', params?: Record<string, string | boolean>) => void
 const isReady = (d: DesktopState) => d.phase === 'ready' && Boolean(d.ready_version)
@@ -320,12 +309,12 @@ function UpdatesBlock() {
   const ready = isReady(desktop)
   const status = updateStatus(desktop, !notifyOnly)
   const notes = available?.notes?.replace(/^#+\s*/gm, '').replace(/\*\*/g, '')
-  return (
+  return <>
+    <SetGroup title={tr('AI-ассистент рекрутера')}>
+      <SetRow title={tr('Установленная версия')}><span className="srow-value">{desktop.app_version}</span></SetRow>
+    </SetGroup>
     <section className="set-block" data-set="updates" aria-labelledby="upd-h">
-      <div className="row between">
-        <h2 id="upd-h">{tr('Обновления программы')}<Info about={tr('Каналы обновлений')} text={HELP.channel} /></h2>
-        <span className="muted small">{tr`Установлена версия ${desktop.app_version}`}</span>
-      </div>
+      <h2 id="upd-h">{tr('Обновления программы')}<Info about={tr('Каналы обновлений')} text={HELP.channel} /></h2>
       <UpdateNotices desktop={desktop} />
       <ChannelPick value={values.channel} disabled={!on || lk.channel} tip={lk.channel ? MANAGED_HINT : undefined} onPick={setChannel} />
       {!notifyOnly && <UpdateToggles values={values} on={on} locked={lk} onChange={set} />}
@@ -342,7 +331,7 @@ function UpdatesBlock() {
         <Info about={tr('Откуда берутся обновления')} text={HELP.updateSource} />
       </p>
     </section>
-  )
+  </>
 }
 
 // Вход по паролю на адресе без HTTPS: браузер может не сохранить вход, а пароль идёт по сети открытым текстом.
@@ -354,17 +343,17 @@ function ConnectionWarning({ user }: { user: User }) {
   </p>
 }
 
-// ---------- О программе: версия, лицензия, исходный код ----------
-function AboutSection() {
+// ---------- Поддержка: журналы (только в программе) и отчёты о сбоях ----------
+function SupportSection() {
   const desktop = useDesktop()
-  return (
-    <SetGroup title={tr('AI-ассистент рекрутера')}>
-      {desktop && <SetRow title={tr('Версия')}><span className="srow-value">{desktop.app_version}</span></SetRow>}
-      <SetRow anchor="license" title={tr('Лицензия AGPL-3.0')} hint={tr('Исходный код открыт.')} info={HELP.license}>
-        <a className="btn" href={SOURCE_LINK} target="_blank" rel="noreferrer"><Icon name="code" />{tr('Исходный код на GitHub')}</a>
+  return <>
+    {desktop?.log_dir && <SetGroup anchor="logs" title={tr('Журналы программы')} info={HELP.logs}>
+      <SetRow title={tr('Где лежат журналы')} hint={desktop.log_dir}>
+        <button className="btn" onClick={() => desktopCommand('logs')}>{tr('Папка журналов')}</button>
       </SetRow>
-    </SetGroup>
-  )
+    </SetGroup>}
+    <CrashSettings />
+  </>
 }
 
 function AccountSection({ user, onUser, onChangePassword, onSignedOut }: {

@@ -1176,11 +1176,14 @@ html:not(.has-bg) .topbar { background: var(--bg); }
 .app-body:has(> .shell) { overflow: hidden; }
 /* Слои поверх страницы начинаются под заголовком: окно можно двигать и закрыть, пока они открыты. */
 :root:has(.titlebar) { --tb: 44px; }
-.titlebar { flex: none; height: 44px; display: flex; align-items: center; gap: 12px; padding: 0 0 0 14px; background: var(--rail); border-bottom: 1px solid var(--line);
+/* Выше слоёв страницы (настройки, мастер), но ниже подтверждений: список уведомлений открывается поверх содержимого. */
+.titlebar { position: relative; z-index: 45; flex: none; height: 44px; display: flex; align-items: center; gap: 12px; padding: 0 0 0 14px; background: var(--rail); border-bottom: 1px solid var(--line);
   user-select: none; -webkit-app-region: drag; app-region: drag; }
-.titlebar button { -webkit-app-region: no-drag; app-region: no-drag; }
+.titlebar button, .titlebar .menu { -webkit-app-region: no-drag; app-region: no-drag; }
 .tb-side { flex: 1 1 0; min-width: 0; display: flex; align-items: center; height: 100%; }
-.tb-side.end { justify-content: flex-end; }
+.tb-side.end { justify-content: flex-end; gap: 6px; }
+.tb-side.end > .menu:last-child { margin-right: 14px; }
+.titlebar .badge-dot { box-shadow: 0 0 0 2px var(--rail); }
 .tb-center { flex: 0 1 560px; min-width: 200px; display: flex; }
 .tb-center:empty { flex-basis: 0; min-width: 0; }
 .titlebar .search-btn { flex: 1; width: auto; border-radius: 15px; padding: 0 10px 0 12px; }

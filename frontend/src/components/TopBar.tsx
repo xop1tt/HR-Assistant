@@ -46,8 +46,9 @@ function CrumbItem({ crumb, last, go }: { crumb: Crumb; last: boolean; go: (r: R
   return <span className="cur" aria-current={last ? 'page' : undefined}>{label}</span>
 }
 
-// Верхняя панель страницы: где я (хлебные крошки) и уведомления.
-export function TopBar({ user, crumbs, go }: { user: User; crumbs: Crumb[]; go: (r: Route) => void }) {
+// Полоса над страницей: где я (хлебные крошки). Крошек нет — нет и полосы: разделу хватает своего заголовка.
+export function TopBar({ crumbs, go }: { crumbs: Crumb[]; go: (r: Route) => void }) {
+  if (!crumbs.length) return null
   return (
     <header className="topbar no-print">
       <nav className="crumbs" aria-label={tr('Вы здесь')}>
@@ -55,17 +56,16 @@ export function TopBar({ user, crumbs, go }: { user: User; crumbs: Crumb[]; go: 
           {keyed(crumbs, (c) => c.label).map(({ key, item }) => <li key={key}><CrumbItem crumb={item} last={item === crumbs.at(-1)} go={go} /></li>)}
         </ol>
       </nav>
-      <Notifications go={go} admin={user.role === 'admin'} />
     </header>
   )
 }
 
-// ---------- Уведомления: собираются из реальных данных, ничего не выдумываем ----------
+// ---------- Уведомления (колокольчик в заголовке окна): собираются из реальных данных, ничего не выдумываем ----------
 type Note = { id: string; icon: IconName; tone: string; title: string; text: string; to: Route
   // Сколько всего (кандидатов, ошибок): просмотренное уведомление снова новое, только если стало больше.
   n: number }
 
-function Notifications({ go, admin }: { go: (r: Route) => void; admin: boolean }) {
+export function Notifications({ go, admin }: { go: (r: Route) => void; admin: boolean }) {
   const [today, setToday] = useState<Today | null>(null)
   const [budget, setBudget] = useState<AIBudget | null>(null)
   useEffect(() => {
