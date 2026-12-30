@@ -69,7 +69,7 @@ def ensure_settings_row(db: Session, org: str) -> AISettings:
     """Настройки ИИ организации; если их ещё нет — создать со значениями по умолчанию."""
     row = get_settings_row(db, org)
     if row is None:
-        row = AISettings(organization_id=org, preset="balanced", roles={}, prices={},
+        row = AISettings(organization_id=org, preset="economy", roles={}, prices={},
                          monthly_budget=0, user_daily_limit=0, warn_percent=80)
         db.add(row)
         db.flush()

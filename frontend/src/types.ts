@@ -184,6 +184,15 @@ export interface AIUsage {
   month: string; total: Omit<AIUsageRow, 'key'>
   by_model: AIUsageRow[]; by_task: AIUsageRow[]; by_user: AIUsageRow[]; by_day: AIUsageRow[]
 }
+export interface AIPricingRequest { id: string; tokens_in: number; tokens_out: number }
+export interface AIPricingModel {
+  model: string; provider?: string; in: number; out: number; url?: string
+  role?: AIRole; source?: 'entered' | 'reference' | 'unknown'; costs: Record<string, number> | null
+}
+export interface AIPricing {
+  checked: string; approximate: boolean; preset: AIPreset; analysis_role: AIRole
+  requests: AIPricingRequest[]; reference: AIPricingModel[]; selected: AIPricingModel[]
+}
 
 // Этап 8: аналитика найма.
 export interface Funnel { uploaded: number; analyzed: number; decided: number; invited: number }
