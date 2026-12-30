@@ -356,7 +356,7 @@ def local_login(token: str, db: Annotated[Session, Depends(get_db)]):
     """Вход настольной программы в свой локальный движок. Токен знает только программа,
     он меняется при каждом запуске; в серверном режиме адрес не работает."""
     s = get_settings()
-    if not s.local_mode or not s.local_token or not hmac.compare_digest(token, s.local_token):
+    if not s.local_mode or not s.local_token or not hmac.compare_digest(token.encode(), s.local_token.encode()):
         raise HTTPException(404, "Not Found")
     user = _local_owner(db)
     response = RedirectResponse("/", status_code=303)

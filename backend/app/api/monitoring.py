@@ -54,7 +54,8 @@ def prometheus(db: Annotated[Session, Depends(get_db)], authorization: Annotated
     token = get_settings().metrics_token
     if not token:
         raise HTTPException(404, "Not Found")
-    if not hmac.compare_digest(authorization, f"Bearer {token}"):
+    # Сравниваем байты: compare_digest над строкой с не-ASCII символами бросает TypeError (был бы 500 без входа).
+    if not hmac.compare_digest(authorization.encode(), f"Bearer {token}".encode()):
         raise HTTPException(401, "Нужен токен метрик")
     q = _queue(db)
     lines = [
