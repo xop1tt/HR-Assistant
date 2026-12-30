@@ -1,0 +1,7 @@
+# Уязвимости, которые программу не затрагивают. Их читают osv-scanner и OpenSSF Scorecard (проверка Vulnerabilities).
+# Те же причины записаны в .vex/hr-assistant.openvex.json и в шаге pip-audit (workflow CI). Когда срок выйдет,
+# сканер снова покажет уязвимость: пересмотрите её или уберите запись, если вышло исправление.
+[[IgnoredVulns]]
+id = "GHSA-rr9w-vmjp-9cg9"
+ignoreUntil = 2027-04-01
+reason = "Ошибка в ImageMath, а программа его не вызывает: это стережёт backend/tests/test_pillow_usage.py. Исправленной Pillow пока нет."
