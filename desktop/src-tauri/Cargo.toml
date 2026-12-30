@@ -20,7 +20,7 @@ tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["time"] }
+tokio = { version = "1", features = ["fs", "io-util", "time"] }
 url = "2"
 semver = "1"
 # TLS на rustls с ring: без aws-lc и cmake.
@@ -32,6 +32,28 @@ getrandom = "0.4"
 # Политика администратора в реестре (HKLM/HKCU\SOFTWARE\Policies\HR Assistant). Уже есть в дереве зависимостей.
 [target.'cfg(windows)'.dependencies]
 windows-registry = "0.101"
+
+# Проверки clippy и rustc в CI (job desktop и rust-lint) идут с -D warnings: любое замечание останавливает сборку.
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+# Команды Tauri получают AppHandle, State и строки по значению: так требует #[tauri::command].
+needless_pass_by_value = "allow"
+# Библиотека внутренняя: разделы «Errors», «Panics» и #[must_use] в документации никто не читает.
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+# Комментарии на русском, обратные кавычки вокруг каждого имени только мешают читать.
+doc_markdown = "allow"
+# Настройки и политика — это наборы независимых переключателей.
+struct_excessive_bools = "allow"
 
 [profile.release]
 codegen-units = 1

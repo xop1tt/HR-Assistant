@@ -110,7 +110,7 @@ class Connector:
         """Кто вошёл: {"employer": ..., "manager": ..., ...}. Бросает SourceError, если это не работодатель."""
         raise NotImplementedError
 
-    def access(self, token: str, account: dict) -> dict:
+    def access(self, token: str, account: dict) -> dict:  # noqa: ARG002
         """Что доступно учётной записи: {"search": bool | None, "view": bool | None, "limit": str}."""
         return {}
 
@@ -177,8 +177,8 @@ def clean(value) -> str:
     if value is None:
         return ""
     text = str(value)
-    text = re.sub(r"<\s*(br|/p|/li|/div)\s*/?>", "\n", text, flags=re.I)
-    text = re.sub(r"<[^>]+>", "", text)
+    text = re.sub(r"<\s*(br|/p|/li|/div)\s*/?>", "\n", text, flags=re.IGNORECASE)
+    text = re.sub(r"<[^<>]+>", "", text)
     text = html.unescape(text)
     lines = [re.sub(r"[ \t ]+", " ", ln).strip() for ln in text.splitlines()]
     return "\n".join(ln for ln in lines if ln)

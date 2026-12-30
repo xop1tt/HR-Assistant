@@ -1,5 +1,3 @@
 # Настройки cargo audit (job «Rust» в security.yml). Исключения — те же, что в deny.toml, с причинами там.
 [advisories]
-ignore = [
-    "RUSTSEC-2026-0724", # zbus 5, только Linux через плагины tauri; исправление лишь в zbus 6
-]
+ignore = []

@@ -1,6 +1,6 @@
 name: Security
 # Проверки безопасности кода, зависимостей, образов Docker и самих workflow. Что проверяется и почему
-# выбраны такие пороги — docs/SECURITY_AUDIT.md, раздел «Проверки в CI».
+# выбраны такие пороги — wiki, «Аудит безопасности», раздел «Проверки в CI».
 #
 # Порог: сборка падает только на находках, которые надо чинить до слияния (известная уязвимость
 # с исправлением, нарушение своих правил, опасная настройка workflow). Всё остальное — отчёт SARIF
@@ -53,7 +53,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: { python-version: "3.13" }
       - name: Установить инструменты
-        run: python -m pip install "bandit[sarif]==1.9.4" "pip-audit==2.10.1"
+        run: "python -m pip install --only-binary :all: --require-hashes -r .github/requirements/python-audit.txt"
       - name: Bandit — ошибка на средней и высокой серьёзности
         # -ll -ii: средняя и высокая серьёзность при средней и высокой уверенности. Низкие (например,
         # «subprocess импортирован») — шум для этого кода; они в полном отчёте ниже.
@@ -61,7 +61,9 @@ jobs:
       - name: Bandit — полный отчёт
         if: always()
         # -s B404: «импортирован subprocess» — не находка, а напоминание; сами вызовы (B603/B607) проверяются.
-        run: bandit -r backend/app desktop/engine scripts -x scripts/semgrep -s B404 -f sarif -o bandit.sarif --exit-zero
+        # i18n_en.py — словарь переводов: B105 принимает фразы со словом «ключ» за пароли, а отчёт SARIF
+        # на таком длинном словаре падает (bandit 1.9.4).
+        run: bandit -r backend/app desktop/engine scripts -x scripts/semgrep,backend/app/i18n_en.py -s B404 -f sarif -o bandit.sarif --exit-zero
       - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         if: always() && env.UPLOAD_SARIF == 'true' && hashFiles('bandit.sarif') != ''
         with: { sarif_file: bandit.sarif, category: bandit }
@@ -74,6 +76,7 @@ jobs:
         run: |
           pip-audit --strict --progress-spinner off -r backend/requirements-lock.txt --ignore-vuln GHSA-rr9w-vmjp-9cg9
           pip-audit --strict --progress-spinner off -r desktop/engine/requirements.txt
+          pip-audit --strict --progress-spinner off -r backend/fuzz/requirements.txt
 
   semgrep:
     name: Semgrep
@@ -87,7 +90,10 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: { python-version: "3.13" }
-      - run: python -m pip install "semgrep==1.190.0"
+      - name: Установить Semgrep
+        # --no-deps: в semgrep.txt уже все пакеты, а mcp и wcmatch новее, чем разрешает сам Semgrep (в старых
+        # уязвимости, причины в .github/requirements/semgrep.overrides). Без него pip отказывается ставить этот набор.
+        run: "python -m pip install --only-binary :all: --no-deps --require-hashes -r .github/requirements/semgrep.txt"
       - name: Тесты своих правил
         run: semgrep --test scripts/semgrep/
       - name: Свои правила — ошибка на любом срабатывании
@@ -142,9 +148,9 @@ jobs:
       - name: Установить cargo-deny и cargo-audit (с проверкой контрольных сумм)
         working-directory: ${{ runner.temp }}
         run: |
-          curl -sSfL -o deny.tgz "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_VERSION}/cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          curl --proto '=https' -sSfL -o deny.tgz "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_VERSION}/cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl.tar.gz"
           echo "${CARGO_DENY_SHA256}  deny.tgz" | sha256sum -c -
-          curl -sSfL -o audit.tgz "https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv${CARGO_AUDIT_VERSION}/cargo-audit-x86_64-unknown-linux-musl-v${CARGO_AUDIT_VERSION}.tgz"
+          curl --proto '=https' -sSfL -o audit.tgz "https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv${CARGO_AUDIT_VERSION}/cargo-audit-x86_64-unknown-linux-musl-v${CARGO_AUDIT_VERSION}.tgz"
           echo "${CARGO_AUDIT_SHA256}  audit.tgz" | sha256sum -c -
           mkdir -p bin
           tar -xzf deny.tgz --strip-components=1 -C bin "cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl/cargo-deny"
@@ -171,7 +177,7 @@ jobs:
       - name: Установить Trivy (с проверкой контрольной суммы)
         working-directory: ${{ runner.temp }}
         run: |
-          curl -sSfL -o trivy.tgz "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl --proto '=https' -sSfL -o trivy.tgz "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
           echo "${TRIVY_SHA256}  trivy.tgz" | sha256sum -c -
           mkdir -p bin && tar -xzf trivy.tgz -C bin trivy
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
@@ -218,7 +224,7 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: { python-version: "3.13" }
-      - run: python -m pip install "zizmor==1.33.1"
+      - run: "python -m pip install --only-binary :all: --require-hashes -r .github/requirements/zizmor.txt"
       - name: zizmor — опасные настройки workflow
         # Инъекции в run:, опасные триггеры, лишние права токена, незакреплённые actions, утечка
         # учётных данных checkout. Ошибка на средней и высокой серьёзности.
@@ -236,7 +242,7 @@ jobs:
       - name: actionlint — ошибки в workflow и скриптах run (shellcheck)
         working-directory: ${{ runner.temp }}
         run: |
-          curl -sSfL -o actionlint.tgz "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl --proto '=https' -sSfL -o actionlint.tgz "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
           echo "${ACTIONLINT_SHA256}  actionlint.tgz" | sha256sum -c -
           tar -xzf actionlint.tgz actionlint
           cd "$GITHUB_WORKSPACE" && "$RUNNER_TEMP/actionlint" -color

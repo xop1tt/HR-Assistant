@@ -4,6 +4,7 @@ import pickle
 import ssl
 import subprocess
 import xml.etree.ElementTree as ET
+from typing import Annotated
 
 import httpx
 from sqlalchemy import text
@@ -11,19 +12,19 @@ from sqlalchemy import text
 
 # ruleid: hra-endpoint-without-auth
 @router.get("/api/secret")
-def leak(db: Session = Depends(get_db)):
+def leak(db: Annotated[Session, Depends(get_db)]):
     return db.query(Candidate).all()
 
 
 # ok: hra-endpoint-without-auth
 @router.get("/api/candidates")
-def ok_list(c: Ctx = Depends(ctx)):
+def ok_list(c: Annotated[Ctx, Depends(ctx)]):
     return []
 
 
 # ok: hra-endpoint-without-auth
 @router.delete("/api/vacancies/{vid}")
-def ok_delete(vid: str, c: Ctx = Depends(admin_ctx)):
+def ok_delete(vid: str, c: Annotated[Ctx, Depends(admin_ctx)]):
     return None
 
 

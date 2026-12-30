@@ -46,11 +46,12 @@ def _frames(exc: BaseException) -> list[str]:
 def report(kind: str, exc: BaseException) -> dict:
     """kind: api — запрос, job — фоновая задача, start — движок не запустился или упал."""
     frames = _frames(exc)
-    cur: BaseException | None = exc
+    cur = exc
     for _ in range(CHAIN - 1):
-        cur = cur.__cause__ or (None if cur.__suppress_context__ else cur.__context__)
-        if cur is None:
+        prev = cur.__cause__ or (None if cur.__suppress_context__ else cur.__context__)
+        if prev is None:
             break
+        cur = prev
         frames += [f"caused by {_name(cur)}", *_frames(cur)]
     return {"kind": kind, "version": current_version(), "type": _name(exc), "frames": frames,
             "os": f"{platform.system()} {platform.release()} {platform.machine()}"}

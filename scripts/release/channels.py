@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Какой релиз публикуется в каждом канале. Вход: JSON списка релизов из GitHub API.
+"""Какой релиз публикуется в каждом канале. На входе (stdin) JSON списка релизов из GitHub API.
 
 Вывод: строки «<канал> <тег>». stable — самая новая стабильная версия; beta — самая новая
 из всех (бета-пользователи получают и стабильный релиз, если он новее последней беты).
@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from release import Version  # noqa: E402
+from release import Version
 
 NEEDED = {"update.json"}  # манифест настольной программы
 
@@ -20,7 +20,7 @@ def pick(releases: list[dict]) -> dict[str, str]:
     for r in releases:
         v = Version.parse(r.get("tag_name", ""))
         names = {a.get("name") for a in r.get("assets", [])}
-        if v is None or r.get("draft") or not NEEDED <= names:
+        if v is None or r.get("draft") or not names >= NEEDED:
             continue
         if v.stable == bool(r.get("prerelease")):
             continue  # пометка pre-release не совпадает с номером версии: такой релиз не раздаём
@@ -42,9 +42,9 @@ def placeholder(repo: str) -> dict:
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "--placeholder":
+    if sys.argv[1:2] == ["--placeholder"]:
         print(json.dumps(placeholder(sys.argv[2]), indent=2))
         sys.exit(0)
-    data = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    data = json.loads(sys.stdin.buffer.read())
     for channel, tag in pick(data).items():
         print(channel, tag)

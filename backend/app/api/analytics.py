@@ -5,11 +5,13 @@
 """
 import statistics
 from collections import Counter, defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 
+from ..i18n import tr
 from ..models import AIUsage, AuditEvent, Candidate, Organization, User, Vacancy
 from ..services import ai_settings
 from .deps import Ctx, _aware, ctx
@@ -43,10 +45,10 @@ def _funnel(cands) -> dict:
 
 
 @router.get("/reports/analytics")
-def analytics(days: int = 30, vacancy_id: str | None = None, c: Ctx = Depends(ctx)):
+def analytics(c: Annotated[Ctx, Depends(ctx)], days: int = 30, vacancy_id: str | None = None):  # noqa: C901, PLR0912
     if days not in PERIODS:
         raise HTTPException(422, "Период: 7, 30, 90, 365 дней или 0 — за всё время")
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     since = now - timedelta(days=days) if days else None
     vacancies = {v.id: v for v in c.db.scalars(select(Vacancy).where(Vacancy.organization_id == c.org))}
     if vacancy_id and vacancy_id not in vacancies:
@@ -60,7 +62,7 @@ def analytics(days: int = 30, vacancy_id: str | None = None, c: Ctx = Depends(ct
     users = {u.id: u.name or u.email for u in c.db.scalars(select(User).where(User.organization_id == c.org))}
 
     # Матрица «рекомендация ИИ × решение рекрутера».
-    matrix = {r: {d: 0 for d in DECISIONS} for r in RECS}
+    matrix = {r: dict.fromkeys(DECISIONS, 0) for r in RECS}
     for x in cands:
         a = x.latest_analysis
         if x.decision in DECISIONS and a and a.recommendation in RECS:
@@ -72,10 +74,10 @@ def analytics(days: int = 30, vacancy_id: str | None = None, c: Ctx = Depends(ct
         # Рекрутер видит в разбивке только себя, владелец — всех.
         if x.decision and x.decided_by and (c.user.role == "admin" or x.decided_by == c.user.id):
             by_user[x.decided_by].append(x)
-    recruiters = []
+    recruiters: list[dict] = []
     for uid, items in by_user.items():
-        n, r = _agreement(items)
-        recruiters.append({"name": users.get(uid, "удалённый пользователь"), "decided": len(items),
+        _, r = _agreement(items)
+        recruiters.append({"name": users.get(uid, tr("удалённый пользователь")), "decided": len(items),
                            "agreement_rate": r, "median_hours": _median_hours(items)})
     recruiters.sort(key=lambda x: -x["decided"])
 
@@ -90,7 +92,7 @@ def analytics(days: int = 30, vacancy_id: str | None = None, c: Ctx = Depends(ct
                 reasons[e.object_id] = (e.details or {}).get("reason") or "none"
     reject_reasons = Counter(reasons.get(cid, "none") for cid in rejected)
 
-    per_vacancy = []
+    per_vacancy: list[dict] = []
     if not vacancy_id:
         groups: dict[str, list] = defaultdict(list)
         for x in cands:
@@ -101,7 +103,7 @@ def analytics(days: int = 30, vacancy_id: str | None = None, c: Ctx = Depends(ct
                                 "agreement_rate": r, "median_hours": _median_hours(items)})
         per_vacancy.sort(key=lambda x: -x["uploaded"])
 
-    out = {
+    out: dict = {
         "days": days,
         "funnel": _funnel(cands),
         "agreement": {"decided": decided_n, "rate": rate, "matrix": matrix},
@@ -114,7 +116,7 @@ def analytics(days: int = 30, vacancy_id: str | None = None, c: Ctx = Depends(ct
     }
     if c.user.role == "admin":
         out["spend"] = _spend(c, since, cands, vacancy_id)
-        org = c.db.get(Organization, c.org)
+        org = c.db.get_one(Organization, c.org)
         due = None
         if org.retention_days:
             cutoff = now - timedelta(days=org.retention_days) + timedelta(days=7)
@@ -135,7 +137,7 @@ def _spend(c: Ctx, since, cands, vacancy_id: str | None) -> dict:
     if vacancy_id:
         ids = {x.id for x in cands}
         rows = [r for r in rows if r.candidate_id in ids]
-    months: Counter = Counter()
+    months: dict[str, float] = defaultdict(float)
     for r in rows:
         months[_aware(r.created_at).strftime("%Y-%m")] += r.cost
     # Последние шесть месяцев подряд, включая пустые, чтобы на графике не было дыр.
@@ -156,6 +158,6 @@ def _spend(c: Ctx, since, cands, vacancy_id: str | None) -> dict:
         "total": round(total, 2),
         "per_candidate": round(total / analyzed, 2) if analyzed else None,
         "by_month": [{"month": k, "cost": round(months.get(k, 0.0), 2)} for k in reversed(keys)],
-        "by_model": sorted(({"model": k, **{**v, "cost": round(v["cost"], 2)}} for k, v in by_model.items()),
+        "by_model": sorted(({"model": k, **v, "cost": round(v["cost"], 2)} for k, v in by_model.items()),
                            key=lambda x: -x["cost"]),
     }

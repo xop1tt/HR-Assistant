@@ -17,7 +17,7 @@ _applied = False
 
 def use_system_certificates() -> bool:
     """Включить проверку сертификатов по системному хранилищу, если это задано настройкой. Идемпотентно."""
-    global _applied
+    global _applied  # noqa: PLW0603
     if _applied or not get_settings().system_certificates:
         return _applied
     try:

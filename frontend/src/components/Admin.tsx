@@ -1,4 +1,8 @@
+import { LOCALE, tr } from '../i18n'
+import { HELP } from '../help'
+import { Info } from './Info'
 import { useEffect, useState } from 'react'
+import { useLater } from '../later'
 import { api } from '../api'
 import { useUnsaved } from './Unsaved'
 import type { Analytics, AuditEvent, Decision, Recommendation, User } from '../types'
@@ -10,34 +14,34 @@ import { Icon } from './Icon'
 const REASON_LABEL: Record<string, string> = Object.fromEntries(REJECT_REASONS.map((r) => [r.id, r.label.toLowerCase()]))
 
 const ACTIONS: Record<string, string> = {
-  'auth.login': 'Вход', 'auth.password_change': 'Смена пароля', 'organization.create': 'Создана организация',
-  'organization.update': 'Изменены настройки', 'user.create': 'Добавлен пользователь', 'user.update': 'Изменён пользователь',
-  'vacancy.create': 'Создана вакансия', 'vacancy.update': 'Изменена вакансия', 'vacancy.delete': 'Удалена вакансия',
-  'vacancy.reanalyze': 'Повторный анализ', 'vacancy.export': 'Экспорт матрицы', 'candidate.upload': 'Загружены резюме',
-  'candidate.download': 'Скачан файл резюме', 'candidate.decision': 'Решение по кандидату', 'candidate.consent': 'Согласие кандидата',
-  'candidate.export': 'Выгрузка данных кандидата', 'candidate.delete': 'Удалён кандидат', 'candidate.reanalyze': 'Повторный анализ',
-  'ai.settings': 'Изменены настройки ИИ', 'ai.provider_add': 'Добавлен провайдер ИИ', 'ai.provider_update': 'Изменён провайдер ИИ',
-  'ai.provider_delete': 'Удалён провайдер ИИ', 'candidate.second_opinion': 'Второе мнение ИИ', 'vacancy.summary': 'Сводка ИИ по вакансии',
-  'user.invite': 'Создано приглашение', 'user.invite_accept': 'Принято приглашение', 'user.invite_revoke': 'Отозвано приглашение',
-  'org.import': 'Импорт данных', 'org.transfer': 'Перенос данных на сервер', 'user.background': 'Изменён фон интерфейса',
-  'candidate.view': 'Просмотр карточки кандидата', 'auth.logout_all': 'Выход на всех устройствах',
-  'auth.password_expired': 'Истёк срок пароля', 'user.sessions_end': 'Завершены сеансы пользователя',
-  'organization.security': 'Изменена политика безопасности', 'audit.export': 'Выгрузка журнала',
-  'candidate.chat': 'Вопрос ИИ по резюме', 'candidate.chat_clear': 'Очищен чат по резюме', 'user.profile': 'Изменена учётная запись',
-  'user.avatar': 'Изменено фото', 'auth.local_setup': 'Настроена учётная запись', 'auth.password_recover': 'Пароль восстановлен по коду',
-  'auth.recovery_code': 'Выпущен новый код восстановления',
+  'auth.login': tr('Вход'), 'auth.password_change': tr('Смена пароля'), 'organization.create': tr('Создана организация'),
+  'organization.update': tr('Изменены настройки'), 'user.create': tr('Добавлен пользователь'), 'user.update': tr('Изменён пользователь'),
+  'vacancy.create': tr('Создана вакансия'), 'vacancy.update': tr('Изменена вакансия'), 'vacancy.delete': tr('Удалена вакансия'),
+  'vacancy.reanalyze': tr('Повторный анализ'), 'vacancy.export': tr('Экспорт матрицы'), 'candidate.upload': tr('Загружены резюме'),
+  'candidate.download': tr('Скачан файл резюме'), 'candidate.decision': tr('Решение по кандидату'), 'candidate.consent': tr('Согласие кандидата'),
+  'candidate.export': tr('Выгрузка данных кандидата'), 'candidate.delete': tr('Удалён кандидат'), 'candidate.reanalyze': tr('Повторный анализ'),
+  'ai.settings': tr('Изменены настройки ИИ'), 'ai.provider_add': tr('Добавлен провайдер ИИ'), 'ai.provider_update': tr('Изменён провайдер ИИ'),
+  'ai.provider_delete': tr('Удалён провайдер ИИ'), 'candidate.second_opinion': tr('Второе мнение ИИ'), 'vacancy.summary': tr('Сводка ИИ по вакансии'),
+  'user.invite': tr('Создано приглашение'), 'user.invite_accept': tr('Принято приглашение'), 'user.invite_revoke': tr('Отозвано приглашение'),
+  'org.import': tr('Импорт данных'), 'org.transfer': tr('Перенос данных на сервер'), 'user.background': tr('Изменён фон интерфейса'),
+  'candidate.view': tr('Просмотр карточки кандидата'), 'auth.logout_all': tr('Выход на всех устройствах'),
+  'auth.password_expired': tr('Истёк срок пароля'), 'user.sessions_end': tr('Завершены сеансы пользователя'),
+  'organization.security': tr('Изменена политика безопасности'), 'audit.export': tr('Выгрузка журнала'),
+  'candidate.chat': tr('Вопрос ИИ по резюме'), 'candidate.chat_clear': tr('Очищен чат по резюме'), 'user.profile': tr('Изменена учётная запись'),
+  'user.avatar': tr('Изменено фото'), 'auth.local_setup': tr('Настроена учётная запись'), 'auth.password_recover': tr('Пароль восстановлен по коду'),
+  'auth.recovery_code': tr('Выпущен новый код восстановления'),
 }
 
-const PERIODS = [{ d: 7, l: '7 дней' }, { d: 30, l: '30 дней' }, { d: 90, l: '90 дней' }, { d: 365, l: 'Год' }, { d: 0, l: 'Всё время' }]
+const PERIODS = [{ d: 7, l: tr('7 дней') }, { d: 30, l: tr('30 дней') }, { d: 90, l: tr('90 дней') }, { d: 365, l: tr('Год') }, { d: 0, l: tr('Всё время') }]
 const RECS: { id: Recommendation; label: string }[] = [
-  { id: 'good', label: 'ИИ: рекомендован' }, { id: 'mid', label: 'ИИ: под вопросом' }, { id: 'bad', label: 'ИИ: не рекомендован' },
+  { id: 'good', label: tr('ИИ: рекомендован') }, { id: 'mid', label: tr('ИИ: под вопросом') }, { id: 'bad', label: tr('ИИ: не рекомендован') },
 ]
-const DECS: { id: Decision; label: string }[] = [{ id: 'invite', label: 'Интервью' }, { id: 'reserve', label: 'Резерв' }, { id: 'reject', label: 'Отказ' }]
+const DECS: { id: Decision; label: string }[] = [{ id: 'invite', label: tr('Интервью') }, { id: 'reserve', label: tr('Резерв') }, { id: 'reject', label: tr('Отказ') }]
 const AGREE: Record<Recommendation, Decision> = { good: 'invite', mid: 'reserve', bad: 'reject' }
 
 const pct = (x: number | null) => (x === null ? '—' : `${Math.round(x * 100)}%`)
-const hours = (h: number | null) => h === null ? '—' : h < 48 ? `${h.toLocaleString('ru-RU')} ч` : `${Math.round(h / 24)} дн.`
-const monthLabel = (m: string) => new Date(m + '-01').toLocaleString('ru-RU', { month: 'short' }).replace('.', '')
+const hours = (h: number | null) => h === null ? '—' : h < 48 ? tr`${h.toLocaleString(LOCALE)} ч` : tr`${Math.round(h / 24)} дн.`
+const monthLabel = (m: string) => new Date(m + '-01').toLocaleString(LOCALE, { month: 'short' }).replace('.', '')
 
 // Раздел «Отчёты»: аналитика найма. Журнал действий и срок хранения — в «Настройки → Журнал и хранение».
 export function Reports({ me, vacancies, onOpenData }: { me: User; vacancies: { id: string; title: string }[]; onOpenData: () => void }) {
@@ -45,8 +49,8 @@ export function Reports({ me, vacancies, onOpenData }: { me: User; vacancies: { 
   return (
     <div className="page">
       <div className="page-title">
-        <div><h1>Отчёты</h1><div className="sub">Воронка решений, скорость, согласие с ИИ и расходы</div></div>
-        {admin && <div className="page-actions"><button className="btn" onClick={onOpenData}><Icon name="shield" />Журнал и хранение резюме</button></div>}
+        <div><h1>{tr('Отчёты')}</h1></div>
+        {admin && <div className="page-actions"><button className="btn" onClick={onOpenData}><Icon name="shield" />{tr('Журнал и хранение резюме')}</button></div>}
       </div>
       <div className="panel-card body stack" style={{ padding: '18px 20px' }}><AnalyticsView admin={admin} vacancies={vacancies} /></div>
     </div>
@@ -65,66 +69,65 @@ function AnalyticsView({ admin, vacancies }: { admin: boolean; vacancies: { id: 
 
   return <>
     <div className="row an-filters">
-      <div className="period" role="radiogroup" aria-label="Период">
+      <div className="period" role="radiogroup" aria-label={tr('Период')}>
         {PERIODS.map((p) => <button key={p.d} role="radio" aria-checked={days === p.d} className={days === p.d ? 'on' : ''} onClick={() => setDays(p.d)}>{p.l}</button>)}
       </div>
-      <select aria-label="Вакансия" value={vid} onChange={(e) => setVid(e.target.value)}>
-        <option value="">Все вакансии</option>
+      <select aria-label={tr('Вакансия')} value={vid} onChange={(e) => setVid(e.target.value)}>
+        <option value="">{tr('Все вакансии')}</option>
         {vacancies.map((v) => <option key={v.id} value={v.id}>{v.title}</option>)}
       </select>
     </div>
     {error && <p className="error-box" role="alert">{error}</p>}
-    {!data ? <div className="empty">Загрузка…</div> : data.funnel.uploaded === 0 ? (
-      <p className="muted">За этот период резюме не загружали.</p>
+    {!data ? <div className="empty">{tr('Загрузка…')}</div> : data.funnel.uploaded === 0 ? (
+      <p className="muted">{tr('За этот период резюме не загружали.')}</p>
     ) : <>
       <div className="stats">
         <div><div className="score">{data.funnel.uploaded}</div><div className="muted small">{plural(data.funnel.uploaded, 'резюме загружено', 'резюме загружено', 'резюме загружено')}</div></div>
-        <div><div className="score">{pct(data.agreement.rate)}</div><div className="muted small">решений совпало с рекомендацией ИИ (из {data.agreement.decided})</div></div>
-        <div><div className="score">{hours(data.median_hours_to_decision)}</div><div className="muted small">от загрузки до решения, медиана</div></div>
-        {data.spend && <div><div className="score">{rub(data.spend.total)}</div><div className="muted small">на ИИ за период{data.spend.per_candidate !== null ? `, ${rub(data.spend.per_candidate)} на кандидата` : ''}</div></div>}
+        <div><div className="score">{pct(data.agreement.rate)}</div><div className="muted small">{tr`решений совпало с рекомендацией ИИ (из ${data.agreement.decided})`}</div></div>
+        <div><div className="score">{hours(data.median_hours_to_decision)}</div><div className="muted small">{tr('от загрузки до решения')}<Info about={tr('Время до решения')} text={HELP.median} /></div></div>
+        {data.spend && <div><div className="score">{rub(data.spend.total)}</div><div className="muted small">{tr`на ИИ за период${data.spend.per_candidate !== null ? tr`, ${rub(data.spend.per_candidate)} на кандидата` : ''}`}</div></div>}
       </div>
 
       <section className="stack-s">
-        <h2>Воронка</h2>
+        <h2>{tr('Воронка')}</h2>
         <FunnelChart f={data.funnel} />
       </section>
 
       <section className="stack-s">
-        <h2>Рекомендация ИИ и решение рекрутера</h2>
-        <p className="muted small">Сколько раз рекрутер принял каждое решение при каждой рекомендации. Совпадения — по диагонали: решение принимает человек, расхождения нормальны и помогают увидеть, где модель ошибается.</p>
+        <h2>{tr('Рекомендация ИИ и решение рекрутера')}<Info about={tr('Рекомендация ИИ и решение рекрутера')} text={HELP.agreement} /></h2>
         <AgreementMatrix m={data.agreement.matrix} />
       </section>
 
       {Object.keys(data.reject_reasons).length > 0 && <section className="stack-s">
-        <h2>Причины отказов</h2>
-        <Bars rows={Object.entries(data.reject_reasons).sort((a, b) => b[1] - a[1])
-          .map(([k, v]) => ({ label: k === 'none' ? 'без причины' : REASON_LABEL[k] ?? k, value: v, text: String(v) }))} />
+        <h2>{tr('Причины отказов')}</h2>
+        <Bars rows={Object.entries(data.reject_reasons).toSorted((a, b) => b[1] - a[1])
+          .map(([k, v]) => ({ label: k === 'none' ? tr('без причины') : REASON_LABEL[k] ?? k, value: v, text: String(v) }))} />
       </section>}
 
       {data.spend && <section className="stack-s">
-        <h2>Расход на ИИ по месяцам</h2>
+        <h2>{tr('Расход на ИИ по месяцам')}</h2>
         <MonthChart rows={data.spend.by_month} />
         {data.spend.by_model.length > 0 && <table className="users ai-usage">
-          <thead><tr><th>Модель за период</th><th className="num">Вызовов</th><th className="num">Токенов</th><th className="num">Стоимость</th></tr></thead>
+          <thead><tr><th>{tr('Модель за период')}</th><th className="num">{tr('Вызовов')}</th><th className="num">{tr('Токенов')}</th><th className="num">{tr('Стоимость')}</th></tr></thead>
           <tbody>{data.spend.by_model.map((m) => <tr key={m.model}><td>{m.model}</td><td className="num">{m.calls}</td>
-            <td className="num">{m.tokens.toLocaleString('ru-RU')}</td><td className="num">{rub(m.cost)}</td></tr>)}</tbody>
+            <td className="num">{m.tokens.toLocaleString(LOCALE)}</td><td className="num">{rub(m.cost)}</td></tr>)}</tbody>
         </table>}
       </section>}
 
       {data.recruiters.length > 0 && <section className="stack-s">
-        <h2>{admin ? 'Рекрутеры' : 'Ваши решения'}</h2>
+        <h2>{admin ? tr('Рекрутеры') : tr('Ваши решения')}</h2>
         <table className="users ai-usage">
-          <thead><tr><th>Рекрутер</th><th className="num">Решений</th><th className="num">Совпало с ИИ</th><th className="num">До решения</th></tr></thead>
+          <thead><tr><th>{tr('Рекрутер')}</th><th className="num">{tr('Решений')}</th><th className="num">{tr('Совпало с ИИ')}</th><th className="num">{tr('До решения')}</th></tr></thead>
           <tbody>{data.recruiters.map((r) => <tr key={r.name}><td>{r.name}</td><td className="num">{r.decided}</td>
             <td className="num">{pct(r.agreement_rate)}</td><td className="num">{hours(r.median_hours)}</td></tr>)}</tbody>
         </table>
       </section>}
 
       {data.vacancies.length > 1 && <section className="stack-s">
-        <h2>По вакансиям</h2>
+        <h2>{tr('По вакансиям')}</h2>
         <table className="users">
-          <thead><tr><th>Вакансия</th><th className="num">Загружено</th><th className="num">Решений</th><th className="num">Интервью</th>
-            <th className="num">Совпало с ИИ</th><th className="num">До решения</th></tr></thead>
+          <thead><tr><th>{tr('Вакансия')}</th><th className="num">{tr('Загружено')}</th><th className="num">{tr('Решений')}</th><th className="num">{tr('Интервью')}</th>
+            <th className="num">{tr('Совпало с ИИ')}</th><th className="num">{tr('До решения')}</th></tr></thead>
           <tbody>{data.vacancies.map((v) => <tr key={v.id}><td>{v.title}</td><td className="num">{v.uploaded}</td><td className="num">{v.decided}</td>
             <td className="num">{v.invited}</td><td className="num">{pct(v.agreement_rate)}</td><td className="num">{hours(v.median_hours)}</td></tr>)}</tbody>
         </table>
@@ -137,10 +140,10 @@ function AnalyticsView({ admin, vacancies }: { admin: boolean; vacancies: { id: 
 function FunnelChart({ f }: { f: Analytics['funnel'] }) {
   const base = f.uploaded || 1
   return <Bars max={base} rows={[
-    { label: 'Загружено', value: f.uploaded, text: String(f.uploaded) },
-    { label: 'Проанализировано', value: f.analyzed, text: `${f.analyzed} · ${pct(f.analyzed / base)}` },
-    { label: 'Принято решение', value: f.decided, text: `${f.decided} · ${pct(f.decided / base)}` },
-    { label: 'Приглашено на интервью', value: f.invited, text: `${f.invited} · ${pct(f.invited / base)}` },
+    { label: tr('Загружено'), value: f.uploaded, text: String(f.uploaded) },
+    { label: tr('Проанализировано'), value: f.analyzed, text: `${f.analyzed} · ${pct(f.analyzed / base)}` },
+    { label: tr('Принято решение'), value: f.decided, text: `${f.decided} · ${pct(f.decided / base)}` },
+    { label: tr('Приглашено на интервью'), value: f.invited, text: `${f.invited} · ${pct(f.invited / base)}` },
   ]} />
 }
 
@@ -170,7 +173,7 @@ function AgreementMatrix({ m }: { m: Analytics['agreement']['matrix'] }) {
         <tr key={r.id}><th scope="row">{r.label}</th>
           {DECS.map((d) => {
             const n = m[r.id][d.id]
-            return <td key={d.id} className={AGREE[r.id] === d.id ? 'on' : ''} title={`${r.label}, решение «${d.label}»: ${n}`}
+            return <td key={d.id} className={AGREE[r.id] === d.id ? 'on' : ''} title={tr`${r.label}, решение «${d.label}»: ${n}`}
               style={{ background: n ? `rgba(51, 140, 237, ${0.12 + 0.6 * (n / max)})` : undefined }}>{n}</td>
           })}
         </tr>
@@ -182,10 +185,10 @@ function AgreementMatrix({ m }: { m: Analytics['agreement']['matrix'] }) {
 // Расход по месяцам: вертикальные столбцы одного ряда, значение подписано у последнего и максимального.
 function MonthChart({ rows }: { rows: { month: string; cost: number }[] }) {
   const max = Math.max(...rows.map((r) => r.cost))
-  if (!max) return <p className="muted small">Расхода в рублях пока нет: цены моделей задаются в «Настройках ИИ».</p>
+  if (!max) return <p className="muted small">{tr('Расхода в рублях пока нет: цены моделей задаются в «Настройках ИИ».')}</p>
   const peak = rows.findIndex((r) => r.cost === max)
   return (
-    <div className="vbars" role="table" aria-label="Расход по месяцам">
+    <div className="vbars" role="table" aria-label={tr('Расход по месяцам')}>
       {rows.map((r, i) => (
         <div className="vbar" role="row" key={r.month} title={`${monthLabel(r.month)}: ${rub(r.cost)}`}>
           <span className="vbar-v" role="cell">{i === peak || i === rows.length - 1 ? rub(r.cost) : ''}</span>
@@ -202,6 +205,7 @@ export function OrgView() {
   const [due, setDue] = useState<number | null>(null)
   const [stored, setStored] = useState<number | ''>('')
   const [audit, setAudit] = useState<AuditEvent[]>([])
+  const later = useLater()
   // На этом компьютере работает один человек: столбец «Кто» показывал бы служебный адрес owner@local.
   const local = useLocal()
   const [error, setError] = useState('')
@@ -217,40 +221,39 @@ export function OrgView() {
   useEffect(load, [])
 
   const saveAll = useUnsaved(retention !== stored, async () => {
-    if (retention === '') throw new Error('Укажите срок хранения в днях; 0 — не удалять.')
+    if (retention === '') throw new Error(tr('Укажите срок хранения в днях; 0 — не удалять.'))
     await api.updateOrganization({ retention_days: retention })
     setStored(retention)
     api.analytics(0).then((a) => setDue(a.retention?.due_7d ?? null)).catch(() => {})
   }, () => setRetention(stored))
 
   return <>
-    <section className="stack-s">
-      <h2>Срок хранения резюме</h2>
-      <p className="muted small">Резюме и все данные кандидата удаляются автоматически по истечении срока. 0 — не удалять (не рекомендуется по 152-ФЗ).</p>
+    <section data-set="retention" className="stack-s">
+      <h2>{tr('Срок хранения резюме')}<Info about={tr('Срок хранения резюме')} text={HELP.retention} /></h2>
+      <p className="muted small">{tr('Потом резюме и данные кандидата удалятся сами. 0 — не удалять.')}</p>
       <div className="row">
-        <input type="number" min={0} max={3650} aria-label="Срок хранения, дней" value={retention}
-          onChange={(e) => { setRetention(e.target.value === '' ? '' : Number(e.target.value)) }} onKeyDown={(e) => { if (e.key === 'Enter') saveAll() }} style={{ width: 120 }} />
-        <span>дней</span>
+        <input type="number" min={0} max={3650} aria-label={tr('Срок хранения, дней')} value={retention}
+          onChange={(e) => { setRetention(e.target.value === '' ? '' : Number(e.target.value)) }} onKeyDown={(e) => { if (e.key === 'Enter') void saveAll() }} style={{ width: 120 }} />
+        <span>{tr('дней')}</span>
       </div>
-      {due !== null && due > 0 && <div className="notice n-warn">В ближайшие 7 дней будут удалены {due} {plural(due, 'кандидат', 'кандидата', 'кандидатов')}. Выгрузите нужные данные заранее.</div>}
+      {due !== null && due > 0 && <div className="notice n-warn">{tr`В ближайшие 7 дней будут удалены ${due} ${plural(due, 'кандидат', 'кандидата', 'кандидатов')}. Выгрузите нужные данные заранее.`}</div>}
     </section>
 
-    <section className="stack-s">
-      <h2>Журнал действий</h2>
-      <p className="muted small" style={{ margin: 0 }}>Входы, изменения настроек, просмотры и выгрузки данных кандидатов. Последние 200 записей; полный журнал за период — в CSV для Excel.</p>
+    <section data-set="audit" className="stack-s">
+      <h2>{tr('Журнал действий')}<Info about={tr('Журнал действий')} text={HELP.audit} /></h2>
       <div className="row">
-        <label className="row small" style={{ gap: 6 }}>с<input type="date" aria-label="Начало периода" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label className="row small" style={{ gap: 6 }}>по<input type="date" aria-label="Конец периода" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></label>
+        <label className="row small" style={{ gap: 6 }}>{tr('с')}<input type="date" aria-label={tr('Начало периода')} value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label className="row small" style={{ gap: 6 }}>{tr('по')}<input type="date" aria-label={tr('Конец периода')} value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></label>
         {badRange
-          ? <span className="small tag-bad-fg">Начало позже конца</span>
-          : <a className="btn" href={api.auditExportUrl(from, to)} download onClick={() => setTimeout(() => api.audit().then(setAudit).catch(() => {}), 1500)}><Icon name="download" />Скачать CSV</a>}
+          ? <span className="small tag-bad-fg">{tr('Начало позже конца')}</span>
+          : <a className="btn" href={api.auditExportUrl(from, to)} download onClick={() => later(() => { api.audit().then(setAudit).catch(() => {}) }, 1500)}><Icon name="download" />{tr('Скачать CSV')}</a>}
       </div>
       <div className="audit">
         <table className="users">
-          <thead><tr><th>Когда</th>{!local && <th>Кто</th>}<th>Действие</th></tr></thead>
+          <thead><tr><th>{tr('Когда')}</th>{!local && <th>{tr('Кто')}</th>}<th>{tr('Действие')}</th></tr></thead>
           <tbody>{audit.map((a) => (
             <tr key={a.id}>
-              <td className="small">{new Date(a.created_at).toLocaleString('ru-RU')}</td>
+              <td className="small">{new Date(a.created_at).toLocaleString(LOCALE)}</td>
               {!local && <td className="small">{a.user_email}</td>}
               <td className="small">{ACTIONS[a.action] ?? a.action}{typeof a.details.reason === 'string' ? ` (${REASON_LABEL[a.details.reason] ?? a.details.reason}${typeof a.details.comment === 'string' ? `: ${a.details.comment}` : ''})` : ''}</td>
             </tr>

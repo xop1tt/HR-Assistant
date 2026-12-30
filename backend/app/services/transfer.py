@@ -11,6 +11,7 @@ import logging
 import re
 import threading
 import uuid
+from contextlib import suppress
 from datetime import datetime
 from urllib.parse import urlparse
 
@@ -19,6 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..i18n import tr
 from ..models import Analysis, Candidate, Requirement, Vacancy
 from ..sources.base import web_url
 from ..storage import get_storage
@@ -73,15 +75,18 @@ def vacancy_payload(v: Vacancy) -> dict:
 def candidate_payload(c: Candidate) -> dict:
     try:
         data = get_storage().get(c.storage_key)
-    except Exception:  # файл мог удалиться по сроку хранения: переносим текст и анализ
+    except Exception:  # noqa: BLE001 — файл мог удалиться по сроку хранения: переносим текст и анализ
         data = b""
     return {**_dump(c, CANDIDATE_FIELDS), "file": base64.b64encode(data).decode(),
             "analyses": [_dump(a, ANALYSIS_FIELDS) for a in c.analyses]}
 
 
 class Progress:
-    def __init__(self):
+    def __init__(self) -> None:
         self.lock = threading.Lock()
+        self.reset()
+
+    def reset(self) -> None:
         self.state = "idle"  # idle | running | done | error
         self.server = ""
         self.vacancies = self.vacancies_total = 0
@@ -126,10 +131,8 @@ def push(db: Session, org: str, client: httpx.Client, email: str, password: str,
                                     "Запустите перенос ещё раз — он продолжит с того же места") from exc
             if r.status_code != 200:
                 detail = ""
-                try:
+                with suppress(ValueError):
                     detail = r.json().get("detail", "")
-                except ValueError:
-                    pass
                 raise TransferError(f"Сервер не принял данные ({r.status_code}){': ' + detail if detail else ''}")
             res = r.json()
             with p.lock:
@@ -147,7 +150,7 @@ def start(org: str, server_url: str, email: str, password: str) -> None:
     with progress.lock:
         if progress.state == "running":
             raise TransferError("Перенос уже идёт")
-        progress.__init__()
+        progress.reset()
         progress.state, progress.server = "running", url
 
     def run():
@@ -213,8 +216,8 @@ def _clean_analysis(a: dict) -> None:
     if not isinstance(a.get("result"), dict):
         raise TransferError("Неверный формат анализа")
     try:
-        a["score"] = max(0, min(100, int(a.get("score"))))
-    except (TypeError, ValueError):
+        a["score"] = max(0, min(100, int(a["score"])))
+    except (KeyError, TypeError, ValueError):
         raise TransferError("Неверный балл анализа") from None
     if a.get("recommendation") not in RECOMMENDATIONS:
         raise TransferError("Неверная рекомендация анализа")
@@ -239,7 +242,7 @@ def import_batch(db: Session, org: str, user_id: str, body: dict) -> dict:
     if v is None:
         # Под RLS вакансия другой организации не видна: столкновение id ловим на вставке.
         savepoint = db.begin_nested()
-        v = Vacancy(id=vid, organization_id=org, title=str(vd.get("title", ""))[:255] or "Без названия",
+        v = Vacancy(id=vid, organization_id=org, title=str(vd.get("title", ""))[:255] or tr("Без названия"),
                     description=str(vd.get("description", "")), ai_summary=vd.get("ai_summary"),
                     created_at=_dt(vd.get("created_at")))
         db.add(v)

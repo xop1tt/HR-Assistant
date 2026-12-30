@@ -3,14 +3,27 @@
 Документация: https://api.superjob.ru. Доступ к API работодателя на SuperJob платный;
 приложение регистрируется на api.superjob.ru, секретный ключ передаётся в X-Api-App-Id.
 """
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from urllib.parse import urlencode
 
 import httpx
 
 from ..config import get_settings
-from .base import (Connector, Contact, ResumeDoc, SearchItem, SearchPage, SearchQuery, SourceError, Tokens, clean,
-                   client, months_text, network_error)
+from ..i18n import tr
+from .base import (
+    Connector,
+    Contact,
+    ResumeDoc,
+    SearchItem,
+    SearchPage,
+    SearchQuery,
+    SourceError,
+    Tokens,
+    clean,
+    client,
+    months_text,
+    network_error,
+)
 
 TITLE = "SuperJob"
 # Опыт в годах для experience_from / experience_to.
@@ -63,7 +76,7 @@ def _period(w: dict) -> str:
 
 def _months(r: dict) -> int | None:
     total = 0
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     for w in r.get("work_history") or []:
         if not isinstance(w, dict) or not w.get("yearbeg"):
             continue
@@ -76,9 +89,9 @@ def _months(r: dict) -> int | None:
     return total or None
 
 
-def render(r: dict) -> str:
-    """Текст резюме для анализа. Без контактов, ФИО, даты рождения, возраста, пола, фото и гражданства."""
-    out = [f"Желаемая должность: {clean(r.get('profession'))}"]
+def _terms(r: dict) -> list[str]:
+    """Условия: город, зарплата, занятость, общий опыт, отрасли."""
+    out = []
     if r.get("town"):
         out.append(f"Город: {_title(r['town'])}")
     if _salary(r):
@@ -92,33 +105,47 @@ def render(r: dict) -> str:
         out.append(f"Общий опыт: {months_text(_months(r))}")
     if r.get("catalogues"):
         out.append("Отрасли: " + ", ".join(_title(c) for c in r["catalogues"] if isinstance(c, dict)))
+    return out
+
+
+def _experience(r: dict) -> list[str]:
     work = [w for w in r.get("work_history") or [] if isinstance(w, dict)]
-    if work:
-        out.append("\nОпыт работы:")
-        for w in work:
-            head = " — ".join(x for x in (clean(w.get("profession")), clean(w.get("name"))) if x)
-            out.append(f"\n{_period(w)}  {head}".strip())
-            if w.get("work"):
-                out.append(clean(w["work"]))
-    edu = []
+    out = ["\nОпыт работы:"] if work else []
+    for w in work:
+        head = " — ".join(x for x in (clean(w.get("profession")), clean(w.get("name"))) if x)
+        out.append(f"\n{_period(w)}  {head}".strip())
+        if w.get("work"):
+            out.append(clean(w["work"]))
+    return out
+
+
+def _education(r: dict) -> list[str]:
+    rows = []
     for key in ("base_education_history", "education_history"):
         for e in r.get(key) or []:
             if isinstance(e, dict):
                 parts = [str(e.get("yearend") or ""), _title(e.get("institute")), clean(e.get("faculty")),
                          clean(e.get("profession") or e.get("name"))]
-                edu.append(", ".join(p for p in parts if p))
+                rows.append(", ".join(p for p in parts if p))
     level = _title(r.get("education")) if r.get("education") else ""
-    if edu or level:
-        out.append("\nОбразование" + (f" ({level})" if level else "") + ":")
-        out.extend(edu)
+    if not rows and not level:
+        return []
+    return ["\nОбразование" + (f" ({level})" if level else "") + ":", *rows]
+
+
+def _languages(r: dict) -> list[str]:
     langs = []
     for lang in r.get("languages") or []:
-        if isinstance(lang, dict):
-            name, lvl = _title(lang.get("language")), _title(lang.get("level"))
-            if name:
-                langs.append(name + (f" — {lvl}" if lvl else ""))
-    if langs:
-        out.append("\nЯзыки: " + "; ".join(langs))
+        name = _title(lang.get("language")) if isinstance(lang, dict) else ""
+        if name:
+            level = _title(lang.get("level"))
+            langs.append(name + (f" — {level}" if level else ""))
+    return ["\nЯзыки: " + "; ".join(langs)] if langs else []
+
+
+def render(r: dict) -> str:
+    """Текст резюме для анализа. Без контактов, ФИО, даты рождения, возраста, пола, фото и гражданства."""
+    out = [f"Желаемая должность: {clean(r.get('profession'))}", *_terms(r), *_experience(r), *_education(r), *_languages(r)]
     for key, head in (("achievements", "Достижения"), ("additional_info", "О себе")):
         if r.get(key):
             out.append(f"\n{head}:\n{clean(r[key])}")
@@ -160,7 +187,7 @@ class SuperJobConnector(Connector):
         raise SourceError(f"SuperJob временно недоступен (код {resp.status_code})", "network")
 
     # Вход
-    def authorize_url(self, redirect_uri: str, state: str, code_challenge: str) -> str:
+    def authorize_url(self, redirect_uri: str, state: str, code_challenge: str) -> str:  # noqa: ARG002
         q = {"client_id": self.client_id, "redirect_uri": redirect_uri, "state": state}
         return f"{get_settings().superjob_oauth_url}?{urlencode(q)}"
 
@@ -182,10 +209,10 @@ class SuperJobConnector(Connector):
         exp = body.get("expires_in") or body.get("ttl")
         if body.get("ttl") and not body.get("expires_in"):
             # ttl — момент окончания (unix time), expires_in — длительность в секундах.
-            exp = int(body["ttl"]) - int(datetime.now(timezone.utc).timestamp())
+            exp = int(body["ttl"]) - int(datetime.now(UTC).timestamp())
         return Tokens(str(body["access_token"]), str(body.get("refresh_token") or ""), int(exp) if exp else None)
 
-    def exchange_code(self, code: str, redirect_uri: str, code_verifier: str) -> Tokens:
+    def exchange_code(self, code: str, redirect_uri: str, code_verifier: str) -> Tokens:  # noqa: ARG002
         return self._token("/2.0/oauth2/access_token/", {"code": code, "redirect_uri": redirect_uri,
                                                          "client_id": self.client_id, "client_secret": self.client_secret})
 
@@ -201,14 +228,14 @@ class SuperJobConnector(Connector):
         return {"employer_id": str(me.get("id_client") or ""), "employer": str(me.get("client_name") or ""),
                 "manager_id": str(me.get("id") or ""), "manager": str(me.get("name") or "")}
 
-    def access(self, token: str, account: dict) -> dict:
+    def access(self, token: str, account: dict) -> dict:  # noqa: ARG002
         try:
             me = self._call("GET", "/2.0/user/current/", token).json()
         except SourceError:
             return {}
         tariffs = [t for t in me.get("tariffs") or [] if isinstance(t, dict)]
-        left = [t.get("resume_count") for t in tariffs if t.get("resume_count") is not None]
-        return {"limit": f"осталось открытий резюме по тарифу: {sum(int(x) for x in left)}"} if left else {}
+        left = [int(t["resume_count"]) for t in tariffs if t.get("resume_count") is not None]
+        return {"limit": f"осталось открытий резюме по тарифу: {sum(left)}"} if left else {}
 
     # Поиск и просмотр
     def search(self, token: str, query: SearchQuery) -> SearchPage:
@@ -239,10 +266,10 @@ class SuperJobConnector(Connector):
             jobs = [" — ".join(x for x in (clean(w.get("profession")), clean(w.get("name"))) if x) for w in work[:2]]
             updated = r.get("date_last_modified") or r.get("date_published")
             try:
-                updated = datetime.fromtimestamp(int(updated), timezone.utc).isoformat() if updated else ""
+                updated = datetime.fromtimestamp(int(updated), UTC).isoformat() if updated else ""
             except (TypeError, ValueError):
                 updated = ""
-            items.append(SearchItem(id=str(r["id"]), title=clean(r.get("profession")) or "Без названия",
+            items.append(SearchItem(id=str(r["id"]), title=clean(r.get("profession")) or tr("Без названия"),
                                     url=str(r.get("link") or ""), area=_title(r.get("town")), salary=_salary(r),
                                     experience_months=_months(r), recent_jobs=[j for j in jobs if j],
                                     updated_at=updated))
@@ -260,7 +287,7 @@ class SuperJobConnector(Connector):
         updated = None
         try:
             if r.get("date_last_modified"):
-                updated = datetime.fromtimestamp(int(r["date_last_modified"]), timezone.utc)
+                updated = datetime.fromtimestamp(int(r["date_last_modified"]), UTC)
         except (TypeError, ValueError):
             pass
         return ResumeDoc(id=str(r.get("id") or resume_id), text=f"Резюме с SuperJob\n\n{render(r)}", name=_name(r),
@@ -277,8 +304,8 @@ class SuperJobConnector(Connector):
         out = []
         for key, kind, label in (("phone1", "phone", "Телефон"), ("phone2", "phone", "Телефон"),
                                  ("email", "email", "Эл. почта"), ("skype", "other", "Skype")):
-            if r.get(key):
-                out.append(Contact(kind=kind, label=label, value=str(r[key]).strip()))
+            if r and r.get(key):
+                out.append(Contact(kind=kind, label=tr(label), value=str(r[key]).strip()))
         if not out:
             raise SourceError("Контакты этого резюме недоступны: проверьте тариф SuperJob", "access")
         return out

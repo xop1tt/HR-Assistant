@@ -64,7 +64,7 @@ def test_full_flow(client, fixture_text, fixture_bytes):
     f = client.get(f"/api/candidates/{best['id']}/file")
     assert f.status_code == 200 and f.content == fixture_bytes("resume_good.txt")
 
-    summary = [x for x in client.get("/api/vacancies").json() if x["id"] == v["id"]][0]
+    summary = next(x for x in client.get("/api/vacancies").json() if x["id"] == v["id"])
     assert summary["candidates_total"] == 2 and summary["candidates_good"] == 1
 
 

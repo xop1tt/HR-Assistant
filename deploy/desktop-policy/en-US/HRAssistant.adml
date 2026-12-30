@@ -24,7 +24,7 @@ Not configured: users decide.</string>
       <string id="UpdateChannel">Update channel</string>
       <string id="UpdateChannel_Explain">Stable or beta channel. Users cannot change it.</string>
       <string id="ChannelStable">Stable</string>
-      <string id="ChannelBeta">Beta (pre-release)</string>
+      <string id="ChannelBeta">Beta (pre-release versions)</string>
       <string id="AutoDownload">Download updates automatically</string>
       <string id="AutoDownload_Explain">Enabled or disabled is enforced. Not configured: users decide.</string>
       <string id="AutoInstall">Install the update when the app closes</string>

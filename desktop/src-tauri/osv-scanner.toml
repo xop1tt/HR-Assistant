@@ -1,0 +1,18 @@
+# Уязвимости, которые программу не затрагивают. Их читают osv-scanner и OpenSSF Scorecard (проверка Vulnerabilities).
+# Те же причины записаны в deny.toml. Когда срок выйдет, сканер снова покажет их: пересмотрите или уберите запись.
+# zbus и zvariant (шина D-Bus) нужны только значку в трее под Linux и приходят из tauri. Программа выпускается
+# для Windows, там они не собираются. Замены в tauri пока нет.
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0370"
+ignoreUntil = 2027-04-01
+reason = "Только значок в трее под Linux; в сборку для Windows не входит."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0371"
+ignoreUntil = 2027-04-01
+reason = "Только значок в трее под Linux; в сборку для Windows не входит."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0372"
+ignoreUntil = 2027-04-01
+reason = "Только значок в трее под Linux; в сборку для Windows не входит."

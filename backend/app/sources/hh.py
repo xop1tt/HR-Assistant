@@ -4,13 +4,28 @@
 работодателю с платным доступом к базе резюме; приложение регистрируется на dev.hh.ru.
 """
 import re
+from contextlib import suppress
 from urllib.parse import urlencode, urlparse
 
 import httpx
 
 from ..config import get_settings
-from .base import (Connector, Contact, ResumeDoc, SearchItem, SearchPage, SearchQuery, SourceError, Tokens, clean,
-                   client, months_text, network_error, user_agent)
+from ..i18n import tr
+from .base import (
+    Connector,
+    Contact,
+    ResumeDoc,
+    SearchItem,
+    SearchPage,
+    SearchQuery,
+    SourceError,
+    Tokens,
+    clean,
+    client,
+    months_text,
+    network_error,
+    user_agent,
+)
 
 TITLE = "hh.ru"
 EXPERIENCE = {"noExperience", "between1And3", "between3And6", "moreThan6"}
@@ -64,60 +79,82 @@ def _id_name(items) -> list[str]:
     return [str(x.get("name")) for x in items or [] if isinstance(x, dict) and x.get("name")]
 
 
-def render(r: dict) -> str:
-    """Текст резюме для анализа. Без контактов, ФИО, даты рождения, возраста, пола, фото и гражданства:
-    они не нужны для оценки по требованиям вакансии (152-ФЗ, ст. 5 ч. 5; ст. 3 ТК РФ)."""
-    out = [f"Желаемая должность: {clean(r.get('title'))}"]
-    if r.get("professional_roles"):
-        out.append("Профессиональные роли: " + ", ".join(_id_name(r["professional_roles"])))
-    if isinstance(r.get("area"), dict) and r["area"].get("name"):
-        out.append(f"Город: {r['area']['name']}")
-    if r.get("relocation") and isinstance(r["relocation"], dict) and isinstance(r["relocation"].get("type"), dict):
-        out.append(f"Переезд: {r['relocation']['type'].get('name', '')}")
-    if _salary(r.get("salary")):
-        out.append(f"Желаемая зарплата: {_salary(r.get('salary'))}")
-    forms = _id_name(r.get("employments") or r.get("employment_form")) + _id_name(r.get("schedules") or r.get("work_format"))
-    if forms:
-        out.append("Занятость и график: " + ", ".join(dict.fromkeys(forms)))
-    total = (r.get("total_experience") or {}).get("months") if isinstance(r.get("total_experience"), dict) else None
-    if total:
-        out.append(f"Общий опыт: {months_text(total)}")
-    exp = [e for e in r.get("experience") or [] if isinstance(e, dict)]
-    if exp:
-        out.append("\nОпыт работы:")
-        for e in exp:
-            head = " — ".join(x for x in (clean(e.get("position")), clean(e.get("company"))) if x)
-            out.append(f"\n{_period(e)}  {head}".strip())
-            if isinstance(e.get("industry"), dict) and e["industry"].get("name"):
-                out.append(f"Отрасль: {e['industry']['name']}")
-            if e.get("description"):
-                out.append(clean(e["description"]))
-    edu = r.get("education") if isinstance(r.get("education"), dict) else {}
-    level = (edu.get("level") or {}).get("name") if isinstance(edu.get("level"), dict) else ""
+def _named(value) -> str:
+    """Название из словаря вида {"id": …, "name": …}; всё остальное — пустая строка."""
+    return str(value.get("name") or "") if isinstance(value, dict) else ""
+
+
+def _experience(r: dict) -> list[str]:
+    items = [e for e in r.get("experience") or [] if isinstance(e, dict)]
+    out = ["\nОпыт работы:"] if items else []
+    for e in items:
+        head = " — ".join(x for x in (clean(e.get("position")), clean(e.get("company"))) if x)
+        out.append(f"\n{_period(e)}  {head}".strip())
+        if _named(e.get("industry")):
+            out.append(f"Отрасль: {_named(e['industry'])}")
+        if e.get("description"):
+            out.append(clean(e["description"]))
+    return out
+
+
+def _education(r: dict) -> list[str]:
+    raw = r.get("education")
+    edu = raw if isinstance(raw, dict) else {}
+    level = _named(edu.get("level"))
     rows = []
     for key in ("primary", "additional", "attestation", "elementary"):
         for e in edu.get(key) or []:
             if isinstance(e, dict):
                 parts = [str(e.get("year") or ""), clean(e.get("name")), clean(e.get("organization")), clean(e.get("result"))]
                 rows.append(", ".join(p for p in parts if p))
-    if level or rows:
-        out.append("\nОбразование" + (f" ({level})" if level else "") + ":")
-        out.extend(rows)
+    if not level and not rows:
+        return []
+    return ["\nОбразование" + (f" ({level})" if level else "") + ":", *rows]
+
+
+def _languages(r: dict) -> list[str]:
+    langs = []
+    for lang in r.get("language") or []:
+        if _named(lang):
+            level = _named(lang.get("level"))
+            langs.append(_named(lang) + (f" — {level}" if level else ""))
+    return ["\nЯзыки: " + "; ".join(langs)] if langs else []
+
+
+def _terms(r: dict) -> list[str]:
+    """Условия: роли, город, переезд, зарплата, занятость, общий опыт."""
+    out = []
+    if r.get("professional_roles"):
+        out.append("Профессиональные роли: " + ", ".join(_id_name(r["professional_roles"])))
+    if _named(r.get("area")):
+        out.append(f"Город: {_named(r['area'])}")
+    relocation = r.get("relocation")
+    if isinstance(relocation, dict) and isinstance(relocation.get("type"), dict):
+        out.append(f"Переезд: {_named(relocation['type'])}")
+    if _salary(r.get("salary")):
+        out.append(f"Желаемая зарплата: {_salary(r.get('salary'))}")
+    forms = _id_name(r.get("employments") or r.get("employment_form")) + _id_name(r.get("schedules") or r.get("work_format"))
+    if forms:
+        out.append("Занятость и график: " + ", ".join(dict.fromkeys(forms)))
+    total = r.get("total_experience")
+    if isinstance(total, dict) and total.get("months"):
+        out.append(f"Общий опыт: {months_text(total['months'])}")
+    return out
+
+
+def render(r: dict) -> str:
+    """Текст резюме для анализа. Без контактов, ФИО, даты рождения, возраста, пола, фото и гражданства:
+    они не нужны для оценки по требованиям вакансии (152-ФЗ, ст. 5 ч. 5; ст. 3 ТК РФ)."""
+    out = [f"Желаемая должность: {clean(r.get('title'))}", *_terms(r), *_experience(r), *_education(r)]
     if r.get("skill_set"):
         out.append("\nНавыки: " + ", ".join(str(x) for x in r["skill_set"]))
     if r.get("skills"):
         out.append("\nО себе и навыки:\n" + clean(r["skills"]))
-    langs = []
-    for lang in r.get("language") or []:
-        if isinstance(lang, dict) and lang.get("name"):
-            lvl = (lang.get("level") or {}).get("name") if isinstance(lang.get("level"), dict) else ""
-            langs.append(f"{lang['name']}" + (f" — {lvl}" if lvl else ""))
-    if langs:
-        out.append("\nЯзыки: " + "; ".join(langs))
+    out += _languages(r)
     certs = [clean(c.get("title")) for c in r.get("certificate") or [] if isinstance(c, dict) and c.get("title")]
     if certs:
         out.append("\nСертификаты: " + "; ".join(certs))
-    return "\n".join(x for x in out if x is not None).strip()
+    return "\n".join(out).strip()
 
 
 class HHConnector(Connector):
@@ -246,7 +283,7 @@ class HHConnector(Connector):
             exp = [e for e in r.get("experience") or [] if isinstance(e, dict)]
             jobs = [" — ".join(x for x in (clean(e.get("position")), clean(e.get("company"))) if x) for e in exp[:2]]
             items.append(SearchItem(
-                id=str(r["id"]), title=clean(r.get("title")) or "Без названия", url=str(r.get("alternate_url") or ""),
+                id=str(r["id"]), title=clean(r.get("title")) or tr("Без названия"), url=str(r.get("alternate_url") or ""),
                 area=str((r.get("area") or {}).get("name") or "") if isinstance(r.get("area"), dict) else "",
                 salary=_salary(r.get("salary")),
                 experience_months=(r.get("total_experience") or {}).get("months") if isinstance(r.get("total_experience"), dict) else None,
@@ -265,10 +302,8 @@ class HHConnector(Connector):
 
         r = self._resume_json(token, resume_id)
         updated = None
-        try:
-            updated = datetime.fromisoformat(str(r.get("updated_at") or "").replace("Z", "+00:00"))
-        except ValueError:
-            pass
+        with suppress(ValueError):
+            updated = datetime.fromisoformat(str(r.get("updated_at") or ""))
         text = f"Резюме с hh.ru\n\n{render(r)}"
         return ResumeDoc(id=str(r.get("id") or resume_id), text=text, name=_name(r),
                          url=str(r.get("alternate_url") or ""), updated_at=updated)
@@ -290,7 +325,8 @@ class HHConnector(Connector):
         for ct in full.get("contact") or []:
             if not isinstance(ct, dict):
                 continue
-            typ = ct.get("type") if isinstance(ct.get("type"), dict) else {}
+            raw_type = ct.get("type")
+            typ = raw_type if isinstance(raw_type, dict) else {}
             val = ct.get("value")
             if isinstance(val, dict):
                 val = val.get("formatted") or " ".join(str(val.get(k) or "") for k in ("country", "city", "number"))

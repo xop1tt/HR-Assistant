@@ -6,7 +6,7 @@
 """
 import logging
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 
@@ -41,7 +41,7 @@ def check_all() -> int:
         try:
             for p in db.scalars(select(AIProvider).where(AIProvider.organization_id == org_id)):
                 p.status, p.status_error = check_provider(p)
-                p.checked_at = datetime.now(timezone.utc)
+                p.checked_at = datetime.now(UTC)
                 checked += 1
             db.commit()
         except Exception:
@@ -54,7 +54,7 @@ def check_all() -> int:
 
 def maybe_check() -> None:
     """Вызывается из цикла воркера; сама решает, пора ли."""
-    global _next
+    global _next  # noqa: PLW0603
     if time.monotonic() < _next:
         return
     _next = time.monotonic() + INTERVAL

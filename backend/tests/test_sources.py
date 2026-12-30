@@ -32,8 +32,8 @@ SJ = {"kind": "superjob", "name": "SuperJob", "client_id": "123", "client_secret
       "redirect_uri": "https://hr.example.ru/"}
 
 
-def _connect(client, body=HH, code="good-code"):
-    src = client.post("/api/sources", json=body)
+def _connect(client, body=None, code="good-code"):
+    src = client.post("/api/sources", json=body or HH)
     assert src.status_code == 201, src.text
     src = src.json()
     url = client.post(f"/api/sources/{src['id']}/connect").json()["url"]
@@ -164,7 +164,7 @@ def test_revoked_token_disconnects(client, fake, fixture_text):
     fake.hh_access = "revoked-elsewhere"
     r = client.post(f"/api/vacancies/{v['id']}/sources/{src['id']}/search", json={"text": "python"})
     assert r.status_code == 409 and "заново" in r.json()["detail"]
-    s = [x for x in client.get("/api/sources").json() if x["id"] == src["id"]][0]
+    s = next(x for x in client.get("/api/sources").json() if x["id"] == src["id"])
     assert not s["connected"] and s["status"] == "error" and "заново" in s["status_error"]
 
 
@@ -185,7 +185,7 @@ def test_applicant_account_rejected(client, fake):
 
 
 def test_bad_code_and_tampered_state(client, fake):
-    src, url, done = _connect(client, code="wrong")
+    _, url, done = _connect(client, code="wrong")
     assert done.status_code == 409
     state = parse_qs(urlparse(url).query)["state"][0]
     bad = client.post("/api/sources/oauth/complete", json={"code": "good-code", "state": state[:-4] + "AAAA"})
@@ -195,7 +195,7 @@ def test_bad_code_and_tampered_state(client, fake):
 
 
 def test_state_bound_to_user_and_org(client, new_client, fake):
-    src, url, _ = _connect(client, code="wrong")
+    _, url, _ = _connect(client, code="wrong")
     state = parse_qs(urlparse(url).query)["state"][0]
     other = new_client()
     r = other.post("/api/sources/oauth/complete", json={"code": "good-code", "state": state})
@@ -261,3 +261,80 @@ def test_hh_render_excludes_sensitive_fields():
     text = render(HH_RESUMES["a1b2c3"])
     assert "Ведущий Python-разработчик — ООО «Альфа-Софт»" in text
     assert "<p>" not in text and "7 лет 2 месяца" in text
+
+
+def test_source_form_and_login_problems(client, fake):
+    src, _, done = _connect(client)
+    sid = src["id"]
+    assert client.put(f"/api/sources/{sid}", json={**HH, "kind": "superjob"}).status_code == 400
+    # Новый Client ID — другое приложение: прежний вход забывается, секрет остаётся.
+    r = client.put(f"/api/sources/{sid}", json={**HH, "client_id": "new", "client_secret": ""}).json()
+    assert done.json()["connected"] and not r["connected"] and r["has_secret"]
+    r = client.post(f"/api/sources/{sid}/check")
+    assert r.status_code == 409 and "сначала войдите" in r.json()["detail"]
+    for body, text in (({"code": "x"}, "Нет кода входа"), ({"redirect_url": "https://hr.example.ru/?error=access_denied"}, "вход отменён"),
+                       ({"code": "x", "state": "чужой"}, "не от этой программы")):
+        r = client.post("/api/sources/oauth/complete", json=body)
+        assert r.status_code == 400 and text in r.json()["detail"], r.text
+    assert client.post("/api/sources/нет/check").status_code == 404
+
+
+def test_disabled_source_is_not_used(client, fake, fixture_text):
+    src, _, _ = _connect(client)
+    v = _vacancy(client, fixture_text)
+    assert client.put(f"/api/sources/{src['id']}", json={**HH, "client_secret": "", "enabled": False}).status_code == 200
+    r = client.post(f"/api/vacancies/{v['id']}/sources/{src['id']}/search", json={"text": "python"})
+    assert r.status_code >= 400 and "выключена в настройках" in r.json()["detail"]
+
+
+def test_disconnect_and_check(client, fake):
+    src, _, _ = _connect(client)
+    assert client.post(f"/api/sources/{src['id']}/check").json()["status"] == "ok"
+    fake.hh_paid = False
+    fake.hh_access = "revoked"  # вход отозван на стороне площадки
+    r = client.post(f"/api/sources/{src['id']}/check").json()
+    assert r["status"] == "error" and not r["connected"] and "заново" in r["status_error"]
+    r = client.post(f"/api/sources/{src['id']}/disconnect").json()
+    assert (r["status"], r["status_error"]) == ("disconnected", "")
+
+
+def test_import_stops_when_access_is_lost(client, fake, fixture_text):
+    src, _, _ = _connect(client)
+    v = _vacancy(client, fixture_text)
+    url = f"/api/vacancies/{v['id']}/sources/{src['id']}/import"
+    r = client.post(url, json={"ids": ["нет-такого", "a1b2c3", " a1b2c3 "]}).json()
+    assert len(r["candidates"]) == 1 and len(r["errors"]) == 1  # одно не найдено — остальные добавлены, повтор не считается
+    fake.hh_access = fake.hh_refresh = "revoked"
+    before = len(fake.calls)
+    r = client.post(url, json={"ids": ["d4e5f6", "x1", "x2"]}).json()
+    assert r["candidates"] == [] and len(r["errors"]) == 1  # следующие не запрашиваются: упали бы так же
+    assert len(fake.calls) - before <= 2
+    empty = client.post("/api/vacancies", json={"title": "Без требований", "requirements": []}).json()
+    r = client.post(f"/api/vacancies/{empty['id']}/sources/{src['id']}/import", json={"ids": ["a1b2c3"]})
+    assert r.status_code == 400 and "Сначала добавьте требования" in r.json()["detail"]
+
+
+def test_contacts_after_source_is_deleted(client, fake, fixture_text):
+    src, _, _ = _connect(client)
+    v = _vacancy(client, fixture_text)
+    cand = client.post(f"/api/vacancies/{v['id']}/sources/{src['id']}/import", json={"ids": ["a1b2c3"]}).json()["candidates"][0]
+    client.delete(f"/api/sources/{src['id']}")
+    r = client.post(f"/api/candidates/{cand['id']}/contacts", json={"confirm": True})
+    assert r.status_code == 409 and "удалена" in r.json()["detail"]
+
+
+def test_login_state_expires(client, fake, monkeypatch):
+    from app.services import sources as svc
+
+    monkeypatch.setattr(svc, "STATE_TTL", -1)
+    _, _, done = _connect(client)
+    assert done.status_code == 400 and "устарела" in done.json()["detail"]
+
+
+def test_expired_login_without_refresh_token(client, fake, fixture_text, monkeypatch):
+    fake.hh_refresh = ""
+    src, _, _ = _connect(client)
+    v = _vacancy(client, fixture_text)
+    fake.hh_expired = True
+    r = client.post(f"/api/vacancies/{v['id']}/sources/{src['id']}/search", json={"text": "python"})
+    assert r.status_code >= 400 and "истёк: подключите" in r.json()["detail"]

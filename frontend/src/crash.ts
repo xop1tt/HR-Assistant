@@ -1,3 +1,4 @@
+import { tr } from './i18n'
 import { desktopCommand, desktopState, isDesktop } from './desktop'
 
 // Отчёты о сбоях. Устроено как в Customers: программа сама собирает отчёт и показывает его, а отправляет человек —
@@ -12,7 +13,7 @@ const ISSUE_URL = 'https://github.com/xop1tt/HR-Assistant/issues/new'
 const MAX_URL = 7000 // длинные адреса GitHub не принимает
 const MAX_PER_SESSION = 3
 const KINDS: Record<string, string> = {
-  ui: 'интерфейс', api: 'запрос к серверу', job: 'фоновая задача', start: 'запуск движка', desktop: 'программа для Windows',
+  ui: tr('интерфейс'), api: tr('запрос к серверу'), job: tr('фоновая задача'), start: tr('запуск движка'), desktop: tr('программа для Windows'),
 }
 
 // ---------- Очередь отчётов, о которых ещё не спросили ----------
@@ -47,7 +48,7 @@ export async function loadSaved() {
   desktopState()?.crashes?.forEach(addCrash)
   if (!queue.length) forgetSaved()
 }
-const forgetSaved = () => { if (desktopState()?.crashes?.length) desktopCommand('crashes-clear') }
+const forgetSaved = () => { if (desktopState()?.crashes?.length) void desktopCommand('crashes-clear') }
 
 const CODE = /^[\w .,:;<>()[\]'`/#&+-]{1,160}$/
 function clean(raw: unknown): CrashReport | null {
@@ -61,7 +62,7 @@ function clean(raw: unknown): CrashReport | null {
 }
 
 // ---------- Ошибки интерфейса ----------
-const ERROR_NAMES = ['Error', 'TypeError', 'ReferenceError', 'RangeError', 'SyntaxError', 'URIError', 'EvalError']
+const ERROR_NAMES = new Set(['Error', 'TypeError', 'ReferenceError', 'RangeError', 'SyntaxError', 'URIError', 'EvalError'])
 const ID = '[A-Za-z_$][\\w$.]{0,60}'
 const SAFE_MESSAGES = [
   /^Cannot (?:read|set) properties of (?:undefined|null)/, // без имени свойства: ключом могут быть данные
@@ -71,7 +72,7 @@ const SAFE_MESSAGES = [
 ]
 
 export function reportOf(e: unknown): CrashReport | null {
-  if (!(e instanceof Error) || !ERROR_NAMES.includes(e.name)) return null
+  if (!(e instanceof Error) || !ERROR_NAMES.has(e.name)) return null
   // Только наши файлы: ошибки расширений браузера и обрывы связи («Failed to fetch») сюда не попадают.
   const frames = [...(e.stack ?? '').matchAll(/\/((?:assets|src)\/[\w./-]+)(?:\?[\w=&.]*)?:(\d+):(\d+)/g)].map((m) => `${m[1]}:${m[2]}:${m[3]}`)
   if (!frames.length || /fetch|network|load failed/i.test(e.message)) return null
@@ -94,13 +95,13 @@ export function crashTitle(r: CrashReport): string {
   // Место в нашем коде понятнее, чем в библиотеке; ближе к ошибке — в конце у Python и в начале у остальных.
   const own = r.frames.filter((f) => /^(app\.|assets\/|src\/)/.test(f))
   const at = r.kind === 'api' || r.kind === 'job' || r.kind === 'start' ? own.at(-1) ?? r.frames.at(-1) : own[0] ?? r.frames[0]
-  return `Сбой: ${r.type}${at ? ` в ${at}` : ''}`
+  return tr`Сбой: ${r.type}${at ? tr` в ${at}` : ''}`
 }
 
 export function crashText(r: CrashReport): string {
   return [
-    `Версия: ${r.version || 'не определена'}`, `Где: ${KINDS[r.kind]}`, `Система: ${r.os || 'не определена'}`, `Ошибка: ${r.type}`,
-    'Места в коде:', ...r.frames.map((f) => `  ${f}`),
+    tr`Версия: ${r.version || tr('не определена')}`, tr`Где: ${KINDS[r.kind]}`, tr`Система: ${r.os || tr('не определена')}`, tr`Ошибка: ${r.type}`,
+    tr('Места в коде:'), ...r.frames.map((f) => `  ${f}`),
   ].join('\n')
 }
 

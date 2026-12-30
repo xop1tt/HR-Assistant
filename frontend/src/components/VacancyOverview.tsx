@@ -1,3 +1,6 @@
+import { tr } from '../i18n'
+import { HELP } from '../help'
+import { Info } from './Info'
 import type { Candidate, Vacancy } from '../types'
 import { Icon } from './Icon'
 import { Coverage, PoolSummaryCard, ProcessingQueue } from './VacancyInsights'
@@ -20,24 +23,24 @@ export function VacancyOverview({ vacancy, candidates, uploading, onUpload, onEd
     <div className="overview" style={{ maxWidth: 1000 }}>
       {stale > 0 && (
         <div className="stale-box" style={{ borderRadius: 8 }}>
-          <Icon name="alert" />У {stale} кандидатов анализ сделан по старым требованиям.
-          <button className="btn-link" onClick={onReanalyze}>Пересчитать</button>
+          <Icon name="alert" />{tr`У ${stale} кандидатов анализ сделан по старым требованиям.`}
+          <button className="btn-link" onClick={onReanalyze}>{tr('Пересчитать')}</button>
         </div>
       )}
 
       {candidates.length === 0 ? (
         <div className="card stack-s" style={{ alignItems: 'flex-start' }}>
-          <h3>Кандидатов пока нет</h3>
-          <p className="muted" style={{ margin: 0 }}>Загрузите резюме в PDF, DOCX, DOC, RTF, ODT, TXT или ZIP-архивом. Сканы распознаются автоматически.</p>
-          <button className="btn primary" onClick={onUpload} disabled={uploading}>Загрузить резюме</button>
+          <h3>{tr('Кандидатов пока нет')}</h3>
+          <p className="muted" style={{ margin: 0 }}>{tr('PDF, DOCX, DOC, RTF, ODT, TXT или ZIP-архив. Сканы тоже подходят.')}</p>
+          <button className="btn primary" onClick={onUpload} disabled={uploading}>{tr('Загрузить резюме')}</button>
         </div>
       ) : (
         <div className="kpis">
-          <div><b>{candidates.length}</b><span className="muted small">кандидатов</span></div>
-          <div><b className="tag-good-fg">{count('good')}</b><span className="muted small">рекомендованы ИИ</span></div>
-          <div><b className="tag-mid-fg">{count('mid')}</b><span className="muted small">под вопросом</span></div>
-          <div><b>{waiting}</b><span className="muted small">ждут вашего решения</span></div>
-          {(processing > 0 || errors > 0) && <div><b>{processing}</b><span className="muted small">в обработке{errors ? `, ошибок: ${errors}` : ''}</span></div>}
+          <div><b>{candidates.length}</b><span className="muted small">{tr('кандидатов')}</span></div>
+          <div><b className="tag-good-fg">{count('good')}</b><span className="muted small">{tr('рекомендованы ИИ')}</span></div>
+          <div><b className="tag-mid-fg">{count('mid')}</b><span className="muted small">{tr('под вопросом')}</span></div>
+          <div><b>{waiting}</b><span className="muted small">{tr('ждут вашего решения')}</span></div>
+          {(processing > 0 || errors > 0) && <div><b>{processing}</b><span className="muted small">{tr`в обработке${errors ? tr`, ошибок: ${errors}` : ''}`}</span></div>}
         </div>
       )}
 
@@ -47,14 +50,14 @@ export function VacancyOverview({ vacancy, candidates, uploading, onUpload, onEd
 
       <section className="card stack-s">
         <div className="row between">
-          <h3>Требования</h3>
-          <button className="btn-link small" onClick={onEdit}>Изменить</button>
+          <h3>{tr('Требования')}<Info about={tr('Обязательные и желательные')} text={HELP.kinds} /></h3>
+          <button className="btn-link small" onClick={onEdit}>{tr('Изменить')}</button>
         </div>
         <div className="req-cols">
-          <div className="stack-s"><span className="muted small">Обязательные · вес 2</span>
-            {must.length ? <ul>{must.map((r) => <li key={r.id}>{r.text}{(r.weight ?? 1) > 1 && <span className="muted small"> · {r.weight === 3 ? 'ключевое' : 'важное'} ×{r.weight}</span>}</li>)}</ul> : <span className="muted">Нет</span>}</div>
-          <div className="stack-s"><span className="muted small">Желательные · вес 1</span>
-            {nice.length ? <ul>{nice.map((r) => <li key={r.id}>{r.text}{(r.weight ?? 1) > 1 && <span className="muted small"> · {r.weight === 3 ? 'ключевое' : 'важное'} ×{r.weight}</span>}</li>)}</ul> : <span className="muted">Нет</span>}</div>
+          <div className="stack-s"><span className="muted small">{tr('Обязательные')}</span>
+            {must.length ? <ul>{must.map((r) => <li key={r.id}>{r.text}{(r.weight ?? 1) > 1 && <span className="muted small"> · {r.weight === 3 ? tr('ключевое') : tr('важное')} ×{r.weight}</span>}</li>)}</ul> : <span className="muted">{tr('Нет')}</span>}</div>
+          <div className="stack-s"><span className="muted small">{tr('Желательные')}</span>
+            {nice.length ? <ul>{nice.map((r) => <li key={r.id}>{r.text}{(r.weight ?? 1) > 1 && <span className="muted small"> · {r.weight === 3 ? tr('ключевое') : tr('важное')} ×{r.weight}</span>}</li>)}</ul> : <span className="muted">{tr('Нет')}</span>}</div>
         </div>
       </section>
     </div>

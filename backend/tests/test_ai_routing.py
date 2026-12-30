@@ -7,9 +7,7 @@ import time
 import httpx
 import pytest
 
-from app.ai import router as router_mod
 from app.ai.base import LLMRequest, LLMResponse, ProviderError
-from app.ai.mock import MockProvider
 from app.ai.openai_compat import NO_LOGGING, OpenAICompatibleProvider
 from app.ai.router import AIRouter, RouterError
 from app.ai.schemas import CandidateAnalysis
@@ -82,7 +80,7 @@ def test_unhealthy_provider_goes_last():
     assert r.run("strong", _req(), CandidateAnalysis).provider == "reserve" and main.calls == 0
 
 
-@pytest.mark.parametrize("url,region", [
+@pytest.mark.parametrize(("url", "region"), [
     ("https://llm.api.cloud.yandex.net/v1", "ru"), ("https://foundation-models.api.cloud.ru/v1", "ru"),
     ("https://gigachat.devices.sberbank.ru/api/v1", "ru"), ("http://10.0.0.5:8000/v1", "ru"),
     ("http://localhost:11434/v1", "ru"), ("https://api.openai.com/v1", "foreign"),
@@ -195,6 +193,17 @@ def test_provider_options_saved(client, secret):
     assert r.status_code == 200 and r.json()["region"] == "foreign"
 
 
+@pytest.fixture
+def no_other_providers(client, monkeypatch):
+    """Проверка обходит провайдеров всех организаций, в том числе созданных другими тестами: GigaChat пошёл бы
+    за токеном в настоящую сеть."""
+    def offline(*_, **__):
+        raise httpx.ConnectError("offline test")
+
+    monkeypatch.setattr(httpx, "post", offline)
+
+
+@pytest.mark.usefixtures("no_other_providers")
 def test_health_check_marks_provider(client, secret, monkeypatch):
     p = _provider(client, "https://down.example.com/v1", region="ru")
     ok = _provider(client, "https://up.example.com/v1", region="ru", name="Up")
@@ -263,3 +272,93 @@ def test_same_input_reuses_previous_report(client, fixture_bytes):
     assert last.result["meta"]["cached"] is True and last.input_hash == analyses()[0].input_hash
     client.post(f"/api/candidates/{cand['id']}/reanalyze")
     assert calls() == before + 1 and "cached" not in analyses()[-1].result["meta"]
+
+
+@pytest.mark.parametrize(("answer", "status"), [
+    (httpx.Response(429), "ok"),  # занят, но жив
+    (httpx.Response(401), "down"), (httpx.Response(503), "down"), (httpx.ReadTimeout("t"), "down"),
+])
+@pytest.mark.usefixtures("no_other_providers")
+def test_health_check_meaning_of_answers(client, secret, monkeypatch, answer, status):
+    p = _provider(client, "https://one.example.com/v1", region="ru")
+
+    def fake_get(url, headers=None, timeout=None):
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+    ai_health.check_all()
+    got = next(x for x in client.get("/api/ai/settings").json()["providers"] if x["id"] == p["id"])
+    assert got["status"] == status and bool(got["status_error"]) == (status == "down")
+
+
+@pytest.mark.usefixtures("no_other_providers")
+def test_health_check_of_one_org_does_not_stop_others(client, new_client, secret, monkeypatch):
+    other = new_client()
+    mine, theirs = _provider(client, "https://a.example.com/v1", region="ru"), _provider(other, "https://b.example.com/v1", region="ru")
+    real = ai_health.check_provider
+
+    def check(p):
+        if p.id == mine["id"]:
+            raise RuntimeError("сбой проверки")
+        return real(p)
+
+    monkeypatch.setattr(ai_health, "check_provider", check)
+    monkeypatch.setattr(httpx, "get", lambda *_, **__: httpx.Response(200))
+    ai_health.check_all()
+    status = lambda c, p: next(x["status"] for x in c.get("/api/ai/settings").json()["providers"] if x["id"] == p["id"])  # noqa: E731
+    assert (status(client, mine), status(other, theirs)) == ("unknown", "ok")
+
+
+def test_health_check_runs_once_in_five_minutes(monkeypatch):
+    runs, now = [], [1000.0]
+    monkeypatch.setattr(ai_health, "_next", 0.0)
+    monkeypatch.setattr(ai_health, "check_all", lambda: runs.append(now[0]) or 1)
+    monkeypatch.setattr(ai_health.time, "monotonic", lambda: now[0])
+    for step in (0, 1, 298, 2):
+        now[0] += step
+        ai_health.maybe_check()
+    assert runs == [1000.0, 1301.0]
+
+
+def test_provider_answers_that_are_not_what_was_promised(monkeypatch):
+    from app.ai.base import LLMRequest, ProviderError
+    from app.ai.openai_compat import OpenAICompatibleProvider
+
+    p = OpenAICompatibleProvider(name="P", base_url="https://p.example.com/v1", model="m", api_key="k")
+    ask = lambda: p.complete_json(LLMRequest(task="t", system="s", user="u"))  # noqa: E731
+
+    def post(answer):
+        def f(url, **_):
+            if isinstance(answer, Exception):
+                raise answer
+            answer.request = httpx.Request("POST", url)
+            return answer
+        monkeypatch.setattr(httpx, "post", f)
+
+    for answer, kind in ((httpx.ReadTimeout("t"), "timeout"), (httpx.ConnectError("c"), "network"), (httpx.Response(429), "rate_limit"),
+                         (httpx.Response(418), "other"),
+                         (httpx.Response(200, json={"choices": []}), None), (httpx.Response(200, text="<html>"), None)):
+        post(answer)
+        with pytest.raises(ProviderError) as e:
+            ask()
+        assert kind is None or e.value.kind == kind
+    monkeypatch.setattr(httpx, "get", lambda *_, **__: httpx.Response(200, json=["не то"]))
+    assert p.list_models() == []
+    mixed = {"data": [{"id": "b"}, {"id": "a"}, {"id": "a"}, {"id": 5}, "x", {"id": "z" * 200}]}
+    monkeypatch.setattr(httpx, "get", lambda *_, **__: httpx.Response(200, json=mixed))
+    assert p.list_models() == ["a", "b"]
+    monkeypatch.setattr(httpx, "get", lambda *_, **__: httpx.Response(404))
+    assert p.list_models() == []
+
+
+def test_server_key_from_environment(monkeypatch):
+    from app.ai.base import ProviderError
+    from app.ai.openai_compat import OpenAICompatibleProvider
+
+    p = OpenAICompatibleProvider(name="P", base_url="https://p.example.com/v1", model="m", api_key_env="TEST_LLM_KEY")
+    with pytest.raises(ProviderError, match="не задана переменная окружения TEST_LLM_KEY"):
+        p.ping()
+    monkeypatch.setenv("TEST_LLM_KEY", "from-env")
+    assert p._headers()["Authorization"] == "Bearer from-env"

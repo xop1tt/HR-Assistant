@@ -1,3 +1,4 @@
+import { LOCALE, tr } from '../i18n'
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import type { AnalysisVersion, HistoryEvent, Status } from '../types'
@@ -5,23 +6,23 @@ import { DECISION, REC, STATUS_LABEL } from '../ui'
 import { REJECT_REASONS } from './RejectDialog'
 
 const ACTION: Record<string, string> = {
-  'candidate.upload': 'Резюме загружено', 'analysis.done': 'Готов анализ ИИ', 'candidate.decision': 'Решение рекрутера',
-  'candidate.reanalyze': 'Запущен повторный анализ', 'candidate.consent': 'Согласие на обработку ПДн',
-  'candidate.download': 'Скачан файл резюме', 'candidate.export': 'Выгружены данные кандидата',
+  'candidate.upload': tr('Резюме загружено'), 'analysis.done': tr('Готов анализ ИИ'), 'candidate.decision': tr('Решение рекрутера'),
+  'candidate.reanalyze': tr('Запущен повторный анализ'), 'candidate.consent': tr('Согласие на обработку ПДн'),
+  'candidate.download': tr('Скачан файл резюме'), 'candidate.export': tr('Выгружены данные кандидата'),
 }
-const st = (s: Status | null) => (s ? STATUS_LABEL[s] : 'не оценивалось')
-const fmt = (d: string) => new Date(d).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+const st = (s: Status | null) => (s ? STATUS_LABEL[s] : tr('не оценивалось'))
+const fmt = (d: string) => new Date(d).toLocaleString(LOCALE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
 function describe(e: HistoryEvent): string {
   const d = e.details
-  if (e.action === 'analysis.done') return `балл ${d.score}, ${REC[d.recommendation as keyof typeof REC]?.label ?? ''}`
+  if (e.action === 'analysis.done') return tr`балл ${d.score}, ${REC[d.recommendation as keyof typeof REC]?.label ?? ''}`
   if (e.action === 'candidate.decision') {
-    if (!d.decision) return 'решение снято'
+    if (!d.decision) return tr('решение снято')
     const reason = REJECT_REASONS.find((r) => r.id === d.reason)?.label
-    return [DECISION[d.decision as keyof typeof DECISION], reason && `причина: ${reason.toLowerCase()}`, typeof d.comment === 'string' && `«${d.comment}»`]
+    return [DECISION[d.decision as keyof typeof DECISION], reason && tr`причина: ${reason.toLowerCase()}`, typeof d.comment === 'string' && `«${d.comment}»`]
       .filter(Boolean).join(', ')
   }
-  if (e.action === 'candidate.consent') return d.consent === 'given' ? 'получено' : String(d.consent ?? '')
+  if (e.action === 'candidate.consent') return d.consent === 'given' ? tr('получено') : String(d.consent ?? '')
   if (e.action === 'candidate.upload' && typeof d.file === 'string') return d.file
   return ''
 }
@@ -34,12 +35,12 @@ export function CandidateHistory({ candidateId }: { candidateId: string }) {
     api.analyses(candidateId).then(setVersions).catch(() => setVersions([]))
     api.history(candidateId).then(setEvents).catch(() => setEvents([]))
   }, [candidateId])
-  if (!versions || !events) return <p className="muted">Загрузка…</p>
+  if (!versions || !events) return <p className="muted">{tr('Загрузка…')}</p>
 
   return (
     <div className="stack">
       <section className="stack-s">
-        <h3>Версии анализа · {versions.length}</h3>
+        <h3>{tr`Версии анализа · ${versions.length}`}</h3>
         <ol className="versions">
           {versions.map((v, i) => (
             <li key={v.id} className={i === 0 ? 'ver cur' : 'ver'}>
@@ -47,22 +48,22 @@ export function CandidateHistory({ candidateId }: { candidateId: string }) {
                 <span><b className="ver-score">{v.score}</b>{v.score_delta !== null && v.score_delta !== 0 &&
                   <span className={v.score_delta > 0 ? 'tag-good-fg small' : 'tag-bad-fg small'}> {v.score_delta > 0 ? '+' : ''}{v.score_delta}</span>}
                   <span className={`small ${REC[v.recommendation].cls}-fg`}> · {REC[v.recommendation].label}</span></span>
-                <span className="muted small">{fmt(v.created_at)}{i === 0 ? ' · текущая' : ''}</span>
+                <span className="muted small">{fmt(v.created_at)}{i === 0 ? tr(' · текущая') : ''}</span>
               </div>
               <div className="muted small">
-                {v.provider} / {v.model}, промпт {v.prompt_version}{v.fallback ? ' · ответила резервная модель' : ''}
-                {!v.current_requirements && ' · по прежним требованиям'}
+                {tr`${v.provider} / ${v.model}, промпт ${v.prompt_version}${v.fallback ? tr(' · ответила резервная модель') : ''}`}
+                {!v.current_requirements && tr(' · по прежним требованиям')}
               </div>
               {v.changes.length > 0 && <ul className="ver-changes small">
                 {v.changes.map((c) => <li key={c.requirement_id}>{c.text}: {st(c.before)} → <b>{st(c.after)}</b></li>)}
               </ul>}
-              {i < versions.length - 1 && v.changes.length === 0 && <div className="muted small">Статусы требований не изменились.</div>}
+              {i < versions.length - 1 && v.changes.length === 0 && <div className="muted small">{tr('Статусы требований не изменились.')}</div>}
             </li>
           ))}
         </ol>
       </section>
       <section className="stack-s">
-        <h3>Журнал</h3>
+        <h3>{tr('Журнал')}</h3>
         <ol className="timeline">
           {events.map((e, i) => (
             <li key={i}>

@@ -3,7 +3,8 @@ import csv
 import io
 import statistics
 from collections import Counter, defaultdict
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
@@ -12,9 +13,17 @@ from sqlalchemy import select
 
 from ..audit import audit
 from ..config import get_settings
+from ..i18n import tr
 from ..models import Analysis, AuditEvent, Candidate, Organization, User
-from ..security import (SECURITY_LIMITS, SECURITY_ZERO_OFF, SIGNUP_DOMAINS_MAX, SIGNUP_MODES, normalize_domain,
-                        security_policy, signup_policy)
+from ..security import (
+    SECURITY_LIMITS,
+    SECURITY_ZERO_OFF,
+    SIGNUP_DOMAINS_MAX,
+    SIGNUP_MODES,
+    normalize_domain,
+    security_policy,
+    signup_policy,
+)
 from .deps import Ctx, _aware, admin_ctx, ctx
 
 router = APIRouter(prefix="/api")
@@ -35,14 +44,14 @@ class OrgPatch(BaseModel):
 
 
 @router.get("/organization", response_model=OrgOut)
-def get_org(c: Ctx = Depends(ctx)):
-    o = c.db.get(Organization, c.org)
+def get_org(c: Annotated[Ctx, Depends(ctx)]):
+    o = c.db.get_one(Organization, c.org)
     return OrgOut(id=o.id, name=o.name, retention_days=o.retention_days)
 
 
 @router.patch("/organization", response_model=OrgOut)
-def update_org(body: OrgPatch, c: Ctx = Depends(admin_ctx)):
-    o = c.db.get(Organization, c.org)
+def update_org(body: OrgPatch, c: Annotated[Ctx, Depends(admin_ctx)]):
+    o = c.db.get_one(Organization, c.org)
     changes = body.model_dump(exclude_none=True)
     for k, v in changes.items():
         setattr(o, k, v)
@@ -103,13 +112,13 @@ def _security_out(o: Organization) -> SecurityPolicy:
 
 
 @router.get("/organization/security", response_model=SecurityPolicy)
-def get_security(c: Ctx = Depends(admin_ctx)):
-    return _security_out(c.db.get(Organization, c.org))
+def get_security(c: Annotated[Ctx, Depends(admin_ctx)]):
+    return _security_out(c.db.get_one(Organization, c.org))
 
 
 @router.patch("/organization/security", response_model=SecurityPolicy)
-def update_security(body: SecurityPatch, c: Ctx = Depends(admin_ctx)):
-    o = c.db.get(Organization, c.org)
+def update_security(body: SecurityPatch, c: Annotated[Ctx, Depends(admin_ctx)]):
+    o = c.db.get_one(Organization, c.org)
     changes = body.model_dump(exclude_none=True)
     if get_settings().local_mode and changes.get("signup_mode", "off") != "off":
         raise HTTPException(403, "Регистрация сотрудников появится после подключения к серверу")
@@ -130,7 +139,7 @@ class AuditOut(BaseModel):
 
 
 @router.get("/audit", response_model=list[AuditOut])
-def list_audit(limit: int = 100, before: datetime | None = None, c: Ctx = Depends(admin_ctx)):
+def list_audit(c: Annotated[Ctx, Depends(admin_ctx)], limit: int = 100, before: datetime | None = None):
     if not 1 <= limit <= 500:
         raise HTTPException(422, "limit от 1 до 500")
     q = select(AuditEvent).where(AuditEvent.organization_id == c.org)
@@ -138,7 +147,7 @@ def list_audit(limit: int = 100, before: datetime | None = None, c: Ctx = Depend
         q = q.where(AuditEvent.created_at < before)
     rows = c.db.scalars(q.order_by(AuditEvent.created_at.desc()).limit(limit)).all()
     emails = {u.id: u.email for u in c.db.scalars(select(User).where(User.organization_id == c.org))}
-    return [AuditOut(id=r.id, created_at=r.created_at, user_email=emails.get(r.user_id or "", "система"),
+    return [AuditOut(id=r.id, created_at=r.created_at, user_email=emails.get(r.user_id or "", tr("система")),
                      action=r.action, object_type=r.object_type, object_id=r.object_id, details=r.details)
             for r in rows]
 
@@ -154,39 +163,39 @@ def _cell(v) -> str:
 
 
 @router.get("/audit/export")
-def export_audit(date_from: date | None = None, date_to: date | None = None, c: Ctx = Depends(admin_ctx)):
+def export_audit(c: Annotated[Ctx, Depends(admin_ctx)], date_from: date | None = None, date_to: date | None = None):
     """Журнал действий за период в CSV (UTF-8 с BOM, разделитель «;» — так его открывает Excel в русской локали).
     Даты включительно, по UTC. Сама выгрузка тоже попадает в журнал."""
     if date_from and date_to and date_from > date_to:
         raise HTTPException(422, "Начало периода позже конца")
     q = select(AuditEvent).where(AuditEvent.organization_id == c.org)
     if date_from:
-        q = q.where(AuditEvent.created_at >= datetime.combine(date_from, time.min, timezone.utc))
+        q = q.where(AuditEvent.created_at >= datetime.combine(date_from, time.min, UTC))
     if date_to:
-        q = q.where(AuditEvent.created_at < datetime.combine(date_to + timedelta(days=1), time.min, timezone.utc))
+        q = q.where(AuditEvent.created_at < datetime.combine(date_to + timedelta(days=1), time.min, UTC))
     rows = c.db.scalars(q.order_by(AuditEvent.created_at).limit(AUDIT_EXPORT_MAX + 1)).all()
     if len(rows) > AUDIT_EXPORT_MAX:
         raise HTTPException(422, f"Больше {AUDIT_EXPORT_MAX:,} записей: выберите период короче".replace(",", " "))
     emails = {u.id: u.email for u in c.db.scalars(select(User).where(User.organization_id == c.org))}
     buf = io.StringIO()
     w = csv.writer(buf, delimiter=";", lineterminator="\r\n")
-    w.writerow(["Время (UTC)", "Пользователь", "Действие", "Объект", "ID объекта", "Подробности"])
+    w.writerow([tr(x) for x in ("Время (UTC)", "Пользователь", "Действие", "Объект", "ID объекта", "Подробности")])
     for r in rows:
-        when = r.created_at if r.created_at.tzinfo else r.created_at.replace(tzinfo=timezone.utc)
+        when = r.created_at if r.created_at.tzinfo else r.created_at.replace(tzinfo=UTC)
         details = "; ".join(f"{k}={v}" for k, v in sorted((r.details or {}).items()))
-        w.writerow([_cell(x) for x in (when.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
-                                       emails.get(r.user_id or "", "система"), r.action, r.object_type,
+        w.writerow([_cell(x) for x in (when.astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S"),
+                                       emails.get(r.user_id or "", tr("система")), r.action, r.object_type,
                                        r.object_id, details)])
     audit(c.db, c.org, c.user.id, "audit.export", "organization", c.org, rows=len(rows),
           date_from=date_from.isoformat() if date_from else "", date_to=date_to.isoformat() if date_to else "")
     c.db.commit()
-    name = f"audit_{date_from or 'start'}_{date_to or date.today()}.csv"
+    name = f"audit_{date_from or 'start'}_{date_to or datetime.now(UTC).date()}.csv"
     return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
 
 
 @router.get("/reports/ai-usage")
-def ai_usage(c: Ctx = Depends(admin_ctx)):
+def ai_usage(c: Annotated[Ctx, Depends(admin_ctx)]):
     """Сколько анализов сделала каждая модель по месяцам: для контроля расходов и отчётности."""
     rows = c.db.execute(select(Analysis.created_at, Analysis.provider, Analysis.model)
                         .where(Analysis.organization_id == c.org)).all()
@@ -196,14 +205,14 @@ def ai_usage(c: Ctx = Depends(admin_ctx)):
 
 
 @router.get("/reports/metrics")
-def metrics(c: Ctx = Depends(ctx)):
+def metrics(c: Annotated[Ctx, Depends(ctx)]):
     cands = c.db.scalars(select(Candidate).where(Candidate.organization_id == c.org)).all()
-    decided = [x for x in cands if x.decision and x.latest_analysis]
-    agree = sum(1 for x in decided if (x.latest_analysis.recommendation, x.decision) in AGREES)
+    decided = [(x.latest_analysis.recommendation, x) for x in cands if x.decision and x.latest_analysis]
+    agree = sum((rec, x.decision) in AGREES for rec, x in decided)
     hours = [(_aware(x.decided_at) - _aware(x.created_at)).total_seconds() / 3600 for x in cands if x.decided_at]
     by_rec: dict[str, Counter] = defaultdict(Counter)
-    for x in decided:
-        by_rec[x.latest_analysis.recommendation][x.decision] += 1
+    for rec, x in decided:
+        by_rec[rec][x.decision] += 1
     return {
         "candidates": len(cands),
         "analyzed": sum(1 for x in cands if x.status == "done"),

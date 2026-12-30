@@ -12,6 +12,7 @@ fn main() {
             "use_local",
             "open_log_folder",
             "skip_update",
+            "window_control",
         ]),
     ))
     .expect("tauri build");

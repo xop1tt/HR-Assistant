@@ -26,23 +26,23 @@ rules:
           regex: ^(get|post|put|patch|delete)$
       - pattern-not: |
           @router.$METHOD(...)
-          def $F(..., $C: Ctx = Depends(ctx), ...):
+          def $F(..., $C: Annotated[Ctx, Depends(ctx)], ...):
               ...
       - pattern-not: |
           @router.$METHOD(...)
-          def $F(..., $C: Ctx = Depends(admin_ctx), ...):
+          def $F(..., $C: Annotated[Ctx, Depends(admin_ctx)], ...):
               ...
       - pattern-not: |
           @router.$METHOD(...)
-          def $F(..., $S: AuthSession = Depends(current_session), ...):
+          def $F(..., $S: Annotated[AuthSession, Depends(current_session)], ...):
               ...
       - pattern-not: |
           @router.$METHOD(...)
-          async def $F(..., $C: Ctx = Depends(ctx), ...):
+          async def $F(..., $C: Annotated[Ctx, Depends(ctx)], ...):
               ...
       - pattern-not: |
           @router.$METHOD(...)
-          async def $F(..., $C: Ctx = Depends(admin_ctx), ...):
+          async def $F(..., $C: Annotated[Ctx, Depends(admin_ctx)], ...):
               ...
 
   - id: hra-httpx-follow-redirects

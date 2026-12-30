@@ -84,3 +84,16 @@ def test_all_candidates_list(client, new_client, fixture_text, fixture_bytes):
     rows = client.get("/api/candidates").json()
     assert len(rows) == 1 and rows[0]["vacancy_title"] == "Python-разработчик" and rows[0]["score"] is not None
     assert new_client().get("/api/candidates").json() == []
+
+
+def test_theme_and_language(client):
+    p = client.get("/api/me/prefs").json()
+    # Обновление не меняет вид у тех, кто уже работает: тёмная тема, язык не выбран (русский).
+    assert p["appearance"]["theme"] == "dark" and p["appearance"]["language"] is None
+    p["appearance"]["theme"], p["appearance"]["language"] = "system", "en"
+    p["ui"]["seen_notes"] = {"budget": 3}
+    assert client.put("/api/me/prefs", json={"appearance": p["appearance"], "ui": p["ui"]}).status_code == 200
+    again = client.get("/api/me/prefs").json()
+    assert again["appearance"]["theme"] == "system" and again["appearance"]["language"] == "en"
+    assert again["ui"]["seen_notes"] == {"budget": 3}
+    assert client.put("/api/me/prefs", json={"appearance": {"theme": "pink"}}).status_code == 422

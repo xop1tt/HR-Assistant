@@ -20,7 +20,7 @@ api -X PATCH "repos/$REPO" --input - >/dev/null <<'JSON'
   "delete_branch_on_merge": true,
   "squash_merge_commit_title": "PR_TITLE",
   "squash_merge_commit_message": "PR_BODY",
-  "has_wiki": false,
+  "has_wiki": true,
   "has_projects": false,
   "security_and_analysis": {
     "secret_scanning": {"status": "enabled"},
@@ -45,7 +45,7 @@ api -X PUT "repos/$REPO/actions/permissions" --input - >/dev/null <<'JSON'
 {"enabled": true, "allowed_actions": "selected", "sha_pinning_required": true}
 JSON
 api -X PUT "repos/$REPO/actions/permissions/selected-actions" --input - >/dev/null <<'JSON'
-{"github_owned_allowed": true, "verified_allowed": false, "patterns_allowed": ["ossf/scorecard-action@*"]}
+{"github_owned_allowed": true, "verified_allowed": false, "patterns_allowed": ["ossf/scorecard-action@*", "SonarSource/sonarqube-auth-action@*"]}
 JSON
 api -X PUT "repos/$REPO/actions/permissions/workflow" --input - >/dev/null <<'JSON'
 {"default_workflow_permissions": "read", "can_approve_pull_request_reviews": false}
@@ -58,7 +58,7 @@ echo "4. Правила для веток и тегов (rulesets)"
 upsert_ruleset() {
   local name="$1" body="$2" id
   id=$(api "repos/$REPO/rulesets" --jq ".[] | select(.name == \"$name\") | .id")
-  if [ -n "$id" ]; then
+  if [[ -n "$id" ]]; then
     api -X PUT "repos/$REPO/rulesets/$id" --input - >/dev/null <<<"$body"
   else
     api -X POST "repos/$REPO/rulesets" --input - >/dev/null <<<"$body"
@@ -67,15 +67,22 @@ upsert_ruleset() {
 }
 
 # Обязательные проверки: имена задач из .github/workflows.
-# main (релиз из beta): полный набор. beta: только быстрые проверки, чтобы PR вливались быстро; остальное
-# (PostgreSQL, сборка для Windows, стенд, CodeQL, Security, проверка зависимостей) идёт после слияния
-# в beta и в PR релиза в main.
+# main (релиз из beta): полный набор. beta: быстрые проверки, CodeQL и проверка новых зависимостей (review);
+# остальное (PostgreSQL, сборка для Windows, стенд, Security) идёт после слияния в beta и в PR релиза в main.
+# analyze (…) значит «анализ прошёл», CodeQL значит «новых серьёзных находок нет».
 CHECKS_MAIN='[
-  {"context": "backend"}, {"context": "backend-postgres"}, {"context": "frontend"}, {"context": "gitleaks"}, {"context": "review"},
-  {"context": "analyze (python)"}, {"context": "analyze (javascript-typescript)"}, {"context": "analyze (actions)"}
+  {"context": "backend"}, {"context": "backend-postgres"}, {"context": "frontend"}, {"context": "gitleaks"},
+  {"context": "review"}, {"context": "conventional-title"}, {"context": "desktop"}, {"context": "engine"}, {"context": "stack"},
+  {"context": "analyze (python)"}, {"context": "analyze (javascript-typescript)"}, {"context": "analyze (actions)"},
+  {"context": "analyze (rust)"}, {"context": "CodeQL"}, {"context": "Python (Bandit, pip-audit)"}, {"context": "Semgrep"},
+  {"context": "npm (подписи пакетов) (frontend)"}, {"context": "npm (подписи пакетов) (desktop)"},
+  {"context": "Rust (cargo deny, cargo audit)"}, {"context": "Docker (Trivy)"}, {"context": "GitHub Actions (zizmor, actionlint)"},
+  {"context": "fuzz"}, {"context": "python-lint"}, {"context": "python-coverage"}, {"context": "rust-format"}, {"context": "shell-lint"}, {"context": "web-lint"}
 ]'
 CHECKS_BETA='[
-  {"context": "backend"}, {"context": "frontend"}, {"context": "gitleaks"}, {"context": "conventional-title"}
+  {"context": "backend"}, {"context": "frontend"}, {"context": "gitleaks"}, {"context": "conventional-title"},
+  {"context": "analyze (python)"}, {"context": "analyze (javascript-typescript)"}, {"context": "analyze (actions)"},
+  {"context": "CodeQL"}, {"context": "review"}
 ]'
 # Администратор может обойти правила только через pull request (не прямым push).
 BYPASS='[{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "pull_request"}]'
@@ -136,4 +143,4 @@ else
 fi
 api -X PUT "repos/$REPO/pages" -F https_enforced=true >/dev/null 2>&1 || true
 
-echo "Готово. Проверьте вручную пункты из docs/REPO_SETUP.md, которые нельзя задать через API."
+echo "Готово. Проверьте вручную пункты из wiki, «Параметры репозитория», которые нельзя задать через API."

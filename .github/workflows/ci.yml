@@ -4,6 +4,7 @@ on:
     branches: [main, beta]
   pull_request:
     branches: [main, beta]
+  workflow_dispatch:   # полный набор на своей ветке, не дожидаясь слияния в beta
 
 permissions:
   contents: read
@@ -23,15 +24,18 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: { python-version: "3.13", cache: pip, cache-dependency-path: backend/requirements*.txt }
       - run: sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-rus
-      - run: pip install -r requirements-dev.txt -c requirements-lock.txt
+      - run: "pip install --only-binary :all: --no-binary docopt --require-hashes -r requirements-dev.txt -c requirements-lock.txt"
       - run: pytest -q
       - name: Тест качества на эталонном наборе (мок, проверка конвейера)
-        run: python -m app.quality --runs 2 --out quality-report.json >> "$GITHUB_STEP_SUMMARY"
+        run: python -m app.quality --runs 2 --save >> "$GITHUB_STEP_SUMMARY"
       - name: Аудит зависимостей Python
         # GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940): сбой в ImageMath у Pillow 13.0.0, исправленной версии
         # пока нет. Программа ImageMath не вызывает (это проверяет tests/test_pillow_usage.py).
         # Убрать исключение, когда выйдет исправленная Pillow.
-        run: pip install pip-audit && pip-audit -r requirements.txt -r requirements-ner.txt --strict --ignore-vuln GHSA-rr9w-vmjp-9cg9
+        run: |
+          python -m venv "$RUNNER_TEMP/audit"
+          "$RUNNER_TEMP/audit/bin/pip" install --require-hashes -r ../.github/requirements/python-audit.txt
+          "$RUNNER_TEMP/audit/bin/pip-audit" -r requirements.txt -r requirements-ner.txt --strict --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
   backend-postgres:
     # PR в beta проверяется только быстрыми job (backend, frontend); эта — после слияния и перед релизом в main.
@@ -47,13 +51,15 @@ jobs:
         env:
           POSTGRES_DB: hra_test
           POSTGRES_USER: hra_owner
-          POSTGRES_PASSWORD: owner-dev
+          # База живёт минуты, только на этом раннере и только с тестовыми данными: пароль ей не нужен.
+          # Вход по паролю проверяет job stack.
+          POSTGRES_HOST_AUTH_METHOD: trust
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U hra_owner" --health-interval 3s --health-retries 20
     env:
-      HRA_DATABASE_URL: postgresql+psycopg://hra_app:app-dev@localhost:5432/hra_test
-      HRA_MIGRATIONS_DATABASE_URL: postgresql+psycopg://hra_owner:owner-dev@localhost:5432/hra_test
+      HRA_DATABASE_URL: postgresql+psycopg://hra_app@localhost:5432/hra_test
+      HRA_MIGRATIONS_DATABASE_URL: postgresql+psycopg://hra_owner@localhost:5432/hra_test
       HRA_DB_APP_ROLE: hra_app
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -61,9 +67,8 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: { python-version: "3.13", cache: pip, cache-dependency-path: backend/requirements*.txt }
       - name: Роль приложения без владения таблицами
-        env: { PGPASSWORD: owner-dev }
-        run: psql -h localhost -U hra_owner -d hra_test -c "CREATE ROLE hra_app LOGIN PASSWORD 'app-dev'"
-      - run: pip install -r requirements-dev.txt -c requirements-lock.txt
+        run: psql -h localhost -U hra_owner -d hra_test -c "CREATE ROLE hra_app LOGIN"
+      - run: "pip install --only-binary :all: --no-binary docopt --require-hashes -r requirements-dev.txt -c requirements-lock.txt"
       - run: pytest -q
 
   frontend:
@@ -77,6 +82,8 @@ jobs:
         with: { node-version: "22", cache: npm, cache-dependency-path: frontend/package-lock.json }
       - run: npm ci --ignore-scripts
       - run: npm run build
+      - name: Тесты интерфейса
+        run: npm run test:coverage
       - name: Аудит зависимостей npm
         run: npm audit --audit-level=high
 
@@ -122,7 +129,7 @@ jobs:
         with: { python-version: "3.13", cache: pip, cache-dependency-path: "backend/requirements*.txt" }
       - name: Локальный движок собирается и работает
         run: |
-          python -m pip install -r ../backend/requirements.txt -c ../backend/requirements-lock.txt -r engine/requirements.txt
+          python -m pip install --only-binary :all: --require-hashes -r ../backend/requirements.txt -c ../backend/requirements-lock.txt -r engine/requirements.txt
           python engine/build.py
           python engine/smoke.py engine/dist/hra-engine
       - name: Установщик MSI собирается
@@ -130,7 +137,7 @@ jobs:
         # в его настройке (WiX) всплыла бы уже при выпуске стабильной версии.
         run: |
           npm ci --ignore-scripts
-          npx tauri build --ci --config '{"version":"0.0.1"}' --config src-tauri/tauri.engine.json --bundles msi
+          npx --no-install tauri build --ci --config '{"version":"0.0.1"}' --config src-tauri/tauri.engine.json --bundles msi
           ls -la src-tauri/target/release/bundle/msi/
 
   stack:
@@ -143,10 +150,12 @@ jobs:
     timeout-minutes: 25
     defaults: { run: { working-directory: deploy } }
     env:
-      COMPOSE: docker compose -f docker-compose.prod.yml -f docker-compose.ci.yml --env-file ci.env --profile local-db
+      COMPOSE: docker compose -f docker-compose.prod.yml -f docker-compose.ci.yml --env-file ../.env --env-file ci.env --profile local-db
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
+      - name: Случайные пароли стенда
+        run: python3 ../scripts/dev_env.py
       - name: Конфигурации compose корректны
         run: |
           $COMPOSE config --quiet

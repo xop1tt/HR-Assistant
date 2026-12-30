@@ -27,6 +27,13 @@ def make_engine(url: str):
                 cur.execute("PRAGMA synchronous=NORMAL")
             cur.close()
 
+        @event.listens_for(engine, "savepoint")
+        def _sqlite_begin(conn, _name):
+            # sqlite3 в Python сам начинает транзакцию только перед записью. Без неё первая точка сохранения
+            # стала бы самой транзакцией: её фиксация записала бы данные, и общий откат их уже не отменил бы.
+            if not conn.connection.dbapi_connection.in_transaction:
+                conn.exec_driver_sql("BEGIN")
+
         return engine
     return create_engine(url, pool_pre_ping=True)
 
@@ -38,11 +45,11 @@ _SET_ORG = text("select set_config('app.organization_id', :org, true)")
 
 
 def is_postgres(db: Session) -> bool:
-    return db.bind.dialect.name == "postgresql"
+    return db.get_bind().dialect.name == "postgresql"
 
 
 @event.listens_for(Session, "after_begin")
-def _apply_org(session: Session, transaction, connection) -> None:
+def _apply_org(session: Session, transaction, connection) -> None:  # noqa: ARG001
     """В начале каждой транзакции выставить организацию для политик RLS.
 
     set_config(..., true) действует только до конца транзакции, поэтому значение

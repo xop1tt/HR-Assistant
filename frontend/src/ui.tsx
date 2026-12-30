@@ -1,3 +1,4 @@
+import { tr } from './i18n'
 import { createContext, useContext } from 'react'
 import type { Decision, Recommendation, Status } from './types'
 
@@ -13,31 +14,37 @@ export const useLocal = () => useContext(LocalContext)
 export function recReason(rec: Recommendation, score: number, failedMust: string[]): string {
   if (rec === 'bad') {
     return failedMust.length
-      ? `Не выполнено обязательное: ${failedMust.map((t) => `«${t}»`).join(', ')}. Тогда балл не важен.`
-      : `Балл ${score} ниже 50.`
+      ? tr`Не выполнено обязательное: ${failedMust.map((t) => `«${t}»`).join(', ')}. Тогда балл не важен.`
+      : tr`Балл ${score} ниже 50.`
   }
-  if (rec === 'mid') return `Балл ${score}: от 50 до 74. Обязательные требования не нарушены, но многое не подтверждено.`
-  return `Балл ${score}: от 75, обязательные требования не нарушены.`
+  if (rec === 'mid') return tr`Балл ${score}: от 50 до 74. Обязательные требования не нарушены, но многое не подтверждено.`
+  return tr`Балл ${score}: от 75, обязательные требования не нарушены.`
 }
 
-/** Правило рекомендации одной строкой — для легенд под списками. */
-export const REC_RULE = 'Рекомендован — балл от 75; под вопросом — от 50 до 74; не рекомендован — ниже 50 или не выполнено обязательное требование.'
-
 export const REC: Record<Recommendation, { label: string; cls: string }> = {
-  good: { label: 'рекомендован к интервью', cls: 'tag-good' },
-  mid: { label: 'под вопросом', cls: 'tag-mid' },
-  bad: { label: 'не рекомендован', cls: 'tag-bad' },
+  good: { label: tr('рекомендован к интервью'), cls: 'tag-good' },
+  mid: { label: tr('под вопросом'), cls: 'tag-mid' },
+  bad: { label: tr('не рекомендован'), cls: 'tag-bad' },
 }
 
 export const DECISION: Record<Decision, string> = {
-  invite: 'пригласить на интервью', reserve: 'в резерв', reject: 'отказ',
+  invite: tr('пригласить на интервью'), reserve: tr('в резерв'), reject: tr('отказ'),
 }
 
 export const STATUS_LABEL: Record<Status, string> = {
-  yes: 'Подтверждено', claimed: 'Заявлено', no: 'Не соответствует', unknown: 'Нет данных в резюме', pending: 'Анализ не готов',
+  yes: tr('Подтверждено'), claimed: tr('Заявлено'), no: tr('Не соответствует'), unknown: tr('Нет данных в резюме'), pending: tr('Анализ не готов'),
 }
 
-export const KIND_LABEL = { must: 'Обязательное', nice: 'Желательное' } as const
+export const KIND_LABEL = { must: tr('Обязательное'), nice: tr('Желательное') } as const
+
+/** Имя для показа. Если имя в резюме не распозналось, сервер подставляет имя файла: его показываем, только когда
+ *  оно само похоже на имя человека («Иванов Иван.pdf»), иначе — понятную заглушку. */
+export function candName(c: { display_name: string; file_name: string }): string {
+  const name = c.display_name.trim()
+  if (name && name !== c.file_name.replace(/\.[^.]*$/, '').trim()) return name
+  return /^\p{Lu}[\p{L}'’-]+(\s+\p{Lu}[\p{L}.'’-]*){1,3}$/u.test(name) ? name : NO_NAME
+}
+export const NO_NAME = tr('Имя не указано')
 
 export function StatusIcon({ status }: { status: Status }) {
   const common = { width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true } as const
@@ -54,10 +61,4 @@ export function ScoreBar({ score }: { score: number }) {
   return <div className="bar" aria-hidden="true"><div style={{ width: `${score}%` }} /></div>
 }
 
-// Русское склонение по числу: plural(3, 'кандидат', 'кандидата', 'кандидатов') → «кандидата».
-export function plural(n: number, one: string, few: string, many: string): string {
-  const m10 = n % 10, m100 = n % 100
-  if (m10 === 1 && m100 !== 11) return one
-  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few
-  return many
-}
+export { plural } from './i18n'

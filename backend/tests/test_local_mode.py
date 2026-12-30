@@ -1,6 +1,10 @@
 """Локальный режим настольной программы: первый вход по токену программы, затем по логину и паролю."""
+from datetime import UTC
+
 import pytest
 from fastapi.testclient import TestClient
+
+from tests.conftest import PASSWORD
 
 
 @pytest.fixture
@@ -47,11 +51,11 @@ def test_local_login_opens_workspace_as_owner(local):
 def test_local_mode_has_no_signup_or_staff(local):
     assert local.get("/api/auth/config").json()["local_mode"] is True
     assert local.get("/api/auth/config").json()["signup_allowed"] is False
-    body = {"organization": "X", "email": "a@b.ru", "password": "correct-horse-42"}
+    body = {"organization": "X", "email": "a@b.ru", "password": PASSWORD}
     assert local.post("/api/auth/register", json=body).status_code == 403
     assert local.post("/api/auth/login", json={"email": "a@b.ru", "password": "x"}).status_code == 401
     local.get("/api/auth/local", params={"token": "t" * 43}, follow_redirects=False)
-    r = local.post("/api/users", json={"email": "r@b.ru", "role": "recruiter", "temporary_password": "correct-horse-42"})
+    r = local.post("/api/users", json={"email": "r@b.ru", "role": "recruiter", "temporary_password": PASSWORD})
     assert r.status_code == 403
 
 
@@ -79,7 +83,7 @@ def test_transfer_starts_in_local_mode(local, monkeypatch):
 
 def test_local_mode_ignores_idle_timeout(local):
     """Настольная программа: один человек на своём компьютере, выход при бездействии не применяется."""
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
     from app.db import SessionLocal
     from app.models import AuthSession, Organization
@@ -90,14 +94,14 @@ def test_local_mode_ignores_idle_timeout(local):
     db = SessionLocal()
     db.get(Organization, me["organization_id"]).security = {"idle_minutes": 5}
     db.get(AuthSession, token_hash(local.cookies.get("hra_session"))).last_seen_at = \
-        datetime.now(timezone.utc) - timedelta(hours=3)
+        datetime.now(UTC) - timedelta(hours=3)
     db.commit()
     db.close()
     assert local.get("/api/auth/me").status_code == 200
 
 
 TOKEN = {"token": "t" * 43}
-SETUP = {"login": "Maks", "name": "Макс", "password": "correct-horse-42"}
+SETUP = {"login": "Maks", "name": "Макс", "password": PASSWORD}
 
 
 def _setup(local) -> str:

@@ -2,7 +2,8 @@
 import logging
 import re
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
@@ -15,6 +16,7 @@ from ..ai.base import LLMRequest, ProviderError
 from ..ai.router import ROLES
 from ..audit import audit
 from ..config import get_settings
+from ..i18n import tr
 from ..models import AIProvider, AIUsage, User
 from ..services import ai_settings as svc
 from ..services import analysis as analysis_service
@@ -215,7 +217,7 @@ def _set_key(p: AIProvider, key: str) -> None:
     try:
         p.api_key_enc = keystore.encrypt(key)
     except keystore.SecretError as exc:
-        raise HTTPException(409, str(exc))
+        raise HTTPException(409, str(exc)) from exc
     p.key_hint = key[-4:] if len(key) >= 12 else ""
 
 
@@ -223,17 +225,17 @@ def _url(value: str) -> str:
     try:
         return svc.check_base_url(value)
     except ValueError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
 
 
 @router.get("/settings", response_model=SettingsOut)
-def get_ai_settings(c: Ctx = Depends(admin_ctx)):
+def get_ai_settings(c: Annotated[Ctx, Depends(admin_ctx)]):
     return _settings_out(c)
 
 
 @router.put("/settings", response_model=SettingsOut)
-def put_ai_settings(body: SettingsIn, c: Ctx = Depends(admin_ctx)):
-    st = svc.get_settings_row(c.db, c.org, create=True)
+def put_ai_settings(body: SettingsIn, c: Annotated[Ctx, Depends(admin_ctx)]):
+    st = svc.ensure_settings_row(c.db, c.org)
     own = {p.id: p for p in c.db.scalars(select(AIProvider).where(AIProvider.organization_id == c.org))}
     roles = {}
     for role, r in body.roles.items():
@@ -256,7 +258,7 @@ def put_ai_settings(body: SettingsIn, c: Ctx = Depends(admin_ctx)):
 
 
 @router.post("/providers", response_model=ProviderOut, status_code=201)
-def add_provider(body: ProviderIn, c: Ctx = Depends(admin_ctx)):
+def add_provider(body: ProviderIn, c: Annotated[Ctx, Depends(admin_ctx)]):
     url = _url(body.base_url)
     p = AIProvider(organization_id=c.org, name=body.name.strip(), base_url=url, api_key_enc="", key_hint="",
                    kind=body.kind, template=body.template, options=body.clean_options(),
@@ -272,7 +274,7 @@ def add_provider(body: ProviderIn, c: Ctx = Depends(admin_ctx)):
 
 
 @router.put("/providers/{provider_id}", response_model=ProviderOut)
-def update_provider(provider_id: str, body: ProviderIn, c: Ctx = Depends(admin_ctx)):
+def update_provider(provider_id: str, body: ProviderIn, c: Annotated[Ctx, Depends(admin_ctx)]):
     p = _get_provider(c, provider_id)
     url = _url(body.base_url)
     region = body.region or svc.guess_region(url)
@@ -299,7 +301,7 @@ def update_provider(provider_id: str, body: ProviderIn, c: Ctx = Depends(admin_c
 
 
 @router.delete("/providers/{provider_id}", status_code=204)
-def delete_provider(provider_id: str, c: Ctx = Depends(admin_ctx)):
+def delete_provider(provider_id: str, c: Annotated[Ctx, Depends(admin_ctx)]):
     p = _get_provider(c, provider_id)
     st = svc.get_settings_row(c.db, c.org)
     if st and any((r or {}).get("provider_id") == p.id for r in (st.roles or {}).values()):
@@ -314,7 +316,7 @@ TEST_FAILURES = svc.FAILURE_TEXT
 
 
 @router.get("/catalog")
-def get_catalog(c: Ctx = Depends(admin_ctx)):
+def get_catalog(c: Annotated[Ctx, Depends(admin_ctx)]):  # noqa: ARG001
     """Шаблоны провайдеров для формы «Добавить провайдера» и что разрешено на этом сервере."""
     s = get_settings()
     return {"templates": catalog.templates(s.local_mode), "private_hosts": bool(s.ai_allow_private_hosts),
@@ -322,7 +324,7 @@ def get_catalog(c: Ctx = Depends(admin_ctx)):
 
 
 @router.get("/providers/{provider_id}/models")
-def list_provider_models(provider_id: str, c: Ctx = Depends(admin_ctx)):
+def list_provider_models(provider_id: str, c: Annotated[Ctx, Depends(admin_ctx)]):
     """Модели, которые провайдер отдаёт по этому ключу. Пустой список — вводить вручную."""
     p = _get_provider(c, provider_id)
     try:
@@ -343,7 +345,7 @@ class TestIn(BaseModel):
 
 
 @router.post("/providers/{provider_id}/test")
-def test_provider(provider_id: str, body: TestIn, c: Ctx = Depends(admin_ctx)):
+def test_provider(provider_id: str, body: TestIn, c: Annotated[Ctx, Depends(admin_ctx)]):
     """Короткий запрос к модели: проверить адрес, ключ и название модели до назначения на роль."""
     p = _get_provider(c, provider_id)
     req = LLMRequest(task="test", system="Ответь JSON-объектом {\"ok\": true}.", user="Проверка связи.", max_tokens=20)
@@ -352,10 +354,10 @@ def test_provider(provider_id: str, body: TestIn, c: Ctx = Depends(admin_ctx)):
     except ProviderError as exc:
         log.info("AI provider test failed: %s", exc)
         if exc.kind != "rate_limit":
-            p.status, p.status_error, p.checked_at = "down", svc.provider_error_text(exc), datetime.now(timezone.utc)
+            p.status, p.status_error, p.checked_at = "down", svc.provider_error_text(exc), datetime.now(UTC)
             c.db.commit()
         return {"ok": False, "message": svc.provider_error_text(exc)}
-    p.status, p.status_error, p.checked_at = "ok", "", datetime.now(timezone.utc)
+    p.status, p.status_error, p.checked_at = "ok", "", datetime.now(UTC)
     svc.record_usage(c.db, c.org, [resp], "test", c.user.id)
     c.db.commit()
     return {"ok": True, "message": f"Модель ответила, токенов: {resp.tokens_in + resp.tokens_out}"}
@@ -407,7 +409,7 @@ def _try_model(p: AIProvider, model: str) -> tuple[bool, str]:
 
 
 @router.post("/quick-connect")
-def quick_connect(body: QuickConnectIn, c: Ctx = Depends(admin_ctx)):
+def quick_connect(body: QuickConnectIn, c: Annotated[Ctx, Depends(admin_ctx)]):  # noqa: C901, PLR0911, PLR0912, PLR0915
     """Подключить провайдера в один шаг: проверить ключ, выбрать модели, сохранить и сразу начать
     анализировать резюме. Если что-то не так, ничего не сохраняется, а в ответе — понятная причина."""
     s = get_settings()
@@ -420,7 +422,7 @@ def quick_connect(body: QuickConnectIn, c: Ctx = Depends(admin_ctx)):
     if key and not keystore.available():
         return {"ok": False, "field": "key", "message": "Ключ негде хранить: на сервере не задан HRA_SECRET_KEY. "
                                                           "Его задаёт тот, кто устанавливал сервер."}
-    if not (body.base_url.strip() or tpl["base_url"]) or "адрес-сервера" in (body.base_url.strip() or tpl["base_url"]):
+    if not (body.base_url.strip() or tpl["base_url"]):
         return {"ok": False, "field": "url", "message": "Укажите адрес сервиса: его даёт сам сервис или администратор."}
     try:
         # Адрес из «Для опытных», иначе — из шаблона.
@@ -440,7 +442,7 @@ def quick_connect(body: QuickConnectIn, c: Ctx = Depends(admin_ctx)):
             return {"ok": False, "field": "folder_id", "message": "Укажите код каталога: он начинается с b1g."}
         options["folder_id"] = folder
 
-    p = AIProvider(organization_id=c.org, name=_unique_name(c, body.name.strip() or tpl["title"]), base_url=url,
+    p = AIProvider(organization_id=c.org, name=_unique_name(c, body.name.strip() or tr(tpl["title"])), base_url=url,
                    api_key_enc="", key_hint="", kind=tpl["kind"], template=tpl["id"], options=options,
                    region=tpl.get("region") or svc.guess_region(url), max_concurrency=4,
                    json_mode=bool(tpl.get("json_mode")), status="unknown")
@@ -476,7 +478,7 @@ def quick_connect(body: QuickConnectIn, c: Ctx = Depends(admin_ctx)):
     if not ok:
         return {"ok": False, "field": "key" if "ключ" in message else "", "message": message}
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     p.status, p.checked_at = "ok", now
     c.db.add(p)
     c.db.flush()
@@ -484,7 +486,7 @@ def quick_connect(body: QuickConnectIn, c: Ctx = Depends(admin_ctx)):
           kind=p.kind, template=p.template, quick=True)
 
     # 3. Сразу в работу: быстрая и сильная задачи — на новом провайдере. Резервная остаётся как была.
-    st = svc.get_settings_row(c.db, c.org, create=True)
+    st = svc.ensure_settings_row(c.db, c.org)
     policy = st.pd_policy or "ru_only"
     used = False
     note = ""
@@ -513,20 +515,20 @@ def quick_connect(body: QuickConnectIn, c: Ctx = Depends(admin_ctx)):
 
 
 @router.get("/budget", response_model=BudgetOut)
-def get_budget(c: Ctx = Depends(ctx)):
+def get_budget(c: Annotated[Ctx, Depends(ctx)]):
     """Бюджет и личный лимит: видят все, чтобы заранее знать, что анализы скоро остановятся."""
     b = svc.budget_status(c.db, c.org, c.user.id)
     return BudgetOut(**b.__dict__)
 
 
 @router.get("/usage")
-def get_usage(month: str | None = None, c: Ctx = Depends(admin_ctx)):
+def get_usage(c: Annotated[Ctx, Depends(admin_ctx)], month: str | None = None):
     """Расход за месяц: по моделям, по задачам, по пользователям и по дням."""
     if month:
         try:
-            start = datetime.strptime(month, "%Y-%m").replace(tzinfo=timezone.utc)
+            start = datetime.strptime(month, "%Y-%m").replace(tzinfo=UTC)
         except ValueError:
-            raise HTTPException(422, "Месяц в формате ГГГГ-ММ")
+            raise HTTPException(422, "Месяц в формате ГГГГ-ММ") from None
     else:
         start = svc.month_start()
     end = start.replace(year=start.year + 1, month=1) if start.month == 12 else start.replace(month=start.month + 1)
@@ -542,7 +544,7 @@ def get_usage(month: str | None = None, c: Ctx = Depends(admin_ctx)):
             a["tokens_in"] += r.tokens_in
             a["tokens_out"] += r.tokens_out
             a["cost"] += r.cost
-        return [{"key": k, **{**v, "cost": round(v["cost"], 2)}} for k, v in sorted(acc.items(), key=lambda kv: -kv[1]["cost"])]
+        return [{"key": k, **v, "cost": round(v["cost"], 2)} for k, v in sorted(acc.items(), key=lambda kv: -kv[1]["cost"])]
 
     return {
         "month": start.strftime("%Y-%m"),
@@ -550,6 +552,6 @@ def get_usage(month: str | None = None, c: Ctx = Depends(admin_ctx)):
                   "tokens_out": sum(r.tokens_out for r in rows), "cost": round(sum(r.cost for r in rows), 2)},
         "by_model": agg(lambda r: f"{r.provider} · {r.model}"),
         "by_task": agg(lambda r: r.task),
-        "by_user": agg(lambda r: names.get(r.user_id or "", "фоновые задачи")),
+        "by_user": agg(lambda r: names.get(r.user_id or "", tr("фоновые задачи"))),
         "by_day": sorted(agg(lambda r: r.created_at.strftime("%Y-%m-%d")), key=lambda x: x["key"]),
     }

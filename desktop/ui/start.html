@@ -2,12 +2,19 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; connect-src ipc: http://ipc.localhost" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>AI-ассистент рекрутера</title>
   <link rel="stylesheet" href="./src/settings.css" />
 </head>
 <body>
+  <div class="titlebar">
+    <div class="win-controls">
+      <button type="button" data-win="minimize" aria-label="Свернуть окно"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5h10" /></svg></button>
+      <button type="button" data-win="maximize" aria-label="Развернуть или восстановить окно"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M.5.5h9v9h-9z" /></svg></button>
+      <button type="button" data-win="close" class="close" aria-label="Закрыть окно"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0 0l10 10M10 0L0 10" /></svg></button>
+    </div>
+  </div>
   <main class="start">
     <div class="start-card stack">
       <div class="brand">HR Assistant</div>

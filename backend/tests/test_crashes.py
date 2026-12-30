@@ -34,7 +34,7 @@ def assert_clean(text: str) -> None:
 def test_report_has_code_places_but_no_messages():
     rep = crashes.report("api", caught())
     assert rep["type"] == "ValueError" and "caused by KeyError" in rep["frames"]
-    assert any(f.startswith("tests.test_crashes:boom:") or f.startswith("test_crashes:boom:") for f in rep["frames"])
+    assert any(f.startswith(("tests.test_crashes:boom:", "test_crashes:boom:")) for f in rep["frames"])
     assert_clean(json.dumps(rep, ensure_ascii=False))
     assert "/" not in "".join(rep["frames"]) and "\\" not in "".join(rep["frames"])
 
@@ -74,7 +74,7 @@ def test_failed_job_leaves_report(crash_dir, monkeypatch):
 def test_500_gives_report_only_to_signed_in(app, new_client, monkeypatch):
     from fastapi.testclient import TestClient
 
-    from app.api import prefs, health
+    from app.api import health, prefs
 
     c = new_client()
     monkeypatch.setattr(prefs, "_stored", lambda c: boom())

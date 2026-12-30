@@ -22,7 +22,7 @@ branch_labels = None
 depends_on = None
 
 RLS_TABLES = ["vacancies", "requirements", "candidates", "analyses", "audit_events"]
-ALL_TABLES = RLS_TABLES + ["organizations", "users", "auth_sessions", "jobs"]
+ALL_TABLES = [*RLS_TABLES, "organizations", "users", "auth_sessions", "jobs"]
 
 
 def _quote_ident(name: str) -> str:

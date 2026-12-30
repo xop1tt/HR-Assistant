@@ -2,12 +2,19 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; connect-src ipc: http://ipc.localhost" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Настройки</title>
   <link rel="stylesheet" href="./src/settings.css" />
 </head>
 <body>
+  <div class="titlebar">
+    <div class="win-controls">
+      <button type="button" data-win="minimize" aria-label="Свернуть окно"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5h10" /></svg></button>
+      <button type="button" data-win="maximize" aria-label="Развернуть или восстановить окно"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M.5.5h9v9h-9z" /></svg></button>
+      <button type="button" data-win="close" class="close" aria-label="Закрыть окно"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0 0l10 10M10 0L0 10" /></svg></button>
+    </div>
+  </div>
   <main class="stack">
     <div class="row between">
       <h1>Настройки программы</h1>
@@ -49,18 +56,18 @@
         <legend class="b">Канал обновлений</legend>
         <label class="channel" data-channel="stable">
           <input type="radio" name="channel" value="stable" />
-          <span><span class="b">Стабильный</span><br /><span class="muted small">Проверенные версии. Рекомендуется для работы.</span></span>
+          <span><span class="b">Стабильные</span><br /><span class="muted small">Проверенные версии. Рекомендуется для работы.</span></span>
         </label>
         <label class="channel" data-channel="beta">
           <input type="radio" name="channel" value="beta" />
-          <span><span class="b">Бета</span><br /><span class="muted small">Новые возможности раньше всех. Возможны ошибки: не включайте там, где важна стабильность.</span></span>
+          <span><span class="b">Beta (предварительные версии)</span><br /><span class="muted small">Новые возможности раньше всех. Возможны ошибки: не включайте там, где важна стабильность.</span></span>
         </label>
       </fieldset>
       <div id="beta-confirm" class="warn stack-s" role="alertdialog" aria-labelledby="beta-q" hidden>
-        <p id="beta-q"><b>Перейти на бета-канал?</b> Программа будет получать предварительные версии, в них возможны ошибки.
+        <p id="beta-q"><b>Перейти на канал Beta?</b> Программа будет получать предварительные версии, в них возможны ошибки.
           Вернуться на стабильный канал можно в любой момент: стабильная версия придёт, когда станет новее установленной.</p>
         <div class="row">
-          <button id="beta-yes" class="btn primary" type="button">Перейти на бету</button>
+          <button id="beta-yes" class="btn primary" type="button">Перейти на Beta</button>
           <button id="beta-no" class="btn" type="button">Остаться на стабильном</button>
         </div>
       </div>

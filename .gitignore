@@ -7,10 +7,14 @@ backend/.env
 backend/config/ai_providers.json
 node_modules/
 frontend/dist/
+coverage/
+.coverage
+coverage.xml
+*-lcov.info
 .env
 deploy/backups/
 deploy/*.log
-backend/VERSION
+backend/app/VERSION
 desktop/dist/
 desktop/src-tauri/target/
 desktop/src-tauri/gen/

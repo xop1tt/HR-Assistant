@@ -4,6 +4,7 @@ Revision ID: 0007
 Revises: 0006
 """
 import sqlalchemy as sa
+
 from alembic import op
 
 revision = "0007"
@@ -75,7 +76,7 @@ def _backfill(bind) -> None:
     if not foreign:
         return
     for sid, roles in bind.execute(sa.text("SELECT id, roles FROM ai_settings")).all():
-        roles = json.loads(roles) if isinstance(roles, str) else (roles or {})
+        roles = json.loads(roles) if isinstance(roles, str) else (roles or {})  # noqa: PLW2901
         if any((r or {}).get("provider_id") in foreign for r in roles.values()):
             bind.execute(sa.text("UPDATE ai_settings SET pd_policy = 'any' WHERE id = :id"), {"id": sid})
 

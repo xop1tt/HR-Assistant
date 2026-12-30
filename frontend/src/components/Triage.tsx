@@ -1,17 +1,18 @@
+import { tr } from '../i18n'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { applyFilters, isFiltered, type Filters } from '../listing'
 import type { Route } from '../router'
 import type { Candidate, CandidateDetail, Decision, RejectReason, Vacancy } from '../types'
-import { DECISION } from '../ui'
+import { candName, DECISION } from '../ui'
 import { Icon } from './Icon'
 import { RejectDialog } from './RejectDialog'
 import { Report, type Tab } from './Report'
 
 const KEYS: [string, string][] = [
-  ['J / →', 'следующий'], ['K / ←', 'предыдущий'],
-  ['1', 'пригласить'], ['2', 'в резерв'], ['3', 'отказ с причиной'],
-  ['E', 'панель резюме'], ['I', 'вопросы к интервью'], ['Esc', 'выйти из разбора'],
+  ['J / →', tr('следующий')], ['K / ←', tr('предыдущий')],
+  ['1', tr('пригласить')], ['2', tr('в резерв')], ['3', tr('отказ с причиной')],
+  ['E', tr('панель резюме')], ['I', tr('вопросы к интервью')], ['Esc', tr('выйти из разбора')],
 ]
 
 // Разбор по одному: очередь кандидатов без решения (с учётом фильтров списка), клавиши для решений.
@@ -75,9 +76,11 @@ export function Triage({ vacancy, candidates, filters, detail, candId, go, onCha
       if (t.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) return
       // Коды клавиш не зависят от раскладки: J и О — одна и та же клавиша.
       const k = e.code
+      // После конца очереди текущего кандидата нет: «назад» возвращает к последнему.
+      const back = () => moveTo(finished && queue ? queue.length - 1 : idx - 1)
       const act: Record<string, () => void> = {
         KeyJ: () => moveTo(idx + 1), ArrowRight: () => moveTo(idx + 1),
-        KeyK: () => moveTo(idx - 1), ArrowLeft: () => moveTo(idx - 1),
+        KeyK: back, ArrowLeft: back,
         Digit1: () => decide('invite'), Numpad1: () => decide('invite'),
         Digit2: () => decide('reserve'), Numpad2: () => decide('reserve'),
         Digit3: () => decide('reject'), Numpad3: () => decide('reject'),
@@ -91,20 +94,21 @@ export function Triage({ vacancy, candidates, filters, detail, candId, go, onCha
     }
     window.addEventListener('keydown', on)
     return () => window.removeEventListener('keydown', on)
-  }, [rejecting, moveTo, idx, decide, toggleEv, exit, help, finished])
+  }, [rejecting, moveTo, queue, idx, decide, toggleEv, exit, help, finished])
 
-  if (!queue) return <div className="empty">Собираем очередь…</div>
-  const counts = Object.values(done).reduce<Record<string, number>>((a, d) => ({ ...a, [d]: (a[d] ?? 0) + 1 }), {})
-  const SHORT = { invite: 'интервью', reserve: 'резерв', reject: 'отказ' } as const
+  if (!queue) return <div className="empty">{tr('Собираем очередь…')}</div>
+  const counts: Record<string, number> = {}
+  for (const d of Object.values(done)) counts[d] = (counts[d] ?? 0) + 1
+  const SHORT = { invite: tr('интервью'), reserve: tr('резерв'), reject: tr('отказ') } as const
   const summary = (['invite', 'reserve', 'reject'] as const).map((d) => `${SHORT[d]} ${counts[d] ?? 0}`).join(', ')
 
   if (!queue.length) {
     return (
       <div className="triage-end">
         <Icon name="triage" />
-        <h1>Разбирать некого</h1>
-        <p className="muted">{isFiltered(filters) ? 'Под текущий фильтр нет кандидатов без решения.' : 'У всех проанализированных кандидатов уже есть решение.'}</p>
-        <button className="btn" onClick={exit}>К вакансии</button>
+        <h1>{tr('Разбирать некого')}</h1>
+        <p className="muted">{isFiltered(filters) ? tr('Под текущий фильтр нет кандидатов без решения.') : tr('У всех проанализированных кандидатов уже есть решение.')}</p>
+        <button className="btn" onClick={exit}>{tr('К вакансии')}</button>
       </div>
     )
   }
@@ -112,47 +116,48 @@ export function Triage({ vacancy, candidates, filters, detail, candId, go, onCha
     return (
       <div className="triage-end">
         <Icon name="triage" />
-        <h1>{finished ? 'Очередь разобрана' : 'Кандидат не из очереди'}</h1>
-        <p className="muted">Решений за этот разбор: {Object.keys(done).length} из {queue.length} ({summary}).</p>
+        <h1>{finished ? tr('Очередь разобрана') : tr('Кандидат не из очереди')}</h1>
+        <p className="muted">{tr`Решений за этот разбор: ${Object.keys(done).length} из ${queue.length} (${summary}).`}</p>
         <div className="row" style={{ justifyContent: 'center' }}>
-          <button className="btn" onClick={() => moveTo(queue.length - 1)}>Вернуться к последнему</button>
-          <button className="btn" onClick={() => go({ page: 'compare', vacancyId: vid })}>Открыть матрицу</button>
-          <button className="btn primary" onClick={exit}>К вакансии</button>
+          <button className="btn" onClick={() => moveTo(queue.length - 1)}>{tr('Вернуться к последнему')}</button>
+          <button className="btn" onClick={() => go({ page: 'compare', vacancyId: vid })}>{tr('Открыть матрицу')}</button>
+          <button className="btn primary" onClick={exit}>{tr('К вакансии')}</button>
         </div>
       </div>
     )
   }
 
   const cur = queue[idx]
+  const doneNow = cur ? done[cur] : undefined
   return (
     <div className="triage">
       <div className="triage-bar no-print">
-        <button className="btn-link small" onClick={exit} title="Закончить разбор и вернуться к списку кандидатов. Принятые решения сохранены.">← К списку</button>
-        <div className="triage-pos" aria-live="polite"><b>{idx + 1}</b> из {queue.length}</div>
+        <button className="btn-link small" onClick={exit} title={tr('Закончить разбор и вернуться к списку кандидатов. Принятые решения сохранены.')}>{tr('← К списку')}</button>
+        <div className="triage-pos" aria-live="polite"><b>{idx + 1}</b> {tr`из ${queue.length}`}</div>
         <div className="triage-prog" aria-hidden="true">
           {queue.map((id, i) => <span key={id} className={`tp ${done[id] ? 'd-' + done[id] : ''} ${i === idx ? 'cur' : ''}`} />)}
         </div>
         <div className="row" style={{ flexWrap: 'nowrap' }}>
-          <button className="icon-btn" aria-label="Предыдущий (K)" disabled={idx === 0} onClick={() => moveTo(idx - 1)}><Icon name="collapse" /></button>
-          <button className="icon-btn" aria-label="Следующий (J)" onClick={() => moveTo(idx + 1)}><Icon name="expand" /></button>
-          <button className={help ? 'icon-btn on' : 'icon-btn'} aria-label="Клавиши" aria-expanded={help} onClick={() => setHelp(!help)}><Icon name="keyboard" /></button>
+          <button className="icon-btn" aria-label={tr('Предыдущий (K)')} disabled={idx === 0} onClick={() => moveTo(idx - 1)}><Icon name="collapse" /></button>
+          <button className="icon-btn" aria-label={tr('Следующий (J)')} onClick={() => moveTo(idx + 1)}><Icon name="expand" /></button>
+          <button className={help ? 'icon-btn on' : 'icon-btn'} aria-label={tr('Клавиши')} aria-expanded={help} onClick={() => setHelp(!help)}><Icon name="keyboard" /></button>
         </div>
       </div>
       {help && <div className="keys-help no-print" role="note">
         {KEYS.map(([k, v]) => <span key={k}><kbd>{k}</kbd> {v}</span>)}
       </div>}
       {error && <div className="error-box">{error}</div>}
-      {done[cur] && <div className="triage-note small">Решение принято: {DECISION[done[cur]]}. Нажмите 1, 2 или 3, чтобы изменить.</div>}
+      {doneNow && <div className="triage-note small">{tr`Решение принято: ${DECISION[doneNow]}. Нажмите 1, 2 или 3, чтобы изменить.`}</div>}
       {detail && detail.id === cur
         ? <Report key={detail.id} cand={detail} requirements={vacancy.requirements} onChanged={onChanged}
             active={active} onActivate={onActivate} tab={tab} onTabChange={setTab}
             onDecide={(d) => decide(d)} onDeleted={() => moveTo(idx + 1)} />
-        : <div className="empty">Загрузка…</div>}
+        : <div className="empty">{tr('Загрузка…')}</div>}
       <div className="keys-hint no-print small muted">
-        <span><kbd>1</kbd> пригласить</span><span><kbd>2</kbd> резерв</span><span><kbd>3</kbd> отказ</span>
-        <span><kbd>J</kbd>/<kbd>K</kbd> дальше и назад</span><span><kbd>E</kbd> резюме</span><span><kbd>I</kbd> вопросы</span><span><kbd>?</kbd> все клавиши</span>
+        <span><kbd>1</kbd> {tr('пригласить')}</span><span><kbd>2</kbd> {tr('резерв')}</span><span><kbd>3</kbd> {tr('отказ')}</span>
+        <span><kbd>J</kbd>/<kbd>K</kbd> {tr('дальше и назад')}</span><span><kbd>E</kbd> {tr('резюме')}</span><span><kbd>I</kbd> {tr('вопросы')}</span><span><kbd>?</kbd> {tr('все клавиши')}</span>
       </div>
-      {rejecting && detail && <RejectDialog name={detail.display_name}
+      {rejecting && detail && <RejectDialog name={candName(detail)}
         onConfirm={(reason, comment) => { setRejecting(false); decide('reject', { reason, comment }) }}
         onCancel={() => setRejecting(false)} />}
     </div>

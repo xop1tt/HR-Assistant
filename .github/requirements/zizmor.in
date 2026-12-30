@@ -1,0 +1,3 @@
+# Прямые зависимости; zizmor.txt со всеми версиями и SHA-256 собирает из них pip-compile (и Dependabot):
+#   uv pip compile zizmor.in --python-version 3.13 --python-platform linux --generate-hashes -o zizmor.txt
+zizmor==1.33.1

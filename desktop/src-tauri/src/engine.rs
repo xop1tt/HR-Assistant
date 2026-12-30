@@ -40,7 +40,11 @@ impl Running {
 }
 
 pub fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    use std::fmt::Write;
+    bytes.iter().fold(String::new(), |mut out, b| {
+        let _ = write!(out, "{b:02x}"); // запись в строку не бывает неудачной
+        out
+    })
 }
 
 fn random_hex(n: usize) -> Result<String, String> {
@@ -55,7 +59,10 @@ pub fn engine_dir<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
     if let Some(d) = std::env::var_os("HRA_ENGINE_DIR") {
         return Ok(PathBuf::from(d));
     }
-    app.path().resource_dir().map(|d| d.join("engine")).map_err(|e| e.to_string())
+    app.path()
+        .resource_dir()
+        .map(|d| d.join("engine"))
+        .map_err(|e| e.to_string())
 }
 
 fn exe(dir: &Path) -> PathBuf {
@@ -88,16 +95,22 @@ fn free_port() -> Result<u16, String> {
 }
 
 pub fn log_path<R: Runtime>(app: &AppHandle<R>) -> PathBuf {
-    app.path().app_log_dir().unwrap_or_else(|_| std::env::temp_dir()).join("engine.log")
+    app.state::<crate::state::AppState>()
+        .log_dir
+        .join("engine.log")
 }
 
 /// Последние строки журнала движка: показываются, если он не запустился.
 pub fn log_tail(path: &Path) -> String {
-    let Ok(mut f) = fs::File::open(path) else { return String::new() };
-    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+    let Ok(mut f) = fs::File::open(path) else {
+        return String::new();
+    };
+    let len = f.metadata().map_or(0, |m| m.len());
     let _ = f.seek(SeekFrom::Start(len.saturating_sub(2000)));
-    let mut s = String::new();
-    let _ = f.read_to_string(&mut s);
+    // Не read_to_string: начало куска может прийтись на середину русской буквы, и тогда не прочиталось бы ничего.
+    let mut bytes = Vec::new();
+    let _ = f.read_to_end(&mut bytes);
+    let s = String::from_utf8_lossy(&bytes);
     let lines: Vec<&str> = s.lines().filter(|l| !l.trim().is_empty()).collect();
     lines[lines.len().saturating_sub(6)..].join("\n")
 }
@@ -108,7 +121,11 @@ pub fn log_tail(path: &Path) -> String {
 /// (%APPDATA%): в компаниях его синхронизируют с сервером или перенаправляют в сетевую папку, а SQLite
 /// по сети портится. Данные прежних версий переносятся при первом запуске.
 pub fn data_dir<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
-    let new = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("local");
+    let new = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("local");
     if let Ok(old) = app.path().app_data_dir().map(|d| d.join("local")) {
         if let Err(e) = migrate_dir(&old, &new) {
             crate::applog::warn!("Данные из {} не перенесены: {e}", old.display());
@@ -140,7 +157,11 @@ pub fn migrate_dir(old: &Path, new: &Path) -> Result<(), String> {
     })?;
     fs::rename(&tmp, new).map_err(|e| e.to_string())?;
     let _ = fs::rename(old, old.with_extension("moved"));
-    crate::applog::info!("Данные скопированы из {} в {}", old.display(), new.display());
+    crate::applog::info!(
+        "Данные скопированы из {} в {}",
+        old.display(),
+        new.display()
+    );
     Ok(())
 }
 
@@ -162,10 +183,14 @@ pub fn spawn<R: Runtime>(app: &AppHandle<R>) -> Result<Running, String> {
     let dir = engine_dir(app)?;
     let bin = exe(&dir);
     if !bin.is_file() {
-        return Err(format!("в установке нет локального движка ({})", bin.display()));
+        return Err(format!(
+            "в установке нет локального движка ({})",
+            bin.display()
+        ));
     }
     let data = data_dir(app)?;
-    fs::create_dir_all(data.join("files")).map_err(|e| format!("нет доступа к {}: {e}", data.display()))?;
+    fs::create_dir_all(data.join("files"))
+        .map_err(|e| format!("нет доступа к {}: {e}", data.display()))?;
     let key = secret_key(&data)?;
     let token = random_hex(32)?;
     let port = free_port()?;
@@ -189,7 +214,10 @@ pub fn spawn<R: Runtime>(app: &AppHandle<R>) -> Result<Running, String> {
         .env("HRA_LOCAL_TOKEN", &token)
         .env("HRA_SECRET_KEY", key)
         .env("HRA_STATIC_DIR", dir.join("web"))
-        .env("HRA_CRASH_DIR", crate::crashes::dir(log.parent().unwrap_or(&data)))
+        .env(
+            "HRA_CRASH_DIR",
+            crate::crashes::dir(log.parent().unwrap_or(&data)),
+        )
         .env("HRA_VERSION", app.package_info().version.to_string())
         .env_remove("HRA_AI_CONFIG_PATH")
         .stdin(Stdio::piped())
@@ -197,19 +225,37 @@ pub fn spawn<R: Runtime>(app: &AppHandle<R>) -> Result<Running, String> {
         .stderr(err);
     // Прокси компании для запросов движка к провайдерам ИИ и площадкам с резюме: из политики, иначе — как
     // в системе (переменные окружения или настройки прокси Windows). К самому движку — всегда напрямую.
-    if let Some(p) = app.try_state::<crate::AppState>().and_then(|s| s.policy.proxy_url.clone()) {
-        cmd.env("HTTPS_PROXY", &p).env("HTTP_PROXY", &p).env("ALL_PROXY", &p);
+    if let Some(p) = app
+        .try_state::<crate::state::AppState>()
+        .and_then(|s| s.policy.proxy_url.clone())
+    {
+        cmd.env("HTTPS_PROXY", &p)
+            .env("HTTP_PROXY", &p)
+            .env("ALL_PROXY", &p);
     }
     let no_proxy = std::env::var("NO_PROXY").unwrap_or_default();
-    cmd.env("NO_PROXY", if no_proxy.is_empty() { LOOPBACK.to_string() } else { format!("{no_proxy},{LOOPBACK}") });
+    cmd.env(
+        "NO_PROXY",
+        if no_proxy.is_empty() {
+            LOOPBACK.to_string()
+        } else {
+            format!("{no_proxy},{LOOPBACK}")
+        },
+    );
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
-    let child = cmd.spawn().map_err(|e| format!("не удалось запустить движок: {e}"))?;
-    Ok(Running { child, base: format!("http://127.0.0.1:{port}"), token })
+    let child = cmd
+        .spawn()
+        .map_err(|e| format!("не удалось запустить движок: {e}"))?;
+    Ok(Running {
+        child,
+        base: format!("http://127.0.0.1:{port}"),
+        token,
+    })
 }
 
 /// Ждать, пока движок ответит на /api/health. `exited` проверяет, не завершился ли процесс.
@@ -217,7 +263,7 @@ pub async fn wait_ready(
     base: &str,
     mut exited: impl FnMut() -> Option<String>,
 ) -> Result<(), String> {
-    crate::ensure_crypto();
+    crate::net::ensure_crypto();
     let client = reqwest::Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(3))
@@ -243,16 +289,23 @@ pub async fn wait_ready(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::{response, serve, temp_dir};
 
     #[test]
     fn sqlite_url_uses_forward_slashes() {
-        assert_eq!(sqlite_url(Path::new("/home/u/.local/share/x/app.db")), "sqlite:////home/u/.local/share/x/app.db");
-        assert_eq!(sqlite_url(Path::new(r"C:\Users\u\AppData\x\app.db")), "sqlite:///C:/Users/u/AppData/x/app.db");
+        assert_eq!(
+            sqlite_url(Path::new("/home/u/.local/share/x/app.db")),
+            "sqlite:////home/u/.local/share/x/app.db"
+        );
+        assert_eq!(
+            sqlite_url(Path::new(r"C:\Users\u\AppData\x\app.db")),
+            "sqlite:///C:/Users/u/AppData/x/app.db"
+        );
     }
 
     #[test]
     fn secret_key_is_created_once() {
-        let dir = std::env::temp_dir().join(format!("hra-key-{}", std::process::id()));
+        let dir = crate::testing::temp_dir("key");
         fs::create_dir_all(&dir).unwrap();
         let a = secret_key(&dir).unwrap();
         assert_eq!(a.len(), 64);
@@ -262,7 +315,7 @@ mod tests {
 
     #[test]
     fn data_moves_out_of_roaming_profile_once() {
-        let root = std::env::temp_dir().join(format!("hra-migrate-{}", std::process::id()));
+        let root = crate::testing::temp_dir("migrate");
         let _ = fs::remove_dir_all(&root);
         let old = root.join("roaming").join("local");
         let new = root.join("localappdata").join("local");
@@ -271,7 +324,10 @@ mod tests {
         fs::write(old.join("files").join("org").join("r1"), b"cv").unwrap();
         migrate_dir(&old, &new).unwrap();
         assert_eq!(fs::read(new.join("app.db")).unwrap(), b"db");
-        assert_eq!(fs::read(new.join("files").join("org").join("r1")).unwrap(), b"cv");
+        assert_eq!(
+            fs::read(new.join("files").join("org").join("r1")).unwrap(),
+            b"cv"
+        );
         assert!(!old.exists());
         // Повторно ничего не делает, новая папка не перезаписывается.
         fs::create_dir_all(&old).unwrap();
@@ -281,12 +337,94 @@ mod tests {
         // Копия (как при другом диске) тоже переносит всё.
         let copy = root.join("copy");
         copy_dir(&new, &copy).unwrap();
-        assert_eq!(fs::read(copy.join("files").join("org").join("r1")).unwrap(), b"cv");
+        assert_eq!(
+            fs::read(copy.join("files").join("org").join("r1")).unwrap(),
+            b"cv"
+        );
         fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
     fn tokens_differ() {
         assert_ne!(random_hex(32).unwrap(), random_hex(32).unwrap());
+    }
+
+    #[test]
+    fn damaged_secret_key_is_replaced() {
+        let dir = temp_dir("key-damaged");
+        fs::write(dir.join("secret.key"), "abc").unwrap();
+        let key = secret_key(&dir).unwrap();
+        assert_eq!(key.len(), 64);
+        assert_eq!(fs::read_to_string(dir.join("secret.key")).unwrap(), key);
+        fs::remove_dir_all(&dir).unwrap();
+        // Папки нет: ошибка для пользователя, а не паника.
+        assert!(secret_key(&dir)
+            .unwrap_err()
+            .starts_with("не удалось сохранить ключ"));
+    }
+
+    #[test]
+    fn log_tail_reads_russian_log_from_any_byte() {
+        let dir = temp_dir("tail");
+        let path = dir.join("engine.log");
+        assert_eq!(log_tail(&path), "");
+        // Русская буква — два байта: при одной из двух длин кусок начинается с её середины.
+        for start in ["", "x"] {
+            let lines: Vec<String> = (1..=8).map(|i| format!("строка {i}\n\n")).collect();
+            let text = format!("{start}{}\n{}", "ы".repeat(3000), lines.concat());
+            fs::write(&path, text).unwrap();
+            let tail = log_tail(&path);
+            assert_eq!(tail.lines().count(), 6, "{tail}");
+            assert!(tail.starts_with("строка 3") && tail.ends_with("строка 8"));
+        }
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn login_url_and_stop() {
+        let mut cmd = if cfg!(windows) {
+            let mut c = Command::new("cmd");
+            c.args(["/C", "pause"]);
+            c
+        } else {
+            Command::new("cat")
+        };
+        let child = cmd
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut running = Running {
+            child,
+            base: "http://127.0.0.1:5000".into(),
+            token: "t1".into(),
+        };
+        assert_eq!(
+            running.login_url(),
+            "http://127.0.0.1:5000/api/auth/local?token=t1"
+        );
+        assert!(running.child.try_wait().unwrap().is_none());
+        running.stop();
+        assert!(running.child.try_wait().unwrap().is_some());
+    }
+
+    #[test]
+    fn waits_until_engine_is_ready() {
+        // Порт уже открыт, но база ещё создаётся: 503 — не готовность.
+        let server = serve(vec![
+            response(503, b""),
+            response(200, br#"{"status":"ok"}"#),
+        ]);
+        tauri::async_runtime::block_on(wait_ready(&server.base, || None)).unwrap();
+        assert_eq!(server.paths(), ["/api/health", "/api/health"]);
+    }
+
+    #[test]
+    fn engine_that_died_is_reported_at_once() {
+        let e = tauri::async_runtime::block_on(wait_ready("http://127.0.0.1:1", || {
+            Some("exit code: 3".into())
+        }))
+        .unwrap_err();
+        assert_eq!(e, "движок завершился при запуске (exit code: 3)");
     }
 }

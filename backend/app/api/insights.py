@@ -1,10 +1,12 @@
 """Сводки для интерфейса «Досье»: «Сегодня», очередь обработки, версии анализа и история кандидата."""
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
+from typing import Annotated
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy import select
 
+from ..i18n import tr
 from ..models import AuditEvent, Candidate, Job, User, Vacancy
 from ..services import analysis as analysis_service
 from .deps import Ctx, ctx
@@ -14,7 +16,7 @@ router = APIRouter(prefix="/api")
 
 
 def _aware(d: datetime) -> datetime:
-    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+    return d if d.tzinfo else d.replace(tzinfo=UTC)
 
 
 # ---------- «Сегодня» ----------
@@ -36,8 +38,8 @@ class TodayOut(BaseModel):
 
 
 @router.get("/today", response_model=TodayOut)
-def today(c: Ctx = Depends(ctx)):
-    since = datetime.now(timezone.utc) - timedelta(hours=24)
+def today(c: Annotated[Ctx, Depends(ctx)]):
+    since = datetime.now(UTC) - timedelta(hours=24)
     out = []
     for v in c.db.scalars(select(Vacancy).where(Vacancy.organization_id == c.org).order_by(Vacancy.created_at.desc())):
         req_hash = analysis_service.requirements_hash(v.requirements)
@@ -70,7 +72,7 @@ class QueueItem(BaseModel):
 
 
 @router.get("/vacancies/{vacancy_id}/queue", response_model=list[QueueItem])
-def vacancy_queue(vacancy_id: str, c: Ctx = Depends(ctx)):
+def vacancy_queue(vacancy_id: str, c: Annotated[Ctx, Depends(ctx)]):
     v = _vacancy(c.db, c.org, vacancy_id)
     pending = {x.id: x for x in v.candidates if x.status != "done"}
     if not pending:
@@ -87,20 +89,20 @@ def vacancy_queue(vacancy_id: str, c: Ctx = Depends(ctx)):
             latest[cid] = j
     items = []
     for cid, cand in pending.items():
-        j = latest.get(cid)
-        if cand.status == "error" or (j and j.status == "failed"):
+        job = latest.get(cid)
+        if cand.status == "error" or (job and job.status == "failed"):
             stage, msg = "failed", cand.error or "Анализ не удался."
-        elif j and j.status == "queued" and j.attempts > 0:
+        elif job and job.status == "queued" and job.attempts > 0:
             # Кандидат остаётся «processing», пока задача ждёт повтора после сбоя.
-            stage, msg = "retry", f"Повторная попытка {j.attempts + 1} из {j.max_attempts}: модель была недоступна."
-        elif (j and j.status == "running") or (not j and cand.status == "processing"):
+            stage, msg = "retry", f"Повторная попытка {job.attempts + 1} из {job.max_attempts}: модель была недоступна."
+        elif (job and job.status == "running") or (not job and cand.status == "processing"):
             stage, msg = "running", "Модель разбирает резюме."
         else:
             stage, msg = "queued", "Ждёт свободного обработчика."
         items.append(QueueItem(
             candidate_id=cid, display_name=cand.display_name, file_name=cand.file_name, stage=stage,
-            position=waiting.index(j) + 1 if j in waiting else None,
-            attempts=j.attempts if j else 0, max_attempts=j.max_attempts if j else 0,
+            position=waiting.index(job) + 1 if job in waiting else None,
+            attempts=job.attempts if job else 0, max_attempts=job.max_attempts if job else 0,
             created_at=cand.created_at, message=msg,
         ))
     order = {"running": 0, "retry": 1, "queued": 2, "failed": 3}
@@ -132,19 +134,18 @@ class AnalysisVersion(BaseModel):
 
 
 @router.get("/candidates/{candidate_id}/analyses", response_model=list[AnalysisVersion])
-def analysis_versions(candidate_id: str, c: Ctx = Depends(ctx)):
+def analysis_versions(candidate_id: str, c: Annotated[Ctx, Depends(ctx)]):
     cand = _candidate(c.db, c.org, candidate_id)
     reqs = {r.id: r.text for r in cand.vacancy.requirements}
     req_hash = analysis_service.requirements_hash(cand.vacancy.requirements)
     out, prev = [], None
     for a in cand.analyses:  # по возрастанию времени
         now = {x["requirement_id"]: x.get("status") for x in a.result.get("requirements", [])}
-        changes = []
+        changes: list[StatusChange] = []
         if prev is not None:
             before = {x["requirement_id"]: x.get("status") for x in prev.result.get("requirements", [])}
-            for rid in list(dict.fromkeys([*before, *now])):
-                if before.get(rid) != now.get(rid) and rid in reqs:
-                    changes.append(StatusChange(requirement_id=rid, text=reqs[rid], before=before.get(rid), after=now.get(rid)))
+            changes = [StatusChange(requirement_id=rid, text=reqs[rid], before=before.get(rid), after=now.get(rid))
+                       for rid in dict.fromkeys([*before, *now]) if before.get(rid) != now.get(rid) and rid in reqs]
         out.append(AnalysisVersion(
             id=a.id, created_at=a.created_at, score=a.score, recommendation=a.recommendation,
             provider=a.provider, model=a.model, prompt_version=a.prompt_version,
@@ -166,16 +167,16 @@ class HistoryEvent(BaseModel):
 
 
 @router.get("/candidates/{candidate_id}/history", response_model=list[HistoryEvent])
-def candidate_history(candidate_id: str, c: Ctx = Depends(ctx)):
+def candidate_history(candidate_id: str, c: Annotated[Ctx, Depends(ctx)]):
     cand = _candidate(c.db, c.org, candidate_id)
     names = {u.id: u.name or u.email for u in c.db.scalars(select(User).where(User.organization_id == c.org))}
     rows = c.db.scalars(select(AuditEvent).where(AuditEvent.organization_id == c.org,
                                                  AuditEvent.object_type == "candidate",
                                                  AuditEvent.object_id == cand.id)).all()
-    events = [HistoryEvent(at=r.created_at, action=r.action, user=names.get(r.user_id or "", "система"),
+    events = [HistoryEvent(at=r.created_at, action=r.action, user=names.get(r.user_id or "", tr("система")),
                            details=r.details or {}) for r in rows]
     events.append(HistoryEvent(at=cand.created_at, action="candidate.upload", user="", details={"file": cand.file_name}))
-    for a in cand.analyses:
-        events.append(HistoryEvent(at=a.created_at, action="analysis.done", user="ИИ",
-                                   details={"score": a.score, "recommendation": a.recommendation, "model": a.model}))
+    events.extend(HistoryEvent(at=a.created_at, action="analysis.done", user=tr("ИИ"),
+                               details={"score": a.score, "recommendation": a.recommendation, "model": a.model})
+                  for a in cand.analyses)
     return sorted(events, key=lambda e: _aware(e.at), reverse=True)

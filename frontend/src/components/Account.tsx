@@ -1,4 +1,9 @@
+import { tr } from '../i18n'
+import { HELP } from '../help'
+import { Info } from './Info'
+import { LangSwitch } from './LangSwitch'
 import { useEffect, useRef, useState } from 'react'
+import { useLater } from '../later'
 import { api, ApiError } from '../api'
 import type { AICatalog, User } from '../types'
 import { ConnectFlow } from './AIConnect'
@@ -12,17 +17,17 @@ import { canLeave } from '../router'
 // Учётная запись: вход на этом компьютере, код восстановления, мастер первого запуска,
 // раздел настроек «Учётная запись» (имя, логин, пароль, фото) и аватар в меню слева.
 
-const PW_HINT = 'Не короче 10 символов, буквы и цифры.'
-const LOGIN_HINT = 'От 3 до 64 символов: буквы, цифры, точка, дефис, подчёркивание или @.'
+const PW_HINT = tr('Не короче 10 символов, буквы и цифры.')
+const LOGIN_HINT = tr('От 3 до 64 символов: буквы, цифры, точка, дефис, подчёркивание или @.')
 const rulesText = (rules?: string) => rules ? rules.charAt(0).toUpperCase() + rules.slice(1) + '.' : PW_HINT
 
 export function Avatar({ user, big }: { user: User; big?: boolean }) {
   const who = user.name || user.email
   const v = user.avatar_version ?? 0
-  const [broken, setBroken] = useState(false)
-  useEffect(() => setBroken(false), [v])
+  // Помним, какое именно фото не загрузилось: новое покажется само, без сброса в эффекте.
+  const [broken, setBroken] = useState(0)
   const cls = big ? 'avatar big' : 'avatar'
-  if (v > 0 && !broken) return <img className={cls} src={api.avatarUrl(v)} alt="" aria-hidden="true" onError={() => setBroken(true)} />
+  if (v > 0 && broken !== v) return <img className={cls} src={api.avatarUrl(v)} alt="" aria-hidden="true" onError={() => setBroken(v)} />
   return <span className={cls} aria-hidden="true">{initials(who)}</span>
 }
 
@@ -34,30 +39,31 @@ export function RecoveryCode({ code, login, doneLabel, onDone, onSaved }: {
 }) {
   const [saved, setSaved] = useState(false)
   const [copied, setCopied] = useState(false)
+  const later = useLater()
   const copy = async () => {
-    try { await navigator.clipboard.writeText(code); setCopied(true); setTimeout(() => setCopied(false), 2000) } catch { /* буфер недоступен */ }
+    try { await navigator.clipboard.writeText(code); setCopied(true); later(() => setCopied(false), 2000) } catch { /* буфер недоступен */ }
   }
   const file = () => {
-    const text = `AI-ассистент рекрутера — код восстановления пароля\r\n\r\nЛогин: ${login}\r\nКод: ${code}\r\n\r\n`
-      + `Код нужен, если вы забудете пароль: на экране входа нажмите «Забыли пароль?».\r\n`
-      + `После использования код меняется на новый.\r\n`
+    const text = tr`AI-ассистент рекрутера — код восстановления пароля\r\n\r\nЛогин: ${login}\r\nКод: ${code}\r\n\r\n`
+      + tr('Код нужен, если вы забудете пароль: на экране входа нажмите «Забыли пароль?».\r\n')
+      + tr('После использования код меняется на новый.\r\n')
     const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
     const a = document.createElement('a')
     a.href = url
-    a.download = 'Код восстановления HR Assistant.txt'
+    a.download = tr('Код восстановления HR Assistant.txt')
     a.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
   return (
     <div className="stack">
-      <p style={{ margin: 0 }}>Если вы забудете пароль, войти можно будет только с этим кодом. Сохраните его <b>не на этом компьютере</b>: запишите на бумаге или сохраните файл в надёжное место.</p>
-      <div className="recovery-code" aria-label="Код восстановления">{code}</div>
+      <p style={{ margin: 0 }}>{tr('Если вы забудете пароль, войти можно будет только с этим кодом. Сохраните его')} <b>{tr('не на этом компьютере')}</b>{tr(': запишите на бумаге или сохраните файл в надёжное место.')}</p>
+      <div className="recovery-code" aria-label={tr('Код восстановления')}>{code}</div>
       <div className="row">
-        <button type="button" className="btn" onClick={copy}><Icon name={copied ? 'check' : 'copy'} />{copied ? 'Скопировано' : 'Копировать'}</button>
-        <button type="button" className="btn" onClick={file}><Icon name="download" />Сохранить в файл</button>
+        <button type="button" className="btn" onClick={copy}><Icon name={copied ? 'check' : 'copy'} />{copied ? tr('Скопировано') : tr('Копировать')}</button>
+        <button type="button" className="btn" onClick={file}><Icon name="download" />{tr('Сохранить в файл')}</button>
       </div>
-      <p className="muted small" style={{ margin: 0 }}>Код показывается один раз. Потерянный код можно заменить новым в «Настройки → Учётная запись», если вы помните пароль.</p>
-      <label className="check"><input type="checkbox" checked={saved} onChange={(e) => { setSaved(e.target.checked); onSaved?.(e.target.checked) }} />Я сохранил(а) код в надёжном месте</label>
+      <p className="muted small" style={{ margin: 0 }}>{tr('Код показывается один раз.')}<Info about={tr('Код восстановления')} text={HELP.recovery} /></p>
+      <label className="check"><input type="checkbox" checked={saved} onChange={(e) => { setSaved(e.target.checked); onSaved?.(e.target.checked) }} />{tr('Я сохранил(а) код в надёжном месте')}</label>
       {doneLabel && <button type="button" className="btn primary" disabled={!saved} onClick={onDone}>{doneLabel}</button>}
     </div>
   )
@@ -78,7 +84,7 @@ export function LocalAuth({ notice, onSignedIn }: { notice?: string; onSignedIn:
   const switchTo = (m: 'login' | 'recover') => { setMode(m); setError(''); setPassword(''); setRepeat('') }
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (mode === 'recover' && password !== repeat) { setError('Пароли не совпадают'); return }
+    if (mode === 'recover' && password !== repeat) { setError(tr('Пароли не совпадают')); return }
     setBusy(true); setError('')
     try {
       if (mode === 'login') onSignedIn(await api.login(login.trim(), password, remember))
@@ -88,7 +94,7 @@ export function LocalAuth({ notice, onSignedIn }: { notice?: string; onSignedIn:
       }
     } catch (err) {
       setError(err instanceof ApiError && err.status === 401 && mode === 'recover'
-        ? 'Логин или код не подходят. Проверьте раскладку и что код — последний выданный: после восстановления он меняется.'
+        ? tr('Логин или код не подходят. Проверьте раскладку и что код — последний выданный: после восстановления он меняется.')
         : (err as Error).message)
     } finally { setBusy(false) }
   }
@@ -97,9 +103,9 @@ export function LocalAuth({ notice, onSignedIn }: { notice?: string; onSignedIn:
     return (
       <div className="auth">
         <div className="auth-card stack">
-          <div><div className="brand">AI-ассистент рекрутера</div><h1>Пароль изменён</h1></div>
-          <p className="muted" style={{ margin: 0 }}>Старый код восстановления больше не действует. Вот новый:</p>
-          <RecoveryCode code={done.code} login={done.user.email} doneLabel="Продолжить работу" onDone={() => onSignedIn(done.user)} />
+          <div><div className="brand">{tr('AI-ассистент рекрутера')}</div><h1>{tr('Пароль изменён')}</h1></div>
+          <p className="muted" style={{ margin: 0 }}>{tr('Старый код восстановления больше не действует. Вот новый:')}</p>
+          <RecoveryCode code={done.code} login={done.user.email} doneLabel={tr('Продолжить работу')} onDone={() => onSignedIn(done.user)} />
         </div>
       </div>
     )
@@ -109,35 +115,36 @@ export function LocalAuth({ notice, onSignedIn }: { notice?: string; onSignedIn:
     <div className="auth">
       <form className="auth-card stack" onSubmit={submit}>
         <div>
-          <div className="brand">AI-ассистент рекрутера</div>
-          <h1>{mode === 'login' ? 'Вход' : 'Восстановление пароля'}</h1>
-          {mode === 'recover' && <p className="muted" style={{ margin: '6px 0 0' }}>Нужен код восстановления, который программа показала при настройке учётной записи.</p>}
+          <div className="brand">{tr('AI-ассистент рекрутера')}</div>
+          <h1>{mode === 'login' ? tr('Вход') : tr('Восстановление пароля')}</h1>
+          {mode === 'recover' && <p className="muted" style={{ margin: '6px 0 0' }}>{tr('Нужен код восстановления, который программа показала при настройке учётной записи.')}</p>}
         </div>
         {notice && mode === 'login' && <p className="notice n-warn" role="status">{notice}</p>}
-        <label className="field">Логин
+        <label className="field">{tr('Логин')}
           <input required value={login} onChange={(e) => setLogin(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} />
         </label>
-        {mode === 'recover' && <label className="field">Код восстановления
+        {mode === 'recover' && <label className="field">{tr('Код восстановления')}
           <input required value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" spellCheck={false} placeholder="XXXXX-XXXXX-XXXXX-XXXXX" />
         </label>}
-        <label className="field">{mode === 'login' ? 'Пароль' : 'Новый пароль'}
+        <label className="field">{mode === 'login' ? tr('Пароль') : tr('Новый пароль')}
           <input type="password" required value={password} onChange={(e) => setPassword(e.target.value)}
             autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={mode === 'recover' ? 10 : undefined} />
           {mode === 'recover' && <span className="muted small">{PW_HINT}</span>}
         </label>
-        {mode === 'recover' && <label className="field">Повторите новый пароль
+        {mode === 'recover' && <label className="field">{tr('Повторите новый пароль')}
           <input type="password" required value={repeat} onChange={(e) => setRepeat(e.target.value)} autoComplete="new-password" />
         </label>}
-        {mode === 'login' && <label className="check" title="Пароль не будет спрашиваться при запуске программы 30 дней">
-          <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />Запомнить меня на этом компьютере
+        {mode === 'login' && <label className="check" title={tr('Пароль не будет спрашиваться при запуске программы 30 дней')}>
+          <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />{tr('Запомнить меня на этом компьютере')}
         </label>}
         {error && <p className="error-box" role="alert">{error}</p>}
-        <button className="btn primary" disabled={busy}>{busy ? 'Подождите…' : mode === 'login' ? 'Войти' : 'Сменить пароль и войти'}</button>
+        <button type="submit" className="btn primary" disabled={busy}>{busy ? tr('Подождите…') : mode === 'login' ? tr('Войти') : tr('Сменить пароль и войти')}</button>
         <div className="auth-links">
           {mode === 'login'
-            ? <button type="button" className="btn-link" onClick={() => switchTo('recover')}>Забыли пароль?</button>
-            : <button type="button" className="btn-link" onClick={() => switchTo('login')}>Я вспомнил(а) пароль</button>}
+            ? <button type="button" className="btn-link" onClick={() => switchTo('recover')}>{tr('Забыли пароль?')}</button>
+            : <button type="button" className="btn-link" onClick={() => switchTo('login')}>{tr('Я вспомнил(а) пароль')}</button>}
         </div>
+        {mode === 'login' && <LangSwitch />}
       </form>
     </div>
   )
@@ -165,8 +172,8 @@ function AvatarPicker({ user, onUser, buttonsOnly }: { user: User; onUser: (u: U
   }
   if (buttonsOnly) return <>
     <button type="button" className="btn" disabled={busy} onClick={() => file.current?.click()}>
-      <Icon name="upload" />{busy ? 'Загружаю…' : user.avatar_version ? 'Заменить фото' : 'Выбрать фото'}</button>
-    {!!user.avatar_version && <button type="button" className="btn" disabled={busy} onClick={remove}><Icon name="trash" />Убрать</button>}
+      <Icon name="upload" />{busy ? tr('Загружаю…') : user.avatar_version ? tr('Заменить фото') : tr('Выбрать фото')}</button>
+    {!!user.avatar_version && <button type="button" className="btn" disabled={busy} onClick={remove}><Icon name="trash" />{tr('Убрать')}</button>}
     <input ref={file} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => pick(e.target.files?.[0])} />
     {error && <p className="error-box" role="alert" style={{ flexBasis: '100%' }}>{error}</p>}
   </>
@@ -176,24 +183,23 @@ function AvatarPicker({ user, onUser, buttonsOnly }: { user: User; onUser: (u: U
         <Avatar user={user} big />
         <div className="row">
           <button type="button" className="btn" disabled={busy} onClick={() => file.current?.click()}>
-            <Icon name="upload" />{busy ? 'Загружаю…' : user.avatar_version ? 'Заменить фото' : 'Выбрать фото'}</button>
-          {!!user.avatar_version && <button type="button" className="btn" disabled={busy} onClick={remove}><Icon name="trash" />Убрать</button>}
+            <Icon name="upload" />{busy ? tr('Загружаю…') : user.avatar_version ? tr('Заменить фото') : tr('Выбрать фото')}</button>
+          {!!user.avatar_version && <button type="button" className="btn" disabled={busy} onClick={remove}><Icon name="trash" />{tr('Убрать')}</button>}
         </div>
         <input ref={file} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => pick(e.target.files?.[0])} />
       </div>
-      <p className="muted small" style={{ margin: 0 }}>JPG, PNG или WebP. Фото обрезается до квадрата по центру; данные о месте съёмки удаляются.</p>
       {error && <p className="error-box" role="alert">{error}</p>}
     </div>
   )
 }
 
 // ---------- Мастер первого запуска ----------
-const STEPS = ['Начало', 'Учётная запись', 'Код восстановления', 'Фото', 'ИИ']
+const STEPS = [tr('Начало'), tr('Учётная запись'), tr('Код восстановления'), tr('Фото'), tr('ИИ')]
 
 export function FirstRun({ user, onDone }: { user: User; onDone: (u: User, openAi: boolean) => void }) {
   const [step, setStep] = useState(0)
   const [me, setMe] = useState(user)
-  const [name, setName] = useState(user.name === 'Владелец' ? '' : user.name)
+  const [name, setName] = useState(['Владелец', 'Owner'].includes(user.name) ? '' : user.name)
   const [login, setLogin] = useState('')
   const [password, setPassword] = useState('')
   const [repeat, setRepeat] = useState('')
@@ -213,7 +219,7 @@ export function FirstRun({ user, onDone }: { user: User; onDone: (u: User, openA
 
   const createAccount = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (password !== repeat) { setError('Пароли не совпадают'); return }
+    if (password !== repeat) { setError(tr('Пароли не совпадают')); return }
     setBusy(true); setError('')
     try {
       const r = await api.localSetup({ login: login.trim(), name: name.trim(), password })
@@ -225,12 +231,12 @@ export function FirstRun({ user, onDone }: { user: User; onDone: (u: User, openA
 
   return (
     <div className="auth">
-      <div className="wizard-card first-run" role="dialog" aria-modal="true" aria-label="Настройка программы">
+      <div className="wizard-card first-run" role="dialog" aria-modal="true" aria-label={tr('Настройка программы')}>
         <header className="wizard-head">
-          <h1>Настройка программы</h1>
-          <span className="muted small">Шаг {step + 1} из {STEPS.length}</span>
+          <h1>{tr('Настройка программы')}</h1>
+          <span className="muted small">{tr`Шаг ${step + 1} из ${STEPS.length}`}</span>
         </header>
-        <ol className="steps" aria-label="Шаги">
+        <ol className="steps" aria-label={tr('Шаги')}>
           {STEPS.map((s, i) => (
             <li key={s} className={i === step ? 'on' : i < step ? 'done' : ''} aria-current={i === step ? 'step' : undefined}>
               <span className="num">{i < step ? <Icon name="check" /> : i + 1}</span>{s}
@@ -239,73 +245,73 @@ export function FirstRun({ user, onDone }: { user: User; onDone: (u: User, openA
         </ol>
         <div className="wizard-body">
           {step === 0 && <div className="stack">
-            <h2 style={{ margin: 0 }}>Добро пожаловать</h2>
-            <p style={{ margin: 0 }}>Программа помогает разбирать отклики: сравнивает резюме с требованиями вакансии, показывает, на чём основана оценка, и оставляет решение за вами.</p>
+            <div className="row between"><h2 style={{ margin: 0 }}>{tr('Добро пожаловать')}</h2><LangSwitch /></div>
+            <p style={{ margin: 0 }}>{tr('Программа помогает разбирать отклики: сравнивает резюме с требованиями вакансии, показывает, на чём основана оценка, и оставляет решение за вами.')}</p>
             <ul className="first-run-list">
-              <li><b>Данные остаются на этом компьютере.</b> Резюме, вакансии и решения хранятся здесь; в модель ИИ уходит только обезличенный текст.</li>
-              <li><b>Вход по логину и паролю.</b> Сейчас создадим учётную запись, чтобы никто другой за этим компьютером не открыл ваши данные.</li>
-              <li><b>Модель ИИ подключается отдельно.</b> Без неё резюме загружаются, но не оцениваются — программа скажет об этом прямо.</li>
+              <li><b>{tr('Данные остаются на этом компьютере.')}</b> {tr('Резюме, вакансии и решения хранятся здесь; в модель ИИ уходит только обезличенный текст.')}</li>
+              <li><b>{tr('Вход по логину и паролю.')}</b> {tr('Сейчас создадим учётную запись, чтобы никто другой за этим компьютером не открыл ваши данные.')}</li>
+              <li><b>{tr('Модель ИИ подключается отдельно.')}</b> {tr('Без неё резюме загружаются, но не оцениваются — программа скажет об этом прямо.')}</li>
             </ul>
-            <p className="muted small" style={{ margin: 0 }}>Настройка займёт пару минут. Всё, кроме учётной записи, можно изменить позже в «Настройках».</p>
+            <p className="muted small" style={{ margin: 0 }}>{tr('Настройка займёт пару минут. Всё, кроме учётной записи, можно изменить позже в «Настройках».')}</p>
           </div>}
 
           {step === 1 && <form id="account-form" className="stack" onSubmit={createAccount}>
-            <h2 style={{ margin: 0 }}>Учётная запись</h2>
-            <label className="field">Ваше имя
-              <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" placeholder="Например, Анна Смирнова" />
-              <span className="muted small">Видно в меню слева и в журнале действий.</span>
+            <h2 style={{ margin: 0 }}>{tr('Учётная запись')}</h2>
+            <label className="field">{tr('Ваше имя')}
+              <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" placeholder={tr('Например, Анна Смирнова')} />
+              <span className="muted small">{tr('Видно в меню слева и в журнале действий.')}</span>
             </label>
-            <label className="field">Логин
+            <label className="field">{tr('Логин')}
               <input required value={login} onChange={(e) => setLogin(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} minLength={3} maxLength={64} />
-              <span className="muted small">{LOGIN_HINT} Регистр не важен.</span>
+              <span className="muted small">{tr`${LOGIN_HINT} Регистр не важен.`}</span>
             </label>
-            <label className="field">Пароль
+            <label className="field">{tr('Пароль')}
               <input type="password" required minLength={10} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
               <span className="muted small">{rulesText(user.password_rules)}</span>
             </label>
-            <label className="field">Повторите пароль
+            <label className="field">{tr('Повторите пароль')}
               <input type="password" required value={repeat} onChange={(e) => setRepeat(e.target.value)} autoComplete="new-password" />
             </label>
             {error && <p className="error-box" role="alert">{error}</p>}
           </form>}
 
           {step === 2 && <div className="stack">
-            <h2 style={{ margin: 0 }}>Код восстановления</h2>
+            <h2 style={{ margin: 0 }}>{tr('Код восстановления')}</h2>
             <RecoveryCode code={code} login={me.email} onSaved={setCodeSaved} />
           </div>}
 
           {step === 3 && <div className="stack">
-            <h2 style={{ margin: 0 }}>Фото</h2>
-            <p className="muted" style={{ margin: 0 }}>Необязательно. Фото видно только вам — в меню учётной записи.</p>
+            <h2 style={{ margin: 0 }}>{tr('Фото')}</h2>
+            <p className="muted" style={{ margin: 0 }}>{tr('Необязательно. Фото видно только вам — в меню учётной записи.')}</p>
             <AvatarPicker user={me} onUser={setMe} />
           </div>}
 
           {step === 4 && <div className="stack">
-            <h2 style={{ margin: 0 }}>Подключите ИИ</h2>
-            {ai === null ? <p className="muted" style={{ margin: 0 }}>Проверяю…</p>
+            <h2 style={{ margin: 0 }}>{tr('Подключите ИИ')}</h2>
+            {ai === null ? <p className="muted" style={{ margin: 0 }}>{tr('Проверяю…')}</p>
               : ai ? <p className={connected ? 'ok-box' : 'notice n-info'} style={{ margin: 0 }}>{connected
                 ? connected
-                : 'ИИ уже подключён: резюме будут оцениваться сразу после загрузки.'}</p>
+                : tr('ИИ уже подключён: резюме будут оцениваться сразу после загрузки.')}</p>
                 : <>
-                  <p style={{ margin: 0 }}>ИИ читает резюме и сравнивает их с вакансией. Выберите провайдера и вставьте ключ с его сайта — программа проверит ключ и всё настроит сама. Ключ хранится на этом компьютере в зашифрованном виде.</p>
+                  <p style={{ margin: 0 }}>{tr('ИИ читает резюме и сравнивает их с вакансией. Выберите провайдера и вставьте ключ с его сайта — программа проверит ключ и всё настроит сама. Ключ хранится на этом компьютере в зашифрованном виде.')}</p>
                   {catalog
                     ? <ConnectFlow catalog={catalog} onConnected={(r) => { setConnected(r.message); setAi(true) }} />
-                    : <p className="muted" style={{ margin: 0 }}>Загружаю список провайдеров…</p>}
-                  <p className="muted small" style={{ margin: 0 }}>Можно и позже, в «Настройки → ИИ». Пока ИИ не подключён, резюме загружаются, но не оцениваются.</p>
+                    : <p className="muted" style={{ margin: 0 }}>{tr('Загружаю список провайдеров…')}</p>}
+                  <p className="muted small" style={{ margin: 0 }}>{tr('Можно и позже, в «Настройки → ИИ». Пока ИИ не подключён, резюме загружаются, но не оцениваются.')}</p>
                 </>}
           </div>}
         </div>
         <footer className="wizard-foot">
-          {canBack && <button type="button" className="btn" disabled={busy} onClick={() => { setError(''); setStep(step - 1) }}>Назад</button>}
+          {canBack && <button type="button" className="btn" disabled={busy} onClick={() => { setError(''); setStep(step - 1) }}>{tr('Назад')}</button>}
           <span style={{ flex: 1 }} />
-          {step === 0 && <button className="btn primary" onClick={() => setStep(1)}>Начать</button>}
-          {step === 1 && <button className="btn primary" form="account-form" disabled={busy}>{busy ? 'Создаю…' : 'Создать учётную запись'}</button>}
-          {step === 2 && <button className="btn primary" disabled={!codeSaved} title={codeSaved ? undefined : 'Сначала сохраните код и отметьте это'}
-            onClick={() => setStep(3)}>Дальше</button>}
-          {step === 3 && <button className="btn primary" onClick={() => setStep(4)}>{me.avatar_version ? 'Дальше' : 'Пропустить'}</button>}
+          {step === 0 && <button className="btn primary" onClick={() => setStep(1)}>{tr('Начать')}</button>}
+          {step === 1 && <button type="submit" className="btn primary" form="account-form" disabled={busy}>{busy ? tr('Создаю…') : tr('Создать учётную запись')}</button>}
+          {step === 2 && <button className="btn primary" disabled={!codeSaved} title={codeSaved ? undefined : tr('Сначала сохраните код и отметьте это')}
+            onClick={() => setStep(3)}>{tr('Дальше')}</button>}
+          {step === 3 && <button className="btn primary" onClick={() => setStep(4)}>{me.avatar_version ? tr('Дальше') : tr('Пропустить')}</button>}
           {step === 4 && (ai
-            ? <button className="btn primary" onClick={() => onDone(me, false)}>Начать работу</button>
-            : <button className="btn" disabled={ai === null} onClick={() => onDone(me, false)}>Пропустить, подключу позже</button>)}
+            ? <button className="btn primary" onClick={() => onDone(me, false)}>{tr('Начать работу')}</button>
+            : <button className="btn" disabled={ai === null} onClick={() => onDone(me, false)}>{tr('Пропустить, подключу позже')}</button>)}
         </footer>
       </div>
     </div>
@@ -329,7 +335,7 @@ export function AccountSettings({ user, onUser, onChangePassword, onSignedOut }:
   const dirty = name.trim() !== user.name || loginChanged
 
   const saveAll = useUnsaved(dirty, async () => {
-    if (loginChanged && !pw) throw new Error('Чтобы сменить логин, введите текущий пароль.')
+    if (loginChanged && !pw) throw new Error(tr('Чтобы сменить логин, введите текущий пароль.'))
     const u = await api.updateMe({ name: name.trim(), ...(loginChanged ? { login: login.trim(), current_password: pw } : {}) })
     onUser(u); setName(u.name); setLogin(u.email); setPw('')
   }, () => { setName(user.name); setLogin(user.email); setPw('') })
@@ -340,8 +346,8 @@ export function AccountSettings({ user, onUser, onChangePassword, onSignedOut }:
   }
   const everywhere = async () => {
     if (!canLeave()) return
-    if (!await ask({ title: 'Выйти на всех устройствах?', ok: 'Выйти везде', danger: true,
-      text: 'Закроются все входы под вашей учётной записью, включая этот. На каждом устройстве нужно будет войти заново.' })) return
+    if (!await ask({ title: tr('Выйти на всех устройствах?'), ok: tr('Выйти везде'), danger: true,
+      text: tr('Закроются все входы под вашей учётной записью, включая этот. На каждом устройстве нужно будет войти заново.') })) return
     try { await api.logoutAll(); onSignedOut() } catch (e) { setError((e as Error).message) }
   }
 
@@ -350,49 +356,49 @@ export function AccountSettings({ user, onUser, onChangePassword, onSignedOut }:
       <Avatar user={user} big />
       <div className="grow">
         <div className="profile-name">{user.name || user.email}</div>
-        <div className="muted small">{local ? `Логин ${user.email}` : `${user.email} · ${user.organization_name} · ${user.role === 'admin' ? 'владелец' : 'рекрутер'}`}</div>
+        <div className="muted small">{local ? tr`Логин ${user.email}` : `${user.email} · ${user.organization_name} · ${user.role === 'admin' ? tr('владелец') : tr('рекрутер')}`}</div>
       </div>
-      {local && <button className="btn danger" onClick={() => { if (canLeave()) onSignedOut() }}><Icon name="logout" />Выйти</button>}
+      {local && <button className="btn danger" onClick={() => { if (canLeave()) onSignedOut() }}><Icon name="logout" />{tr('Выйти')}</button>}
     </div>
 
-    <form onSubmit={(e) => { e.preventDefault(); saveAll() }}>
-      <SetGroup title="Профиль">
-        <SetRow title="Фото" hint="JPG, PNG или WebP. Фото обрезается до квадрата по центру; данные о месте съёмки удаляются.">
+    <form onSubmit={(e) => { e.preventDefault(); void saveAll() }}>
+      <SetGroup title={tr('Профиль')}>
+        <SetRow anchor="photo" title={tr('Фото')} hint={tr('JPG, PNG или WebP. Обрежется до квадрата.')}>
           <AvatarPicker user={user} onUser={onUser} buttonsOnly />
         </SetRow>
-        <SetRow title="Имя" labelFor="acc-name">
+        <SetRow anchor="name" title={tr('Имя')} labelFor="acc-name">
           <input id="acc-name" className="srow-input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={255} />
         </SetRow>
         {local
-          ? <SetRow title="Логин" hint={LOGIN_HINT} labelFor="acc-login">
+          ? <SetRow anchor="login" title={tr('Логин')} hint={LOGIN_HINT} labelFor="acc-login">
             <input id="acc-login" className="srow-input" required value={login} onChange={(e) => setLogin(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} minLength={3} maxLength={64} />
           </SetRow>
           : <>
-            <SetRow title="Email" hint="Email меняет владелец организации в «Настройки → Пользователи»."><span className="srow-value">{user.email}</span></SetRow>
-            <SetRow title="Организация"><span className="srow-value">{user.organization_name}</span></SetRow>
-            <SetRow title="Роль"><span className="srow-value">{user.role === 'admin' ? 'Владелец' : 'Рекрутер'}</span></SetRow>
+            <SetRow title="Email" hint={tr('Это ваш логин. Изменить его в программе нельзя.')}><span className="srow-value">{user.email}</span></SetRow>
+            <SetRow title={tr('Организация')}><span className="srow-value">{user.organization_name}</span></SetRow>
+            <SetRow title={tr('Роль')}><span className="srow-value">{user.role === 'admin' ? tr('Владелец') : tr('Рекрутер')}</span></SetRow>
           </>}
-        {loginChanged && <SetRow title="Текущий пароль" hint="Нужен, чтобы сменить логин." labelFor="acc-pw-cur">
+        {loginChanged && <SetRow title={tr('Текущий пароль')} hint={tr('Нужен, чтобы сменить логин.')} labelFor="acc-pw-cur">
           <input id="acc-pw-cur" className="srow-input" type="password" required value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" />
         </SetRow>}
       </SetGroup>
       <button type="submit" hidden />
     </form>
 
-    <SetGroup title="Вход и безопасность">
-      <SetRow title="Пароль">
-        <button className="btn" onClick={onChangePassword}><Icon name="lock" />Сменить пароль</button>
+    <SetGroup title={tr('Вход и безопасность')}>
+      <SetRow anchor="password" title={tr('Пароль')}>
+        <button className="btn" onClick={onChangePassword}><Icon name="lock" />{tr('Сменить пароль')}</button>
       </SetRow>
-      {!local && <SetRow title="Выйти на всех устройствах" hint="Если вы входили с чужого компьютера или потеряли ноутбук, выйдите на всех устройствах и смените пароль.">
-        <button className="btn danger" onClick={everywhere}><Icon name="logout" />Выйти везде</button>
+      {!local && <SetRow anchor="logout-all" title={tr('Выйти на всех устройствах')} info={HELP.logoutAll}>
+        <button className="btn danger" onClick={everywhere}><Icon name="logout" />{tr('Выйти везде')}</button>
       </SetRow>}
-      {local && <SetRow title="Код восстановления" hint="Код нужен, если вы забудете пароль. Если прежний код потерян, выпустите новый — старый перестанет действовать." stack>
+      {local && <SetRow anchor="recovery" title={tr('Код восстановления')} hint={tr('Нужен, если забудете пароль.')} info={HELP.recovery} stack>
         {newCode
-          ? <RecoveryCode code={newCode} login={user.email} doneLabel="Готово" onDone={() => setNewCode('')} />
+          ? <RecoveryCode code={newCode} login={user.email} doneLabel={tr('Готово')} onDone={() => setNewCode('')} />
           : <form className="row" onSubmit={regenerate}>
-            <input type="password" required value={codePw} onChange={(e) => setCodePw(e.target.value)} placeholder="Текущий пароль"
-              aria-label="Текущий пароль" autoComplete="current-password" style={{ flex: 1, minWidth: 200 }} />
-            <button className="btn" disabled={busy || !codePw}><Icon name="refresh" />Выпустить новый код</button>
+            <input type="password" required value={codePw} onChange={(e) => setCodePw(e.target.value)} placeholder={tr('Текущий пароль')}
+              aria-label={tr('Текущий пароль')} autoComplete="current-password" style={{ flex: 1, minWidth: 200 }} />
+            <button type="submit" className="btn" disabled={busy || !codePw}><Icon name="refresh" />{tr('Выпустить новый код')}</button>
           </form>}
       </SetRow>}
     </SetGroup>

@@ -6,12 +6,12 @@
 """
 import logging
 from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
-from . import crashes
+from . import crashes, i18n
 from .config import get_settings
 from .db import SessionLocal, close_session, is_postgres
 from .models import Job
@@ -34,10 +34,12 @@ def register(kind: str, run, on_failure=None) -> None:
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def enqueue(db: Session, org_id: str, kind: str, payload: dict, max_attempts: int = 3) -> Job:
+    if i18n.current() != "ru":  # отчёт ИИ пишется на языке того, кто поставил задачу
+        payload = {**payload, "lang": i18n.current()}
     job = Job(organization_id=org_id, kind=kind, payload=payload, max_attempts=max_attempts)
     db.add(job)
     return job
@@ -55,12 +57,13 @@ def _execute(job: Job) -> str | None:
     if handler is None:
         return f"неизвестный тип задачи {job.kind}"
     try:
-        handler.run(job.organization_id, job.payload)
-        return None
+        with i18n.use(job.payload.get("lang")):
+            handler.run(job.organization_id, job.payload)
     except Exception as exc:  # задача не должна ронять воркер
         log.exception("job %s failed", job.id)
         crashes.save("job", exc)
         return f"{exc.__class__.__name__}: {exc}"
+    return None
 
 
 def _finish(db: Session, job: Job, error: str | None, retry_delay: bool) -> None:

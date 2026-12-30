@@ -1,0 +1,37 @@
+name: Fuzzing
+# Фаззинг разбора резюме (backend/fuzz/fuzz_resume.py): файлы присылают посторонние люди. PR перед
+# релизом в main — 2 минуты, раз в неделю — 30 минут. Найденный файл сохраняется в артефактах запуска.
+on:
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "11 1 * * 3"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults: { run: { working-directory: backend } }
+    env:
+      FUZZ_SECONDS: ${{ github.event_name == 'pull_request' && '120' || '1800' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.13" }
+      - run: "pip install --only-binary :all: --require-hashes -r requirements.txt -c requirements-lock.txt -r fuzz/requirements.txt"
+      - name: Фаззинг
+        run: |
+          mkdir -p "$RUNNER_TEMP/found"
+          python fuzz/fuzz_resume.py -max_total_time="$FUZZ_SECONDS" -artifact_prefix="$RUNNER_TEMP/found/"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with: { name: fuzz-crash, path: "${{ runner.temp }}/found" }

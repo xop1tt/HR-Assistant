@@ -2,7 +2,7 @@
 import io
 import json
 import zipfile
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 REQS = [{"text": "Python от 3 лет", "kind": "must"}, {"text": "FastAPI или Django", "kind": "must"}]
 
@@ -15,7 +15,7 @@ def _setup(client, fixture_bytes, n=1):
 
 
 def test_consent_and_withdrawal_deletes_everything(client, fixture_bytes):
-    v, [cand] = _setup(client, fixture_bytes)
+    _, [cand] = _setup(client, fixture_bytes)
     r = client.put(f"/api/candidates/{cand['id']}/consent", json={"consent": "given"})
     assert r.json()["consent"] == "given"
     assert client.put(f"/api/candidates/{cand['id']}/consent", json={"consent": "withdrawn"}).status_code == 200
@@ -43,7 +43,7 @@ def test_retention_purge(client, fixture_bytes):
     org = client.get("/api/auth/me").json()["organization_id"]
     assert client.patch("/api/organization", json={"retention_days": 30}).json()["retention_days"] == 30
     with open_session(org) as db:
-        db.get(Candidate, old["id"]).created_at = datetime.now(timezone.utc) - timedelta(days=31)
+        db.get(Candidate, old["id"]).created_at = datetime.now(UTC) - timedelta(days=31)
         db.commit()
     assert purge_expired() >= 1
     assert client.get(f"/api/candidates/{old['id']}").status_code == 404
@@ -68,7 +68,7 @@ def test_zip_upload_and_bad_entries(client, fixture_bytes):
 def test_stale_after_requirement_change_and_reanalyze(client, fixture_bytes):
     v, [cand] = _setup(client, fixture_bytes)
     assert client.get(f"/api/vacancies/{v['id']}/candidates").json()[0]["stale"] is False
-    client.patch(f"/api/vacancies/{v['id']}", json={"requirements": REQS + [{"text": "Docker", "kind": "nice"}]})
+    client.patch(f"/api/vacancies/{v['id']}", json={"requirements": [*REQS, {"text": "Docker", "kind": "nice"}]})
     assert client.get(f"/api/vacancies/{v['id']}/candidates").json()[0]["stale"] is True
     redone = client.post(f"/api/vacancies/{v['id']}/reanalyze").json()
     assert [x["id"] for x in redone] == [cand["id"]]
@@ -111,7 +111,7 @@ def test_xlsx_formula_injection_escaped():
 
 
 def test_reports_and_permissions(client, new_client, fixture_bytes):
-    v, [cand] = _setup(client, fixture_bytes)
+    _, [cand] = _setup(client, fixture_bytes)
     client.put(f"/api/candidates/{cand['id']}/decision", json={"decision": "invite"})
     m = client.get("/api/reports/metrics").json()
     assert m["decided"] == 1 and m["agreement_rate"] == 1.0

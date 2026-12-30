@@ -13,7 +13,6 @@
 import argparse
 import http.cookiejar
 import json
-import sys
 import time
 import urllib.error
 import urllib.request
@@ -30,7 +29,7 @@ class Client:
 
     def request(self, method: str, path: str, body: bytes | None = None, headers: dict | None = None,
                 expect: int | tuple = 200):
-        req = urllib.request.Request(self.base + path, data=body, method=method,
+        req = urllib.request.Request(self.base + path, data=body, method=method,  # noqa: S310
                                      headers={"X-Requested-With": "hra", **(headers or {})})
         try:
             with self.opener.open(req, timeout=30) as r:
@@ -91,8 +90,9 @@ def full(c: Client, timeout: float) -> None:
     cfg = c.json("GET", "/api/auth/config")
     if not cfg.get("first_run"):
         raise SystemExit("FAIL --full только для пустой базы: организация уже есть")
+    one_time = f"smoke-{uuid.uuid4().hex}"
     c.json("POST", "/api/auth/register", {"organization": "Smoke test", "email": "smoke@example.com",
-                                          "password": f"smoke-{uuid.uuid4().hex}"}, expect=201)
+                                          "password": one_time}, expect=201)
     check(c.json("GET", "/api/auth/me")["email"] == "smoke@example.com", "регистрация и вход")
     v = c.json("POST", "/api/vacancies", {"title": "Python-разработчик", "description": "Тест",
                                          "requirements": [{"text": "Python", "kind": "must"},
@@ -129,4 +129,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

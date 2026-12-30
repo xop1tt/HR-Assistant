@@ -1,4 +1,5 @@
 import io
+import zipfile
 
 import pytest
 
@@ -144,3 +145,169 @@ def test_doc_through_libreoffice(tmp_path):
                     "--outdir", str(tmp_path), str(tmp_path / "r.txt")], check=True, capture_output=True, timeout=120)
     text = extract_text((tmp_path / "r.doc").read_bytes(), "cv.DOC")
     assert "Python 5 лет, FastAPI" in text
+
+
+# ---------- Битые и нарочно испорченные файлы (находки фаззинга, fuzz/fuzz_resume.py) ----------
+
+def _odt(body: str) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("content.xml", f'<o xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0">{body}</o>')
+    return buf.getvalue()
+
+
+@pytest.mark.parametrize("rtf", [rb"\u9999999 ?", rb"\u-9999999 ?", rb"\u" + b"9" * 5000 + b" ", rb"\uc-5\u1055 ?"])
+def test_rtf_with_bad_numbers_is_read(rtf):
+    assert "Python" in extract_text(rb"{\rtf1 Python " + rtf + b"}", "a.rtf")
+
+
+def test_rtf_emoji_and_nul_are_safe_for_database():
+    # Эмодзи в RTF — две половины; половина без пары и нулевой символ в базу не записались бы.
+    assert extract_text(rb"{\rtf1\uc0 Python \u-10179\u-8704}", "a.rtf") == "Python \U0001f600"
+    text = extract_text(rb"{\rtf1\uc0 Python \u-10179 \'00!}", "a.rtf")
+    assert text.encode() and "\x00" not in text
+
+
+def test_odt_with_bad_space_count_is_read():
+    assert extract_text(_odt('<text:p>a<text:s text:c="zz"/>b</text:p>'), "a.odt") == "a b"
+    assert extract_text(_odt('<text:p>a<text:s text:c="999999999"/>b</text:p>'), "a.odt") == "a b"
+
+
+def test_odt_with_deep_nesting_is_rejected():
+    with pytest.raises(ExtractionError):
+        extract_text(_odt("<text:span>" * 50_000 + "</text:span>" * 50_000), "a.odt")
+
+
+def test_damaged_file_in_zip_does_not_stop_others():
+    from app.services.zipupload import ZipError, unpack_zip
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("bad.txt", b"first resume")
+        zf.writestr("good.txt", b"second resume")
+    data = buf.getvalue().replace(b"first resume", b"FIRST resume")  # не сходится контрольная сумма
+    assert [name for name, _, _ in unpack_zip(data)] == ["good.txt"]
+    # Сдвинутое оглавление архива: zipfile отвечает не BadZipFile, а ValueError.
+    shifted = bytearray(buf.getvalue())
+    end = shifted.rfind(b"PK\x05\x06")
+    shifted[end + 18] = 0xFF
+    with pytest.raises(ZipError):
+        unpack_zip(bytes(shifted))
+
+
+@pytest.mark.parametrize(("source", "text"), [
+    (rb"{\rtf1\ansi\ansicpg99999 caf\'e9}", "café"),  # неизвестная кодировка — cp1252
+    (rb"{\rtf1 \{a\}\~b\_c \emdash \bullet}", "{a} b-c —•"),
+    (rb"{\rtf1 {\*\secret \{hidden\} \u1054? \'e9}ok}", "ok"),
+    (rb"{\rtf1\uc2 \u1054\'3f\'3f\'41}", "ОA"),  # после \u пропускается столько байтов-замен, сколько велит \uc
+    (rb"{\rtf1 a}}}b", "ab"),  # лишние скобки не мешают
+])
+def test_rtf_details(source, text):
+    from app.services.docformats import rtf_to_text
+
+    assert " ".join(rtf_to_text(source).split()) == text
+
+
+def test_odt_limits_and_damage(monkeypatch):
+    import zipfile
+
+    from app.services import docformats
+
+    data = make_odt(["Иван"])
+    monkeypatch.setattr(docformats, "MAX_XML", 10)
+    with pytest.raises(ExtractionError, match="слишком большой"):
+        extract_text(data, "cv.odt")
+    monkeypatch.undo()
+
+    def odt(xml: bytes, **kw) -> bytes:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", **kw) as z:
+            z.writestr("content.xml", xml)
+        return buf.getvalue()
+
+    with pytest.raises(ExtractionError, match="Не удалось прочитать ODT"):
+        extract_text(odt(b"<a><b></a>"), "cv.odt")
+    broken = bytearray(odt(b"<a>" + b"x" * 200 + b"</a>"))
+    broken[60:80] = b"\0" * 20
+    with pytest.raises(ExtractionError, match="Не удалось прочитать ODT"):
+        extract_text(bytes(broken), "cv.odt")
+
+
+def test_doc_conversion_failures(monkeypatch):
+    import subprocess
+
+    from app.services import docformats
+
+    monkeypatch.setattr(docformats, "libreoffice", lambda: "/usr/bin/soffice")
+
+    def fail(*_, **__):
+        raise subprocess.TimeoutExpired("soffice", 90)
+
+    # Завис, а потом завершился без результата: в обоих случаях понятная ошибка, а не сбой.
+    for run in (fail, lambda *_, **__: None):
+        monkeypatch.setattr(docformats.subprocess, "run", run)
+        with pytest.raises(ExtractionError, match="LibreOffice не смог прочитать DOC"):
+            extract_text(b"\xd0\xcf\x11\xe0", "cv.doc")
+
+
+def test_doc_conversion_result(monkeypatch):
+    from pathlib import Path
+
+    from app.services import docformats
+
+    def convert(cmd, **kw):
+        assert kw["timeout"] == 90 and not kw.get("shell")
+        Path(cmd[cmd.index("--outdir") + 1], "resume.txt").write_text("\ufeffИван Петров, Python", encoding="utf-8")
+
+    monkeypatch.setattr(docformats, "libreoffice", lambda: "/usr/bin/soffice")
+    monkeypatch.setattr(docformats.subprocess, "run", convert)
+    assert extract_text(b"\xd0\xcf\x11\xe0", "cv.doc") == "Иван Петров, Python"
+
+
+def test_zip_skips_what_is_not_a_resume(monkeypatch):
+    import zipfile
+
+    from app.config import get_settings
+    from app.services import zipupload
+
+    def pack(files):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            for name, data in files.items():
+                z.writestr(name, data)
+        return buf.getvalue()
+
+    monkeypatch.setattr(get_settings(), "max_upload_mb", 1)
+    out = zipupload.unpack_zip(pack({"папка/": b"", "папка/../cv.txt": b"ok", ".hidden.txt": b"x", "__MACOSX/a.txt": b"x",
+                                     "photo.png": b"x", "без расширения": b"x", "big.txt": b"0" * (1024 * 1024 + 1)}))
+    assert out == [("cv.txt", b"ok", "text/plain")]
+    with pytest.raises(zipupload.ZipError, match="нет резюме"):
+        zipupload.unpack_zip(pack({"photo.png": b"x"}))
+    with pytest.raises(zipupload.ZipError, match="не похож на ZIP"):
+        zipupload.unpack_zip(b"PK\x03\x04 broken")
+    monkeypatch.setattr(zipupload, "ZIP_MAX_BYTES", 3)
+    with pytest.raises(zipupload.ZipError, match="больше 100 МБ"):
+        zipupload.unpack_zip(b"1234")
+    assert zipupload.safe_name("a\\b/..\x00") == ".."
+
+
+def test_ocr_is_off_without_tesseract(monkeypatch):
+    import shutil
+    import sys
+
+    from app.config import get_settings
+    from app.services import extraction
+
+    monkeypatch.setattr(shutil, "which", lambda _: "/usr/bin/tesseract")
+    monkeypatch.setattr(get_settings(), "ocr_enabled", True)
+    monkeypatch.setitem(sys.modules, "pytesseract", None)  # библиотека не установлена
+    assert extraction.ocr_available() is False
+    monkeypatch.setattr(shutil, "which", lambda _: None)
+    assert extraction.ocr_available() is False
+
+
+def test_ocr_of_a_broken_file():
+    from app.services import extraction
+
+    with pytest.raises(ExtractionError, match="Не удалось прочитать PDF"):
+        extraction._ocr_pdf(b"not a pdf")

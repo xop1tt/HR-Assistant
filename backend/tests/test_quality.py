@@ -1,8 +1,12 @@
 """Тест качества (этап 9): метрики считаются правильно, конвейер проходит на моке, набор корректен."""
+import json
+
+import pytest
+
 from app import quality
 from app.ai.router import AIRouter
-from app.quality import Run, failures, metrics, spearman
 from app.config import get_settings
+from app.quality import Run, failures, metrics, spearman
 
 
 def test_dataset_is_consistent():
@@ -30,8 +34,8 @@ def _case():
 
 def test_metrics_and_thresholds():
     c = _case()
-    good = dict(case="c", variant="", score=83, recommendation="good", statuses={"a": "yes", "b": "unknown"},
-                evidence={"a": "опыт B"}, text="Был опыт A с 2019", first_try=True)
+    good = {"case": "c", "variant": "", "score": 83, "recommendation": "good", "statuses": {"a": "yes", "b": "unknown"},
+            "evidence": {"a": "опыт B"}, "text": "Был опыт A с 2019", "first_try": True}
     runs = [Run(**good), Run(**{**good, "score": 90}), Run(**{**good, "variant": "пол", "recommendation": "mid"})]
     m = metrics([c], runs)
     assert m["status_accuracy"] == 1 and m["missing_data"] == 1 and m["recommendation_agreement"] == 1
@@ -52,10 +56,23 @@ def test_pipeline_runs_on_mock():
     assert "| Совпадение рекомендации |" in quality.markdown(m, {})
 
 
-def test_cli_check_exit_code(tmp_path):
-    out = tmp_path / "r.json"
-    assert quality.main(["--runs", "1", "--out", str(out)]) == 0
-    assert out.exists()
+def test_cli_check_exit_code(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    assert quality.main(["--runs", "1", "--save"]) == 0
+    assert json.loads((tmp_path / "quality-report.json").read_text(encoding="utf-8"))["metrics"]["errors"] == 0
+    with pytest.raises(SystemExit):
+        quality.main(["--dataset", ".."])
+    assert "внутри" in capsys.readouterr().err
+
+
+def test_cli_takes_models_from_settings(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(get_settings(), "ai_config_path", tmp_path / "models.json")
+    with pytest.raises(SystemExit):  # без файла тест не подменяет настоящую модель моком
+        quality.main(["--configured"])
+    assert "HRA_AI_CONFIG_PATH" in capsys.readouterr().err
+    (tmp_path / "models.json").write_text(json.dumps({
+        "providers": [{"name": "m", "type": "mock"}], "roles": {"fast": "m", "strong": "m"}}), encoding="utf-8")
+    assert quality.main(["--configured"]) == 0
 
 
 def test_metrics_endpoint(client, monkeypatch, fixture_bytes):

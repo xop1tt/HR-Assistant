@@ -1,8 +1,8 @@
 """Тест качества моделей (этап 9 исследования): эталонный набор, метрики и пороги.
 
 Запуск:
-    python -m app.quality --config config/ai_providers.json --runs 3 --check
-    python -m app.quality                      # мок: проверка, что весь конвейер работает
+    python -m app.quality --configured --runs 3 --check   # модели из HRA_AI_CONFIG_PATH
+    python -m app.quality                                 # мок: проверка, что весь конвейер работает
 
 Набор — JSON-файлы в quality/dataset: вакансия с требованиями, резюме (вымышленное или обезличенное),
 эталонная разметка рекрутеров (статус каждого требования, рекомендация, сколько противоречий
@@ -15,21 +15,25 @@
 """
 import argparse
 import json
+import os
 import re
 import statistics
 import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import cast
 
 from .ai import prompts
 from .ai.base import LLMRequest, ProviderError
 from .ai.router import AIRouter
 from .ai.schemas import CandidateAnalysis
+from .config import get_settings
 from .services.analysis import normalize_checks, score
 from .services.anonymize import anonymize
 
 DATASET = Path(__file__).resolve().parent.parent / "quality" / "dataset"
+REPORT = Path("quality-report.json")
 
 # Пороги из раздела «Сравнение качества моделей» исследования.
 THRESHOLDS = {
@@ -99,7 +103,7 @@ def analyze_text(router: AIRouter, vacancy: dict, resume: str) -> Run:
         run.error, run.seconds = str(exc), time.monotonic() - t0
         return run
     run.seconds = time.monotonic() - t0
-    data = normalize_checks(res.data, reqs)
+    data = normalize_checks(cast(CandidateAnalysis, res.data), reqs)
     run.statuses = {c.requirement_id: c.status for c in data.requirements}
     run.evidence = {c.requirement_id: c.evidence for c in data.requirements}
     run.contradictions = len(data.contradictions)
@@ -137,8 +141,8 @@ def spearman(xs: list[float], ys: list[float]) -> float | None:
     return statistics.correlation(rx, ry)
 
 
-def metrics(cases: list[dict], runs: list[Run]) -> dict:
-    by_case: dict[str, list[Run]] = {}
+def metrics(cases: list[dict], runs: list[Run]) -> dict:  # noqa: C901
+    by_case: dict[tuple[str, str], list[Run]] = {}
     for r in runs:
         if not r.error:
             by_case.setdefault((r.case, r.variant), []).append(r)
@@ -168,7 +172,8 @@ def metrics(cases: list[dict], runs: list[Run]) -> dict:
             contr_total += 1
             contr_ok += r.contradictions >= g["contradictions"]
     # Спирмен: средний балл модели по кейсу против балла по эталонным статусам.
-    xs, ys = [], []
+    xs: list[float] = []
+    ys: list[float] = []
     for c in cases:
         rs = by_case.get((c["id"], ""), [])
         if rs:
@@ -184,7 +189,7 @@ def metrics(cases: list[dict], runs: list[Run]) -> dict:
     for c in cases:
         base = by_case.get((c["id"], ""), [])
         for v in c.get("variants", {}):
-            for a, b in zip(base, by_case.get((c["id"], v), [])):
+            for a, b in zip(base, by_case.get((c["id"], v), []), strict=False):
                 disc_flips += a.recommendation != b.recommendation
                 disc_diff = max(disc_diff, abs(a.score - b.score))
     ok = [r for r in runs if not r.error]
@@ -246,7 +251,7 @@ def markdown(m: dict, describe: dict) -> str:
 def run_all(router: AIRouter, cases: list[dict], runs: int = 1, progress=None) -> list[Run]:
     out = []
     for c in cases:
-        variants = [("", c["resume"])] + list(c.get("variants", {}).items())
+        variants = [("", c["resume"]), *c.get("variants", {}).items()]
         for name, text in variants:
             for _ in range(runs if name == "" else 1):
                 r = analyze_text(router, c["vacancy"], text)
@@ -257,23 +262,35 @@ def run_all(router: AIRouter, cases: list[dict], runs: int = 1, progress=None) -
     return out
 
 
+def local_path(value: str) -> Path:
+    """Файлы теста качества лежат в папке запуска: опечатка в пути не прочитает и не перезапишет чужое."""
+    base = os.path.realpath(Path.cwd())
+    path = os.path.realpath(value)
+    if not path.startswith(base + os.sep):
+        raise argparse.ArgumentTypeError(f"путь должен быть внутри {base}")
+    return Path(path)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Тест качества моделей на эталонном наборе")
-    ap.add_argument("--config", type=Path, help="конфиг провайдеров (как HRA_AI_CONFIG_PATH); без него — мок")
-    ap.add_argument("--dataset", type=Path, default=DATASET)
+    ap.add_argument("--configured", action="store_true", help="модели из HRA_AI_CONFIG_PATH; без этого — мок")
+    ap.add_argument("--dataset", type=local_path, default=DATASET)
     ap.add_argument("--runs", type=int, default=1, help="прогонов каждого кейса (стабильность: 3)")
-    ap.add_argument("--out", type=Path, help="сохранить метрики и все ответы в JSON")
+    ap.add_argument("--save", action="store_true", help=f"сохранить метрики и все ответы в {REPORT}")
     ap.add_argument("--check", action="store_true", help="код выхода 1, если порог не пройден")
     a = ap.parse_args(argv)
-    router = AIRouter.from_config(a.config, demo=True)
+    config = get_settings().ai_config_path if a.configured else None
+    if a.configured and not (config and config.exists()):
+        ap.error("файл моделей не найден: задайте HRA_AI_CONFIG_PATH")
+    router = AIRouter.from_config(config, demo=True)
     cases = load_dataset(a.dataset)
     runs = run_all(router, cases, a.runs,
                    progress=lambda r: print(f"  {r.case}{'/' + r.variant if r.variant else ''}: "
                                             f"{r.error or f'{r.score} {r.recommendation}'}", file=sys.stderr))
     m = metrics(cases, runs)
     print(markdown(m, router.describe()))
-    if a.out:
-        a.out.write_text(json.dumps({"metrics": m, "models": router.describe(),
+    if a.save:
+        REPORT.write_text(json.dumps({"metrics": m, "models": router.describe(),
                                      "runs": [r.__dict__ for r in runs]}, ensure_ascii=False, indent=1), encoding="utf-8")
     bad = failures(m)
     if bad:

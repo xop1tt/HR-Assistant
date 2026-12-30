@@ -1,7 +1,10 @@
+import { tr } from '../i18n'
+import { HELP } from '../help'
+import { Info } from './Info'
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import type { CandidateDetail, Requirement, Status } from '../types'
-import { DECISION, REC, STATUS_LABEL, StatusIcon } from '../ui'
+import { candName, DECISION, REC, STATUS_LABEL, StatusIcon } from '../ui'
 import { Icon } from './Icon'
 
 const STATUS_CLS: Record<Exclude<Status, 'pending'>, string> = { yes: 'g-yes', claimed: 'g-cl', no: 'g-no', unknown: 'g-unk' }
@@ -25,7 +28,7 @@ export function CompareView({ ids, requirements, vacancyTitle, xlsxUrl, onOpen, 
   }, [key])
 
   if (error) return <div className="error-box">{error}</div>
-  if (!cands) return <div className="empty">Загрузка…</div>
+  if (!cands) return <div className="empty">{tr('Загрузка…')}</div>
 
   const status = (c: CandidateDetail, rid: string) =>
     c.analysis?.result.requirements.find((x) => x.requirement_id === rid)
@@ -42,33 +45,33 @@ export function CompareView({ ids, requirements, vacancyTitle, xlsxUrl, onOpen, 
   return (
     <div className="cmp">
       <div className="row between no-print">
-        <button className="back" onClick={onBack}>← Матрица всех кандидатов</button>
+        <button className="back" onClick={onBack}>{tr('← Матрица всех кандидатов')}</button>
         <div className="row">
-          <label className="switch small"><input type="checkbox" checked={diffOnly} onChange={(e) => setDiffOnly(e.target.checked)} /> Только различия</label>
-          <button className="btn" onClick={() => window.print()}>Печать или PDF</button>
+          <label className="switch small"><input type="checkbox" checked={diffOnly} onChange={(e) => setDiffOnly(e.target.checked)} /> {tr('Только различия')}</label>
+          <button className="btn" onClick={() => window.print()}>{tr('Печать или PDF')}</button>
           <a className="btn" href={xlsxUrl}><Icon name="download" />Excel</a>
         </div>
       </div>
       <div>
-        <h1 className="cmp-title">Сравнение кандидатов</h1>
-        <p className="muted small">{vacancyTitle}. Кандидаты сравниваются по одним и тем же требованиям. Рекомендация ИИ — только подсказка, решение принимает рекрутер.</p>
+        <h1 className="cmp-title">{tr('Сравнение кандидатов')}<Info about={tr('Сравнение кандидатов')} text={HELP.compare} /></h1>
+        <p className="muted small">{vacancyTitle}</p>
       </div>
 
-      <div className="cmp-grid" role="table" aria-label="Сравнение кандидатов">
+      <div className="cmp-grid" role="table" aria-label={tr('Сравнение кандидатов')}>
         <div className="cmp-row cmp-head" role="row" style={grid}>
-          <div role="columnheader" className="muted small">Требование</div>
+          <div role="columnheader" className="muted small">{tr('Требование')}</div>
           {cands.map((c) => {
             const a = c.analysis
             return (
               <div key={c.id} role="columnheader" className="cmp-cand">
                 <div className="row between" style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
-                  <button className="btn-link b" style={{ padding: 0 }} onClick={() => onOpen(c.id)}>{c.display_name}</button>
-                  <button className="icon-btn sm no-print" aria-label={`Убрать из сравнения: ${c.display_name}`} title="Убрать из сравнения" onClick={() => onRemove(c.id)}>×</button>
+                  <button className="btn-link b" style={{ padding: 0 }} onClick={() => onOpen(c.id)}>{candName(c)}</button>
+                  <button className="icon-btn sm no-print" aria-label={tr`Убрать из сравнения: ${candName(c)}`} title={tr('Убрать из сравнения')} onClick={() => onRemove(c.id)}>×</button>
                 </div>
                 <div className="cmp-score">{a ? a.score : '…'}</div>
-                {a && <div className={`small b ${REC[a.recommendation].cls}-fg`}>ИИ: {REC[a.recommendation].label}</div>}
-                <div className="small muted">{c.decision ? `Решение: ${DECISION[c.decision]}` : 'Решение не принято'}</div>
-                {c.stale && <div className="small tag-mid-fg">Анализ устарел</div>}
+                {a && <div className={`small b ${REC[a.recommendation].cls}-fg`}>{tr`ИИ: ${REC[a.recommendation].label}`}</div>}
+                <div className="small muted">{c.decision ? tr`Решение: ${DECISION[c.decision]}` : tr('Решение не принято')}</div>
+                {c.stale && <div className="small tag-mid-fg">{tr('Анализ устарел')}</div>}
               </div>
             )
           })}
@@ -79,15 +82,15 @@ export function CompareView({ ids, requirements, vacancyTitle, xlsxUrl, onOpen, 
           if (!list.length) return null
           return (
             <div key={k} role="rowgroup">
-              <div className="cmp-sec" role="row"><span role="cell">{k === 'must' ? 'Обязательные требования' : 'Желательные требования'}</span></div>
+              <div className="cmp-sec" role="row"><span role="cell">{k === 'must' ? tr('Обязательные требования') : tr('Желательные требования')}</span></div>
               {list.map(({ r, n, checks, same }) => (
                 <div key={r.id} className={same ? 'cmp-row' : 'cmp-row diff'} role="row" style={grid}>
                   <div role="rowheader" className="cmp-req"><span className="muted">{n}.</span> {r.text}
-                    {!same && <span className="diff-tag" title="Статусы у кандидатов различаются">различие</span>}</div>
+                    {!same && <span className="diff-tag" title={tr('Статусы у кандидатов различаются')}>{tr('различие')}</span>}</div>
                   {checks.map((x, i) => {
                     const st = x?.status
                     return (
-                      <div key={cands[i].id} role="cell" className="cmp-cell">
+                      <div key={cands[i]?.id ?? i} role="cell" className="cmp-cell">
                         {st ? <span className={`st ${STATUS_CLS[st]}`}><StatusIcon status={st} />{STATUS_LABEL[st]}</span>
                           : <span className="muted small">{STATUS_LABEL.pending}</span>}
                         {x?.evidence && st !== 'unknown' && <div className="quote clamp" title={x.evidence}>«{x.evidence}»</div>}
@@ -99,26 +102,26 @@ export function CompareView({ ids, requirements, vacancyTitle, xlsxUrl, onOpen, 
             </div>
           )
         })}
-        {diffOnly && hidden > 0 && <p className="muted small" style={{ padding: '10px 14px' }}>Скрыто совпадающих требований: {hidden}.</p>}
+        {diffOnly && hidden > 0 && <p className="muted small" style={{ padding: '10px 14px' }}>{tr`Скрыто совпадающих требований: ${hidden}.`}</p>}
 
-        <div className="cmp-sec" role="row"><span role="cell">Что уточнить</span></div>
+        <div className="cmp-sec" role="row"><span role="cell">{tr('Что уточнить')}</span></div>
         <div className="cmp-row" role="row" style={grid}>
-          <div role="rowheader" className="cmp-req">Противоречия</div>
+          <div role="rowheader" className="cmp-req">{tr('Противоречия')}</div>
           {cands.map((c) => {
             const list = c.analysis?.result.contradictions ?? []
             return (
               <div key={c.id} role="cell" className="cmp-cell small">
-                {list.length ? <ul className="plain">{list.map((x, i) => <li key={i}><Icon name="alert" /> {x.title}</li>)}</ul> : <span className="muted">Не найдено</span>}
+                {list.length ? <ul className="plain">{list.map((x, i) => <li key={i}><Icon name="alert" /> {x.title}</li>)}</ul> : <span className="muted">{tr('Не найдено')}</span>}
               </div>
             )
           })}
         </div>
         <div className="cmp-row" role="row" style={grid}>
-          <div role="rowheader" className="cmp-req">Вопросы к интервью</div>
+          <div role="rowheader" className="cmp-req">{tr('Вопросы к интервью')}</div>
           {cands.map((c) => (
             <div key={c.id} role="cell" className="cmp-cell small">
               {c.analysis?.result.interview_questions.length ?? 0}
-              <button className="btn-link small no-print" onClick={() => onOpen(c.id)}>Открыть досье</button>
+              <button className="btn-link small no-print" onClick={() => onOpen(c.id)}>{tr('Открыть досье')}</button>
             </div>
           ))}
         </div>

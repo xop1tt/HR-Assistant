@@ -2,10 +2,13 @@
 # Резервная копия локального PostgreSQL (профиль local-db) в S3-бакет. Для managed PostgreSQL
 # копии делает провайдер, скрипт не нужен. Запуск по cron от пользователя с доступом к docker:
 #   15 3 * * * /opt/hra/deploy/backup.sh >> /var/log/hra-backup.log 2>&1
-# Восстановление: docs/DEPLOY.md, раздел «Резервные копии».
+# Восстановление: wiki, «Установка на сервер», раздел «Резервные копии».
 set -euo pipefail
 cd "$(dirname "$0")"
-set -a; . ./.env; set +a
+set -a
+# shellcheck source=/dev/null
+. ./.env
+set +a
 
 compose=(docker compose -f docker-compose.prod.yml --profile local-db)
 stamp=$(date -u +%Y%m%dT%H%M%SZ)

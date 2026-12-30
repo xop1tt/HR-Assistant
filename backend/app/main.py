@@ -11,13 +11,14 @@ from . import crashes, tasks  # noqa: F401  регистрирует обраб�
 from .api import admin, ai_admin, analytics, auth, health, insights, monitoring, prefs, routes, sources, transfer
 from .api.deps import csrf_guard
 from .config import get_settings
+from .i18n import LanguageMiddleware, request_language, translate
 from .migrations import upgrade_db
 from .netconfig import use_system_certificates
 from .version import current_version
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(app: FastAPI):  # noqa: ARG001
     if get_settings().auto_migrate:
         upgrade_db()
     yield
@@ -32,10 +33,6 @@ app = FastAPI(
     docs_url="/api/docs" if settings.api_docs else None,
     openapi_url="/api/openapi.json" if settings.api_docs else None, redoc_url=None,
 )
-if settings.cors_origins:
-    app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=True,
-                       allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-                       allow_headers=["Content-Type", "X-Requested-With", "X-HRA-Idle"])
 
 
 PERMISSIONS_POLICY = ("accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), "
@@ -46,6 +43,9 @@ UI_CSP = ("default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'uns
 if settings.local_mode:
     # Движок слушает 127.0.0.1; проверка Host закрывает DNS rebinding со сторонних сайтов.
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+
+
+app.add_middleware(LanguageMiddleware)
 
 
 @app.middleware("http")
@@ -69,10 +69,20 @@ async def security_headers(request: Request, call_next):
     return response
 
 
+# Добавляется последним, то есть работает снаружи остальных: иначе ответ, который дал другой middleware,
+# уходит без заголовков CORS, и браузер показывает вместо него сетевую ошибку.
+if settings.cors_origins:
+    app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=True,
+                       allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+                       allow_headers=["Content-Type", "X-Requested-With", "X-HRA-Idle"])
+
+
 @app.exception_handler(Exception)
 def server_error(request: Request, exc: Exception) -> JSONResponse:
     """Ошибка в коде: интерфейс получает отчёт о сбое и предлагает его отправить. Сама ошибка остаётся в журнале."""
-    body: dict = {"detail": "Внутренняя ошибка программы"}
+    # Обработчик работает снаружи LanguageMiddleware, поэтому переводит сам.
+    text = "Внутренняя ошибка программы"
+    body: dict = {"detail": translate(text) if request_language(request.scope) == "en" else text}
     if getattr(request.state, "signed_in", False):
         body["crash"] = crashes.report("api", exc)
     return JSONResponse(body, 500, headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})

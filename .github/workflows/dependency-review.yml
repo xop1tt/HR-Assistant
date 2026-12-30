@@ -1,9 +1,8 @@
 name: Dependency review
 on:
-  # PR в beta этот workflow не ждут: он идёт после слияния в beta (push), в PR перед релизом в main
-  # и по расписанию, поэтому в main ничего не попадает без него.
+  # Обязателен и в beta, и в main: уязвимая зависимость не должна попасть даже в бету (SECURITY.md).
   pull_request:
-    branches: [main]
+    branches: [main, beta]
 
 permissions:
   contents: read

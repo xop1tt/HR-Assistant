@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 // Маршруты живут в location.hash, чтобы работали «назад», «вперёд» и ссылки внутри программы
 // без отдельной библиотеки и без настройки сервера.
-export type SettingsSection = 'appearance' | 'ai' | 'ai-limits' | 'sources' | 'users' | 'security' | 'data' | 'transfer' | 'app' | 'account' | 'about'
+export type SettingsSection = 'appearance' | 'ai' | 'ai-limits' | 'sources' | 'users' | 'security' | 'data' | 'transfer' | 'app' | 'account' | 'help' | 'about'
 export type VacancyTab = 'candidates' | 'overview'
 export type Route =
   | { page: 'today' }
@@ -14,11 +14,12 @@ export type Route =
   // Разбор по одному: очередь кандидатов без решения, candidateId — текущий.
   | { page: 'triage'; vacancyId: string; candidateId?: string }
   | { page: 'reports' }
-  | { page: 'settings'; section?: SettingsSection }
+  // focus — настройка, которую нужно показать и подсветить (helpTargets.ts), а в «Помощи» — тема или ответ.
+  | { page: 'settings'; section?: SettingsSection; focus?: string }
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/
 export const MAX_COMPARE = 5
-export const SECTIONS: SettingsSection[] = ['appearance', 'ai', 'ai-limits', 'sources', 'users', 'security', 'data', 'transfer', 'app', 'account', 'about']
+export const SECTIONS: SettingsSection[] = ['appearance', 'ai', 'ai-limits', 'sources', 'users', 'security', 'data', 'transfer', 'app', 'account', 'help', 'about']
 
 export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean)
@@ -33,7 +34,8 @@ export function parseRoute(hash: string): Route {
     // «Состояние системы» переехало в «О программе»; старый адрес открывает и пункт меню «Проверить обновления».
     if (parts[1] === 'system') return { page: 'settings', section: 'about' }
     const s = parts[1] as SettingsSection | undefined
-    return s && SECTIONS.includes(s) ? { page: 'settings', section: s } : { page: 'settings' }
+    if (!s || !SECTIONS.includes(s)) return { page: 'settings' }
+    return parts[2] && ID.test(parts[2]) ? { page: 'settings', section: s, focus: parts[2] } : { page: 'settings', section: s }
   }
   if (parts[0] === 'v' && parts[1] && ID.test(parts[1])) {
     if (parts[2] === 'triage') {
@@ -55,7 +57,7 @@ export function formatRoute(r: Route): string {
     case 'today': return '#/'
     case 'candidates': return '#/candidates'
     case 'reports': return '#/reports'
-    case 'settings': return r.section ? `#/settings/${r.section}` : '#/settings'
+    case 'settings': return r.section ? `#/settings/${r.section}${r.focus ? `/${r.focus}` : ''}` : '#/settings'
     case 'triage': return r.candidateId ? `#/v/${r.vacancyId}/triage/${r.candidateId}` : `#/v/${r.vacancyId}/triage`
     case 'compare': return r.ids?.length ? `#/v/${r.vacancyId}/compare/${r.ids.join(',')}` : `#/v/${r.vacancyId}/compare`
     default:

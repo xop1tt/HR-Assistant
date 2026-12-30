@@ -70,7 +70,8 @@ def test_internal_provider_urls_rejected(client, url):
 
 
 def test_org_provider_routes_roles_and_counts_tokens(client, fixture_bytes, monkeypatch, secret):
-    p = client.post("/api/ai/providers", json={"name": "Cloud", "base_url": "https://api.example.com/v1", "api_key": KEY, "region": "ru"}).json()
+    p = client.post("/api/ai/providers", json={"name": "Cloud", "base_url": "https://api.example.com/v1", "api_key": KEY,
+                                               "region": "ru"}).json()
     seen = []
 
     def fake_post(url, json=None, headers=None, timeout=None):
@@ -98,7 +99,7 @@ def test_org_provider_routes_roles_and_counts_tokens(client, fixture_bytes, monk
 
     # Пресет «экономия» отправляет и отчёт на быструю модель.
     client.put("/api/ai/settings", json={**r.json(), "preset": "economy",
-                                         "roles": {k: v for k, v in r.json()["roles"].items()}})
+                                         "roles": r.json()["roles"]})
     client.post(f"/api/candidates/{cand['id']}/reanalyze")
     assert seen[-1][1] == "small"
     # Назначенный на роль провайдер не удалить.
@@ -170,7 +171,8 @@ def test_settings_admin_only(client, app):
 
 
 def test_provider_test_reports_fixed_message(client, monkeypatch, secret):
-    p = client.post("/api/ai/providers", json={"name": "Cloud", "base_url": "https://api.example.com/v1", "api_key": KEY, "region": "ru"}).json()
+    p = client.post("/api/ai/providers", json={"name": "Cloud", "base_url": "https://api.example.com/v1", "api_key": KEY,
+                                               "region": "ru"}).json()
 
     def fake_post(url, json=None, headers=None, timeout=None):
         req = httpx.Request("POST", url)
@@ -179,3 +181,40 @@ def test_provider_test_reports_fixed_message(client, monkeypatch, secret):
     monkeypatch.setattr(httpx, "post", fake_post)
     r = client.post(f"/api/ai/providers/{p['id']}/test", json={"model": "m"}).json()
     assert r["ok"] is False and "ключ" in r["message"] and "internal" not in r["message"]
+
+
+def _provider_id(client, **kw):
+    r = client.post("/api/ai/providers", json={"name": "P", "base_url": "https://llm.example.com/v1", "region": "ru", **kw})
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+@pytest.mark.parametrize("patch", [{"region": "mars"}, {"kind": "telnet"}, {"template": "нет такого"}, {"options": {"scope": "НЕТ"}}])
+def test_provider_form_rejects_unknown_values(client, secret, patch):
+    r = client.post("/api/ai/providers", json={"name": "P", "base_url": "https://llm.example.com/v1", **patch})
+    assert r.status_code == 422
+
+
+@pytest.mark.parametrize("patch", [{"pd_policy": "?"}, {"preset": "?"}, {"roles": {"boss": None}},
+                                   {"roles": {"fast": {"provider_id": "чужой", "model": "m"}}}])
+def test_settings_reject_unknown_values(client, secret, patch):
+    assert client.put("/api/ai/settings", json=patch).status_code == 422
+
+
+def test_provider_in_use_cannot_be_removed_or_moved_abroad(client, secret):
+    pid = _provider_id(client)
+    roles = {"fast": {"provider_id": pid, "model": "m"}, "strong": None}
+    assert client.put("/api/ai/settings", json={"roles": roles}).status_code == 200
+    r = client.delete(f"/api/ai/providers/{pid}")
+    assert r.status_code == 409 and "назначен на роль" in r.json()["detail"]
+    r = client.put(f"/api/ai/providers/{pid}", json={"name": "P", "base_url": "https://llm.example.com/v1", "region": "foreign"})
+    assert r.status_code == 409 and "только РФ" in r.json()["detail"]
+    assert client.put("/api/ai/settings", json={"roles": {}}).status_code == 200
+    assert client.delete(f"/api/ai/providers/{pid}").status_code == 204
+    assert client.delete(f"/api/ai/providers/{pid}").status_code == 404
+
+
+def test_usage_of_other_months(client):
+    assert client.get("/api/ai/usage?month=2020-12").json()["total"]["calls"] == 0
+    r = client.get("/api/ai/usage?month=декабрь")
+    assert r.status_code == 422 and "ГГГГ-ММ" in r.json()["detail"]

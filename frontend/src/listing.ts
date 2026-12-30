@@ -1,4 +1,6 @@
+import { LOCALE, tr } from './i18n'
 import type { Candidate, Decision } from './types'
+import { candName } from './ui'
 
 // Общие фильтры и сортировка списка кандидатов: одинаково работают в списке слева и в матрице.
 export type Sort = 'score' | 'name' | 'date'
@@ -7,11 +9,11 @@ export const DEFAULT_FILTERS: Filters = { q: '', decision: 'all', sort: 'score' 
 
 export type Group = 'good' | 'mid' | 'bad' | 'pending' | 'error'
 export const GROUPS: { id: Group; label: string }[] = [
-  { id: 'good', label: 'Сильные' },
-  { id: 'mid', label: 'Под вопросом' },
-  { id: 'bad', label: 'Не проходят' },
-  { id: 'pending', label: 'Идёт анализ' },
-  { id: 'error', label: 'Ошибка анализа' },
+  { id: 'good', label: tr('Сильные') },
+  { id: 'mid', label: tr('Под вопросом') },
+  { id: 'bad', label: tr('Не проходят') },
+  { id: 'pending', label: tr('Идёт анализ') },
+  { id: 'error', label: tr('Ошибка анализа') },
 ]
 
 export function groupOf(c: Candidate): Group {
@@ -27,13 +29,13 @@ export function isFiltered(f: Filters): boolean {
 export function applyFilters<T extends Candidate>(list: T[], f: Filters): T[] {
   const q = f.q.trim().toLowerCase()
   const out = list.filter((c) => {
-    if (q && !c.display_name.toLowerCase().includes(q) && !c.file_name.toLowerCase().includes(q)) return false
+    if (q && !candName(c).toLowerCase().includes(q) && !c.file_name.toLowerCase().includes(q)) return false
     if (f.decision === 'none') return !c.decision
     if (f.decision !== 'all') return c.decision === f.decision
     return true
   })
-  const byName = (a: T, b: T) => a.display_name.localeCompare(b.display_name, 'ru')
-  if (f.sort === 'name') return out.sort(byName)
-  if (f.sort === 'date') return out.sort((a, b) => b.created_at.localeCompare(a.created_at))
-  return out.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || byName(a, b))
+  const byName = (a: T, b: T) => candName(a).localeCompare(candName(b), LOCALE)
+  if (f.sort === 'name') return out.toSorted(byName)
+  if (f.sort === 'date') return out.toSorted((a, b) => b.created_at.localeCompare(a.created_at))
+  return out.toSorted((a, b) => (b.score ?? -1) - (a.score ?? -1) || byName(a, b))
 }

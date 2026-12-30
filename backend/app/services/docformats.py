@@ -6,11 +6,14 @@ RTF и ODT разбираются своим кодом (стандартная 
 import io
 import re
 import shutil
+
 # subprocess — только LibreOffice со списком аргументов, без shell (bandit B404).
 import subprocess  # nosec B404
 import tempfile
 import zipfile
 from pathlib import Path
+from typing import NoReturn
+
 # XML из файлов разбирается только через _parse_no_dtd: DTD и сущности запрещены (bandit B405).
 from xml.etree import ElementTree as ET  # nosec B405
 
@@ -19,7 +22,7 @@ _SKIP = {"fonttbl", "colortbl", "stylesheet", "info", "pict", "object", "header"
          "headerr", "footerl", "footerr", "listtable", "listoverridetable", "rsidtbl", "generator",
          "themedata", "colorschememapping", "datastore", "latentstyles", "xmlnstbl", "filetbl",
          "revtbl", "pgdsctbl", "fldinst", "bkmkstart", "bkmkend"}
-_TOKEN = re.compile(r"\\([a-zA-Z]+)(-?\d+)? ?|\\'([0-9a-fA-F]{2})|\\([^a-zA-Z])|([{}])|([^\\{}\r\n]+)|[\r\n]+")
+_TOKEN = re.compile(r"\\([a-zA-Z]+)(-?\d{1,10})? ?|\\'([0-9a-fA-F]{2})|\\([^a-zA-Z])|([{}])|([^\\{}\r\n]+)|[\r\n]+")
 _BREAKS = {"par": "\n", "line": "\n", "row": "\n", "sect": "\n", "page": "\n", "tab": "\t", "cell": " | "}
 _SPECIAL = {"emdash": "—", "endash": "–", "bullet": "•", "lquote": "‘", "rquote": "’",
             "ldblquote": "“", "rdblquote": "”", "~": "\u00a0", "_": "-"}
@@ -29,7 +32,14 @@ class DocFormatError(Exception):
     pass
 
 
-def rtf_to_text(data: bytes) -> str:
+def _char(code: int) -> str:
+    """Символ из \\uN. Отрицательное N — тот же код минус 65536; несуществующий код — знак замены."""
+    if code < 0:
+        code += 65536
+    return chr(code) if 0 <= code <= 0x10FFFF else "\ufffd"
+
+
+def rtf_to_text(data: bytes) -> str:  # noqa: C901, PLR0912
     if not data.lstrip().startswith(b"{\\rtf"):
         raise DocFormatError("Файл не похож на RTF")
     src = data.decode("latin-1")
@@ -74,11 +84,10 @@ def rtf_to_text(data: bytes) -> str:
             if word in _SKIP:
                 skip = True
             elif word == "uc" and arg:
-                uc = int(arg)
+                uc = max(int(arg), 0)
             elif word == "u" and arg:
-                code = int(arg)
                 if not skip:
-                    out.append(chr(code + 65536 if code < 0 else code))
+                    out.append(_char(int(arg)))
                 to_skip = uc
             elif not skip:
                 if word in _BREAKS:
@@ -88,7 +97,7 @@ def rtf_to_text(data: bytes) -> str:
         elif text:
             if to_skip:
                 n = min(to_skip, len(text))
-                text, to_skip = text[n:], to_skip - n
+                text, to_skip = text[n:], to_skip - n  # noqa: PLW2901
             if not skip:
                 out.append(text)
     flush()
@@ -98,14 +107,20 @@ def rtf_to_text(data: bytes) -> str:
 _NS_TEXT = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"
 _NS_TABLE = "urn:oasis:names:tc:opendocument:xmlns:table:1.0"
 MAX_XML = 20 * 1024 * 1024
+# <text:s text:c="N"/> — N пробелов подряд. Число задаёт файл: без предела он занял бы всю память.
+MAX_SPACES = 1000
 
 
-class _DTDForbidden(Exception):
+def _spaces(count: str) -> str:
+    return " " * min(int(count), MAX_SPACES) if re.fullmatch(r"[0-9]{1,9}", count) else " "
+
+
+class _DTDForbiddenError(Exception):
     pass
 
 
-def _forbid_dtd(*_args) -> None:
-    raise _DTDForbidden
+def _forbid_dtd(*_args) -> NoReturn:
+    raise _DTDForbiddenError
 
 
 def _parse_no_dtd(raw: bytes):
@@ -119,22 +134,25 @@ def _parse_no_dtd(raw: bytes):
     probe.ExternalEntityRefHandler = _forbid_dtd
     try:
         probe.Parse(raw, True)  # nosec B314
-    except _DTDForbidden:
+    except _DTDForbiddenError:
         raise ET.ParseError("DTD и объявления сущностей в документе запрещены") from None
     except expat.ExpatError as exc:
         raise ET.ParseError(str(exc)) from None
-    return ET.fromstring(raw)  # nosec B314
+    return ET.fromstring(raw)  # nosec B314  # noqa: S314
 
 
-def odt_to_text(data: bytes) -> str:
+def odt_to_text(data: bytes) -> str:  # noqa: C901
     try:
         zf = zipfile.ZipFile(io.BytesIO(data))
         info = zf.getinfo("content.xml")
-    except (zipfile.BadZipFile, KeyError) as exc:
+    except Exception as exc:  # zipfile бросает разные исключения на битых архивах (нашёл фаззинг)
         raise DocFormatError("Файл не похож на ODT") from exc
     if info.file_size > MAX_XML:
         raise DocFormatError("Документ слишком большой")
-    raw = zf.read(info)
+    try:
+        raw = zf.read(info)
+    except Exception as exc:  # архив повреждён, зашифрован или сжат неизвестным способом
+        raise DocFormatError(f"Не удалось прочитать ODT: {exc}") from exc
     if len(raw) > MAX_XML:
         raise DocFormatError("Документ слишком большой")
     # В content.xml настоящего ODT нет DTD. <!DOCTYPE>/<!ENTITY> — признак XML-бомбы («billion laughs»)
@@ -150,7 +168,7 @@ def odt_to_text(data: bytes) -> str:
         for ch in el:
             tag = ch.tag
             if tag == f"{{{_NS_TEXT}}}s":
-                parts.append(" " * int(ch.get(f"{{{_NS_TEXT}}}c", "1")))
+                parts.append(_spaces(ch.get(f"{{{_NS_TEXT}}}c", "1")))
             elif tag == f"{{{_NS_TEXT}}}tab":
                 parts.append("\t")
             elif tag == f"{{{_NS_TEXT}}}line-break":
@@ -165,14 +183,16 @@ def odt_to_text(data: bytes) -> str:
             if ch.tag in (f"{{{_NS_TEXT}}}p", f"{{{_NS_TEXT}}}h"):
                 lines.append(inline(ch))
             elif ch.tag == f"{{{_NS_TABLE}}}table-row":
-                cells = []
-                for cell in ch.iter(f"{{{_NS_TABLE}}}table-cell"):
-                    cells.append(" ".join(inline(p) for p in cell.iter(f"{{{_NS_TEXT}}}p")))
+                cells = [" ".join(inline(p) for p in cell.iter(f"{{{_NS_TEXT}}}p"))
+                         for cell in ch.iter(f"{{{_NS_TABLE}}}table-cell")]
                 lines.append(" | ".join(cells))
             else:
                 walk(ch)
 
-    walk(root)
+    try:
+        walk(root)
+    except RecursionError as exc:  # тысячи вложенных тегов: у настоящих документов такого не бывает
+        raise DocFormatError("Не удалось прочитать ODT: слишком большая вложенность") from exc
     return "\n".join(lines)
 
 
@@ -192,7 +212,7 @@ def doc_to_text(data: bytes, timeout: int = 90) -> str:
         profile = (Path(tmp) / "profile").as_uri()
         try:
             # Путь к soffice из PATH, список аргументов без shell; имя входного файла задаём сами.
-            subprocess.run([office, f"-env:UserInstallation={profile}", "--headless", "--norestore",  # nosec B603
+            subprocess.run([office, f"-env:UserInstallation={profile}", "--headless", "--norestore",  # nosec B603  # noqa: S603
                             "--convert-to", "txt:Text (encoded):UTF8", "--outdir", tmp, str(src)],
                            check=True, capture_output=True, timeout=timeout)
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:
