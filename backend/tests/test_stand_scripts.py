@@ -78,4 +78,5 @@ def test_load_thresholds(load, capsys):
     assert _run(load, {"GET /today": 100}) == 1  # никто не дождался анализа
     assert _run(load, {}, requests=0) == 1  # нагрузки не было вовсе
     assert "GET /today: 95% за 5000 мс, порог 800 мс" in capsys.readouterr().out
-    assert load.resume(3) != load.resume(3) and "example.com" in load.resume(1).decode()  # одинаковые сервер счёл бы повторами
+    assert load.resume(3) != load.resume(3)  # каждый вызов уникален (uuid) — сервер не счёл бы их повторами
+    assert b"person1@example.com" in load.resume(1)  # адрес кандидата из резюме на месте
