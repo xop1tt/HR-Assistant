@@ -172,7 +172,7 @@ function ProgramSection() {
   if (!desktop) return <p className="muted" style={{ margin: 0 }}>{tr('Загрузка…')}</p>
   const urlLocked = lockedOf(desktop).server_url
   const locked = desktop.connecting || urlLocked
-  return <>
+  return (
     <SetGroup title={tr('Режим работы')}>
       {desktop.managed && <SetRow title={tr('Настройки администратора')} hint={tr('Часть настроек программы задаёт администратор компании: их нельзя изменить здесь.')} />}
       <SetRow anchor="mode" title={tr('Где хранятся данные')} info={HELP.mode} stack>
@@ -194,7 +194,7 @@ function ProgramSection() {
           {!desktop.connecting && <div style={{ marginTop: 8 }}><button className="btn sm" onClick={() => desktopCommand('retry')}>{tr('Повторить')}</button></div>}</div>}
       </SetRow>}
     </SetGroup>
-  </>
+  )
 }
 
 // ---------- Обновления: установленная версия, канал, проверка и установка ----------
