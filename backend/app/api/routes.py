@@ -257,8 +257,10 @@ async def upload_candidates(vacancy_id: str, background: BackgroundTasks, files:
         anon = await run_in_threadpool(anonymize, text)
         key = f"{c.org}/{v.id}/{uuid.uuid4().hex}"
         await run_in_threadpool(storage.put, key, data, content_type)
-        cand = Candidate(organization_id=c.org, vacancy_id=v.id, file_name=name, content_type=content_type,
-                         storage_key=key, display_name=anon.name or name.rsplit(".", 1)[0],
+        # Длины по схеме таблицы: имя из метки «ФИО:» и content_type присылает загружающий,
+        # а слишком длинное значение иначе роняет вставку (500) и попадает в журнал ошибкой БД.
+        cand = Candidate(organization_id=c.org, vacancy_id=v.id, file_name=name, content_type=content_type[:128],
+                         storage_key=key, display_name=(anon.name or name.rsplit(".", 1)[0])[:255],
                          raw_text=text, anonymized_text=anon.text, text_hash=fp, status="uploaded")
         c.db.add(cand)
         c.db.flush()
