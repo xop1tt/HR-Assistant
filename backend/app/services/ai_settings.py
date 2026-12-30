@@ -76,7 +76,7 @@ def ensure_settings_row(db: Session, org: str) -> AISettings:
     return row
 
 
-def _provider(p: AIProvider, model: str) -> OpenAICompatibleProvider:
+def provider_for(p: AIProvider, model: str) -> OpenAICompatibleProvider:
     try:
         key = keystore.decrypt(p.api_key_enc) if p.api_key_enc else None
     except keystore.SecretError as exc:
@@ -189,7 +189,7 @@ def org_router(db: Session, org: str) -> AIRouter | None:
     for role, (p, model) in roles.items():
         key = (p.id, model)
         if key not in built:
-            built[key] = _provider(p, model)
+            built[key] = provider_for(p, model)
             if p.status == "down":
                 unhealthy.add(id(built[key]))
         out[role] = built[key]
@@ -236,7 +236,7 @@ def analyses_started_24h(db: Session, org: str, user_id: str) -> int:
 
 
 @dataclass
-class Budget:
+class BudgetStatus:
     spent: float
     budget: int
     percent: int | None
@@ -251,13 +251,13 @@ class Budget:
         return None if not self.user_daily_limit else max(0, self.user_daily_limit - self.used_24h)
 
 
-def budget_status(db: Session, org: str, user_id: str | None = None) -> Budget:
+def budget_status(db: Session, org: str, user_id: str | None = None) -> BudgetStatus:
     st = get_settings_row(db, org)
     budget = st.monthly_budget if st else 0
     warn_percent = st.warn_percent if st else 80
     spent = month_spent(db, org)
     percent = round(100 * spent / budget) if budget else None
-    return Budget(
+    return BudgetStatus(
         spent=spent, budget=budget, percent=percent, warn_percent=warn_percent,
         warn=bool(budget) and spent >= budget * warn_percent / 100, exceeded=bool(budget) and spent >= budget,
         user_daily_limit=st.user_daily_limit if st else 0,

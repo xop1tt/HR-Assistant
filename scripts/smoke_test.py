@@ -60,7 +60,7 @@ def wait_ready(c: Client, timeout: float) -> None:
             status, data, _ = c.request("GET", "/api/ready", expect=(200, 502, 503))
             if status == 200:
                 break
-        except (urllib.error.URLError, ConnectionError, OSError) as exc:
+        except OSError as exc:
             data = str(exc).encode()
         if time.monotonic() > deadline:
             raise SystemExit(f"FAIL стенд не готов за {timeout:.0f} с: {data[:300]!r}")

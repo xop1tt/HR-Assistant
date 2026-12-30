@@ -10,6 +10,7 @@ import logging
 import re
 import threading
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Any
 
 log = logging.getLogger(__name__)
@@ -83,7 +84,8 @@ NAME_LINE = re.compile(r"^\s*([А-ЯЁA-Z][а-яёa-z\-]+(?:\s+[А-ЯЁA-Z][а-�
 NAME_LABEL = re.compile(r"^[^\S\n]*(?:ФИО|Имя|Name)\s*:\s*(\S.*)$", re.IGNORECASE | re.MULTILINE)
 
 WORD = re.compile(r"\w+")
-MARKS = ("[ФИО]", "[EMAIL]", "[ССЫЛКА]", "[КОНТАКТ]", "[ТЕЛЕФОН]", "[ДАТА РОЖДЕНИЯ]", "[ЛИЧНЫЕ ДАННЫЕ СКРЫТЫ]", "[ВОЗРАСТ]", "[АДРЕС]", "[ДОКУМЕНТ]")
+MARKS = ("[ФИО]", "[EMAIL]", "[ССЫЛКА]", "[КОНТАКТ]", "[ТЕЛЕФОН]", "[ДАТА РОЖДЕНИЯ]", "[ЛИЧНЫЕ ДАННЫЕ СКРЫТЫ]", "[ВОЗРАСТ]",
+         "[АДРЕС]", "[ДОКУМЕНТ]")
 WORD_OR_MARK = re.compile("|".join(map(re.escape, MARKS)) + r"|\w+")
 # Полное имя ищется целиком и без учёта регистра; длинная строка «ФИО:» не должна раздувать это выражение.
 MAX_NAME_PARTS = 10
@@ -179,27 +181,28 @@ def anonymize(text: str) -> AnonymizedText:
     return AnonymizedText(text=out, name=name, removed=removed)
 
 
-_ner: Any = None  # None — ещё не загружали, False — недоступна
 _ner_lock = threading.Lock()
+
+
+@lru_cache(maxsize=1)
+def _load_ner() -> tuple[Any, Any] | None:
+    try:
+        from natasha import NewsEmbedding, NewsNERTagger, Segmenter
+
+        return Segmenter(), NewsNERTagger(NewsEmbedding())
+    except Exception as exc:  # noqa: BLE001 — не установлен или не загрузился — остаются регулярные выражения
+        log.info("NER Natasha недоступна: %s", exc)
+        return None
 
 
 def _ner_models():
     """NER Natasha, если пакет установлен и не выключен (HRA_NER_ENABLED=false). Загружается один раз."""
-    global _ner  # noqa: PLW0603
     from ..config import get_settings
 
     if not get_settings().ner_enabled:
         return None
-    with _ner_lock:
-        if _ner is None:
-            try:
-                from natasha import NewsEmbedding, NewsNERTagger, Segmenter
-
-                _ner = (Segmenter(), NewsNERTagger(NewsEmbedding()))
-            except Exception as exc:  # noqa: BLE001 — не установлен или не загрузился — остаются регулярные выражения
-                log.info("NER Natasha недоступна: %s", exc)
-                _ner = False
-    return _ner or None
+    with _ner_lock:  # lru_cache сам не мешает двум потокам загрузить модель одновременно
+        return _load_ner()
 
 
 def ner_available() -> bool:

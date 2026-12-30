@@ -17,7 +17,7 @@ def _no_ner(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "text, gone",
+    ("text", "gone"),
     [
         ("Паспорт 4509 123456 выдан ОВД", ["4509", "123456"]),
         ("Паспорт: 45 09 123456", ["45 09", "123456"]),

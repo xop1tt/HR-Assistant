@@ -30,7 +30,7 @@ class LocalStorage:
             raise ValueError("invalid storage key")
         return Path(path)
 
-    def put(self, key: str, data: bytes, content_type: str = "") -> None:  # noqa: ARG002
+    def put(self, key: str, data: bytes, _content_type: str = "") -> None:
         path = self._path(key)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)

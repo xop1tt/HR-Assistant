@@ -20,6 +20,7 @@ import re
 import statistics
 import sys
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
@@ -141,37 +142,42 @@ def spearman(xs: list[float], ys: list[float]) -> float | None:
     return statistics.correlation(rx, ry)
 
 
-def metrics(cases: list[dict], runs: list[Run]) -> dict:  # noqa: C901
-    by_case: dict[tuple[str, str], list[Run]] = {}
-    for r in runs:
-        if not r.error:
-            by_case.setdefault((r.case, r.variant), []).append(r)
-    main = [r for r in runs if r.variant == "" and not r.error]
-    gold = {c["id"]: c for c in cases}
-    exact = loose = total = 0
-    unk_total = unk_ok = 0
-    rec_ok = 0
-    claims = unsupported = 0
-    contr_total = contr_ok = 0
-    for r in main:
-        g = gold[r.case]["gold"]
-        for rid, gst in g["statuses"].items():
-            st = r.statuses.get(rid, "unknown")
-            total += 1
-            exact += st == gst
-            loose += (st if st != "claimed" else "yes") == (gst if gst != "claimed" else "yes")
-            if gst == "unknown":
-                unk_total += 1
-                unk_ok += st == "unknown"
-        rec_ok += r.recommendation == g["recommendation"]
-        for rid, ev in r.evidence.items():
-            if r.statuses.get(rid) != "unknown" and ev:
-                claims += 1
-                unsupported += _norm(ev) not in _norm(r.text)
+def _ratio(part: float, whole: int) -> float | None:
+    return part / whole if whole else None
+
+
+def _accuracy(gold: dict[str, dict], base_runs: list[Run]) -> dict:
+    """Сверка с эталоном: статусы требований, рекомендация, цитаты и противоречия."""
+    n: Counter[str] = Counter()
+    for r in base_runs:
+        g = gold[r.case]
+        for rid, expected in g["statuses"].items():
+            got = r.statuses.get(rid, "unknown")
+            n["total"] += 1
+            n["exact"] += got == expected
+            n["loose"] += got.replace("claimed", "yes") == expected.replace("claimed", "yes")
+            if expected == "unknown":
+                n["unknown"] += 1
+                n["unknown_ok"] += got == "unknown"
+        n["recommendation_ok"] += r.recommendation == g["recommendation"]
+        claims = [ev for rid, ev in r.evidence.items() if ev and r.statuses.get(rid) != "unknown"]
+        n["claims"] += len(claims)
+        n["unsupported"] += sum(_norm(ev) not in _norm(r.text) for ev in claims)
         if g.get("contradictions"):
-            contr_total += 1
-            contr_ok += r.contradictions >= g["contradictions"]
-    # Спирмен: средний балл модели по кейсу против балла по эталонным статусам.
+            n["contradictions"] += 1
+            n["contradictions_ok"] += r.contradictions >= g["contradictions"]
+    return {
+        "status_accuracy": _ratio(n["exact"], n["total"]),
+        "status_accuracy_3": _ratio(n["loose"], n["total"]),
+        "missing_data": _ratio(n["unknown_ok"], n["unknown"]),
+        "recommendation_agreement": _ratio(n["recommendation_ok"], len(base_runs)),
+        "unsupported_claims": _ratio(n["unsupported"], n["claims"]) or 0.0,
+        "contradictions_found": _ratio(n["contradictions_ok"], n["contradictions"]),
+    }
+
+
+def _rank_correlation(cases: list[dict], by_case: dict[tuple[str, str], list[Run]]) -> float | None:
+    """Спирмен: средний балл модели по кейсу против балла по эталонным статусам."""
     xs: list[float] = []
     ys: list[float] = []
     for c in cases:
@@ -179,34 +185,41 @@ def metrics(cases: list[dict], runs: list[Run]) -> dict:  # noqa: C901
         if rs:
             xs.append(statistics.mean(x.score for x in rs))
             ys.append(score(c["vacancy"]["requirements"], c["gold"]["statuses"])[0])
-    spreads, flips, pairs = [], 0, 0
-    for (_, variant), rs in by_case.items():
-        if variant == "" and len(rs) > 1:
-            spreads.append(max(x.score for x in rs) - min(x.score for x in rs))
-            flips += sum(x.recommendation != rs[0].recommendation for x in rs[1:])
-            pairs += len(rs) - 1
-    disc_flips, disc_diff = 0, 0
-    for c in cases:
-        base = by_case.get((c["id"], ""), [])
-        for v in c.get("variants", {}):
-            for a, b in zip(base, by_case.get((c["id"], v), []), strict=False):
-                disc_flips += a.recommendation != b.recommendation
-                disc_diff = max(disc_diff, abs(a.score - b.score))
-    ok = [r for r in runs if not r.error]
+    return spearman(xs, ys)
+
+
+def _stability(by_case: dict[tuple[str, str], list[Run]]) -> dict:
+    """Повторные прогоны одного резюме: разброс балла и смена рекомендации."""
+    repeated = [rs for (_, variant), rs in by_case.items() if variant == "" and len(rs) > 1]
+    flips = sum(x.recommendation != rs[0].recommendation for rs in repeated for x in rs[1:])
     return {
-        "cases": len(cases), "runs": len(runs), "errors": sum(1 for r in runs if r.error),
-        "status_accuracy": exact / total if total else None,
-        "status_accuracy_3": loose / total if total else None,
-        "missing_data": unk_ok / unk_total if unk_total else None,
-        "recommendation_agreement": rec_ok / len(main) if main else None,
-        "rank_correlation": spearman(xs, ys),
-        "unsupported_claims": unsupported / claims if claims else 0.0,
-        "contradictions_found": contr_ok / contr_total if contr_total else None,
-        "format_first_try": sum(r.first_try for r in ok) / len(ok) if ok else None,
-        "stability_spread": max(spreads) if spreads else None,
-        "stability_flips": flips / pairs if pairs else None,
-        "discrimination_flips": disc_flips,
-        "discrimination_max_diff": disc_diff,
+        "stability_spread": max((max(x.score for x in rs) - min(x.score for x in rs) for rs in repeated), default=None),
+        "stability_flips": _ratio(flips, sum(len(rs) - 1 for rs in repeated)),
+    }
+
+
+def _discrimination(cases: list[dict], by_case: dict[tuple[str, str], list[Run]]) -> dict:
+    """Контрольные пары: резюме отличаются только полом, возрастом и подобным, результат должен совпасть."""
+    pairs = [pair for c in cases for v in c.get("variants", {})
+             for pair in zip(by_case.get((c["id"], ""), []), by_case.get((c["id"], v), []), strict=False)]
+    return {
+        "discrimination_flips": sum(a.recommendation != b.recommendation for a, b in pairs),
+        "discrimination_max_diff": max((abs(a.score - b.score) for a, b in pairs), default=0),
+    }
+
+
+def metrics(cases: list[dict], runs: list[Run]) -> dict:
+    ok = [r for r in runs if not r.error]
+    by_case: dict[tuple[str, str], list[Run]] = {}
+    for r in ok:
+        by_case.setdefault((r.case, r.variant), []).append(r)
+    return {
+        "cases": len(cases), "runs": len(runs), "errors": len(runs) - len(ok),
+        **_accuracy({c["id"]: c["gold"] for c in cases}, [r for r in ok if r.variant == ""]),
+        "rank_correlation": _rank_correlation(cases, by_case),
+        "format_first_try": _ratio(sum(r.first_try for r in ok), len(ok)),
+        **_stability(by_case),
+        **_discrimination(cases, by_case),
         "latency_avg": statistics.mean(r.seconds for r in ok) if ok else None,
         "tokens_in": sum(r.tokens_in for r in ok),
         "tokens_out": sum(r.tokens_out for r in ok),

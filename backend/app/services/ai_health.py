@@ -18,13 +18,13 @@ from . import ai_settings
 log = logging.getLogger(__name__)
 
 INTERVAL = 300.0  # секунд между проверками
-_next = 0.0
+_schedule = {"next": 0.0}
 
 
 def check_provider(p: AIProvider) -> tuple[str, str]:
     """(status, error): ok — отвечает; down — недоступен или ключ не принят."""
     try:
-        ai_settings._provider(p, "").ping()
+        ai_settings.provider_for(p, "").ping()
     except ProviderError as exc:
         if exc.kind == "rate_limit":
             return "ok", ""  # отвечает, просто занят
@@ -54,10 +54,9 @@ def check_all() -> int:
 
 def maybe_check() -> None:
     """Вызывается из цикла воркера; сама решает, пора ли."""
-    global _next  # noqa: PLW0603
-    if time.monotonic() < _next:
+    if time.monotonic() < _schedule["next"]:
         return
-    _next = time.monotonic() + INTERVAL
+    _schedule["next"] = time.monotonic() + INTERVAL
     n = check_all()
     if n:
         log.info("AI providers checked: %s", n)

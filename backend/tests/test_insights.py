@@ -2,6 +2,7 @@
 from app import jobs
 from app.db import close_session, open_session
 from app.models import Candidate, Job
+from tests.conftest import first
 
 REQS = [{"text": "Python от 3 лет", "kind": "must"}, {"text": "FastAPI или Django", "kind": "must"}]
 
@@ -16,11 +17,11 @@ def _setup(client, fixture_bytes):
 def test_today_counts(client, fixture_bytes):
     v, cand = _setup(client, fixture_bytes)
     t = client.get("/api/today").json()
-    row = next(x for x in t["vacancies"] if x["id"] == v["id"])
+    row = first(x for x in t["vacancies"] if x["id"] == v["id"])
     assert row == {**row, "total": 1, "new_24h": 1, "awaiting_decision": 1, "in_progress": 0, "errors": 0, "stale": 0}
     client.put(f"/api/candidates/{cand['id']}/decision", json={"decision": "invite"})
     t = client.get("/api/today").json()
-    assert next(x for x in t["vacancies"] if x["id"] == v["id"])["awaiting_decision"] == 0
+    assert first(x for x in t["vacancies"] if x["id"] == v["id"])["awaiting_decision"] == 0
     assert t["decided_by_me_24h"] >= 1
 
 

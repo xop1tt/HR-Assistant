@@ -514,7 +514,7 @@ def reanalyze_vacancy(vacancy_id: str, background: BackgroundTasks, c: Annotated
 
 def _summary_out(v: Vacancy) -> dict:
     cur = v.ai_summary
-    pool = len(analysis_service._pool(v))
+    pool = len(analysis_service.summary_pool(v))
     return {"summary": cur, "stale": bool(cur and cur.get("basis") != analysis_service.summary_basis(v)),
             "pool": pool}
 

@@ -56,8 +56,7 @@ def translate(text: str) -> str:
     for pattern, en in _TEMPLATES:
         m = pattern.fullmatch(text)
         if m:
-            args = iter(m.groups())
-            return re.sub(r"\{\}", lambda _: translate(next(args)), en)  # noqa: B023 — вызывается сразу, до следующего шага цикла
+            return en.format(*map(translate, m.groups()))
     if text.startswith("Value error, "):  # так pydantic оформляет ошибки наших проверок
         return translate(text.removeprefix("Value error, "))
     return text

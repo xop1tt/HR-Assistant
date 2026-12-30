@@ -93,7 +93,7 @@ def finish_login(db: Session, src: ResumeSource, code: str, verifier: str) -> No
     conn = make_connector(src)
     tokens = conn.exchange_code(code, src.redirect_uri, verifier)
     _store_tokens(src, tokens)
-    check(db, src, conn=conn)
+    check(db, src)
 
 
 def disconnect(src: ResumeSource) -> None:
@@ -158,7 +158,7 @@ def call(db: Session, src: ResumeSource, fn):
         raise
 
 
-def check(db: Session, src: ResumeSource, conn: Connector | None = None) -> None:  # noqa: ARG001
+def check(db: Session, src: ResumeSource) -> None:
     """Проверить вход и доступы; результат — в status, status_error, account."""
     try:
         def run(c, tok):

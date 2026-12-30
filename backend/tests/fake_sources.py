@@ -98,27 +98,33 @@ class FakeAPI:
         if not request.headers.get("HH-User-Agent"):
             return _json(400, {"errors": [{"type": "bad_user_agent", "value": "blacklisted"}]})
         if path == "/token":
-            form = parse_qs(request.content.decode())
-            grant = (form.get("grant_type") or [""])[0]
-            if grant == "authorization_code":
-                if (form.get("code") or [""])[0] != "good-code":
-                    return _json(400, {"error": "invalid_grant", "error_description": "code not found"})
-                if not (form.get("code_verifier") or [""])[0]:
-                    return _json(400, {"error": "invalid_request", "error_description": "code_verifier required"})
-                return _json(200, {"access_token": self.hh_access, "refresh_token": self.hh_refresh,
-                                   "expires_in": 1209600, "token_type": "bearer"})
-            if grant == "refresh_token":
-                if (form.get("refresh_token") or [""])[0] != self.hh_refresh:
-                    return _json(400, {"error": "invalid_grant", "error_description": "token not found"})
-                self.hh_access, self.hh_refresh, self.hh_expired = self.hh_access + "x", self.hh_refresh + "x", False
-                return _json(200, {"access_token": self.hh_access, "refresh_token": self.hh_refresh,
-                                   "expires_in": 1209600, "token_type": "bearer"})
-            return _json(400, {"error": "unsupported_grant_type"})
+            return self._hh_token(request)
         auth = request.headers.get("Authorization", "")
         if auth != f"Bearer {self.hh_access}":
             return _json(403, {"errors": [{"type": "oauth", "value": "bad_authorization"}], "oauth_error": "bad-auth-type"})
         if self.hh_expired:
             return _json(403, {"errors": [{"type": "oauth", "value": "token_expired"}], "oauth_error": "token-expired"})
+        return self._hh_data(request, path)
+
+    def _hh_token(self, request: httpx.Request) -> httpx.Response:
+        form = parse_qs(request.content.decode())
+        grant = (form.get("grant_type") or [""])[0]
+        if grant == "authorization_code":
+            if (form.get("code") or [""])[0] != "good-code":
+                return _json(400, {"error": "invalid_grant", "error_description": "code not found"})
+            if not (form.get("code_verifier") or [""])[0]:
+                return _json(400, {"error": "invalid_request", "error_description": "code_verifier required"})
+            return _json(200, {"access_token": self.hh_access, "refresh_token": self.hh_refresh,
+                               "expires_in": 1209600, "token_type": "bearer"})
+        if grant == "refresh_token":
+            if (form.get("refresh_token") or [""])[0] != self.hh_refresh:
+                return _json(400, {"error": "invalid_grant", "error_description": "token not found"})
+            self.hh_access, self.hh_refresh, self.hh_expired = self.hh_access + "x", self.hh_refresh + "x", False
+            return _json(200, {"access_token": self.hh_access, "refresh_token": self.hh_refresh,
+                               "expires_in": 1209600, "token_type": "bearer"})
+        return _json(400, {"error": "unsupported_grant_type"})
+
+    def _hh_data(self, request: httpx.Request, path: str) -> httpx.Response:
         if path == "/me":
             return _json(200, {"auth_type": "employer", "is_employer": self.hh_employer, "is_applicant": not self.hh_employer,
                                "is_admin": False, "is_application": False, "is_employer_integration": False,

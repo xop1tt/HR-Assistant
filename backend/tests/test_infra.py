@@ -60,7 +60,7 @@ def test_queue_mode_worker_and_retries(client, fixture_text, fixture_bytes, monk
 
     monkeypatch.setattr(jobs.HANDLERS["analyze_candidate"], "run", flaky)
     while jobs.run_once():
-        pass
+        continue
     with SessionLocal() as db:
         job = db.query(Job).filter(Job.payload["candidate_id"].as_string() == cid).one()
         assert job.status == "queued" and job.attempts == 1
@@ -176,7 +176,8 @@ def test_ready_reports_what_is_down(client, monkeypatch):
     from app.api import health
 
     class Down:
-        def check(self):
+        @staticmethod
+        def check():
             raise RuntimeError("s3://секрет")
 
     monkeypatch.setattr(health, "get_storage", Down)

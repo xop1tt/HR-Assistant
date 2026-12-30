@@ -103,7 +103,7 @@ def test_h1_allow_private_hosts_switch(client, monkeypatch):
     try:
         row = db.get(AIProvider, r.json()["id"])
         if row is not None:  # SQLite без RLS видит строку; в PostgreSQL проверяем только сохранение
-            assert ai_settings._provider(row, "m").guard_private is False
+            assert ai_settings.provider_for(row, "m").guard_private is False
     finally:
         db.close()
 
@@ -388,8 +388,6 @@ def test_h1_dns_answers_are_checked(monkeypatch):
     """Настоящий resolve: адреса из ответа DNS, в том числе IPv6 с зоной и IPv4 внутри IPv6."""
     import socket
 
-    from app import netguard
-
     # conftest подменяет resolve «сетью без DNS»: берём настоящую функцию из исходного модуля.
     real = _fresh_netguard()
     asked = []
@@ -416,8 +414,6 @@ def test_h1_dns_answers_are_checked(monkeypatch):
 
 def _fresh_netguard():
     import importlib.util
-
-    from app import netguard
 
     spec = importlib.util.spec_from_file_location("netguard_real", netguard.__file__)
     mod = importlib.util.module_from_spec(spec)

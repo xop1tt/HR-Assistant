@@ -39,69 +39,94 @@ def _char(code: int) -> str:
     return chr(code) if 0 <= code <= 0x10FFFF else "\ufffd"
 
 
-def rtf_to_text(data: bytes) -> str:  # noqa: C901, PLR0912
-    if not data.lstrip().startswith(b"{\\rtf"):
-        raise DocFormatError("Файл не похож на RTF")
-    src = data.decode("latin-1")
+def _codepage(src: str) -> str:
     m = re.search(r"\\ansicpg(\d+)", src[:4000])
     codepage = f"cp{m.group(1)}" if m else "cp1252"
     try:
         "".encode(codepage)
     except LookupError:
-        codepage = "cp1252"
-    out: list[str] = []
-    pending = bytearray()  # байты \'hh копятся и декодируются вместе (многобайтные кодировки)
-    stack: list[tuple[bool, int]] = []
-    skip, uc, to_skip = False, 1, 0
+        return "cp1252"
+    return codepage
 
-    def flush() -> None:
-        if pending:
-            if not skip:
-                out.append(pending.decode(codepage, errors="replace"))
-            pending.clear()
 
-    for word, arg, hexbyte, sym, brace, text in _TOKEN.findall(src):
-        if hexbyte:
-            if to_skip:
-                to_skip -= 1
-            else:
-                pending.append(int(hexbyte, 16))
-            continue
-        flush()
-        if brace == "{":
-            stack.append((skip, uc))
-        elif brace == "}":
-            skip, uc = stack.pop() if stack else (False, 1)
-        elif sym:
-            if sym == "*":
-                skip = True
-            elif sym in "\\{}":
-                if not skip:
-                    out.append(sym)
-            elif sym in _SPECIAL and not skip:
-                out.append(_SPECIAL[sym])
-        elif word:
-            if word in _SKIP:
-                skip = True
-            elif word == "uc" and arg:
-                uc = max(int(arg), 0)
-            elif word == "u" and arg:
-                if not skip:
-                    out.append(_char(int(arg)))
-                to_skip = uc
-            elif not skip:
-                if word in _BREAKS:
-                    out.append(_BREAKS[word])
-                elif word in _SPECIAL:
-                    out.append(_SPECIAL[word])
-        elif text:
-            if to_skip:
-                n = min(to_skip, len(text))
-                text, to_skip = text[n:], to_skip - n  # noqa: PLW2901
-            if not skip:
-                out.append(text)
-    flush()
-    return "".join(out)
+class _RTFReader:
+    """Проход по лексемам RTF: собирает текст, пропуская служебные группы."""
+
+    def __init__(self, codepage: str) -> None:
+        self.codepage = codepage
+        self.out: list[str] = []
+        self.pending = bytearray()  # байты \'hh копятся и декодируются вместе (многобайтные кодировки)
+        self.stack: list[tuple[bool, int]] = []
+        self.skip = False  # внутри группы без текста документа
+        self.uc = 1  # сколько знаков замены идёт после \u
+        self.to_skip = 0  # сколько из них ещё пропустить
+
+    def emit(self, text: str) -> None:
+        if not self.skip:
+            self.out.append(text)
+
+    def flush(self) -> None:
+        if self.pending:
+            self.emit(self.pending.decode(self.codepage, errors="replace"))
+            self.pending.clear()
+
+    def hexbyte(self, value: str) -> None:
+        if self.to_skip:
+            self.to_skip -= 1
+        else:
+            self.pending.append(int(value, 16))
+
+    def brace(self, value: str) -> None:
+        if value == "{":
+            self.stack.append((self.skip, self.uc))
+        else:
+            self.skip, self.uc = self.stack.pop() if self.stack else (False, 1)
+
+    def symbol(self, value: str) -> None:
+        if value == "*":
+            self.skip = True
+        else:
+            self.emit(value if value in "\\{}" else _SPECIAL.get(value, ""))
+
+    def word(self, value: str, arg: str) -> None:
+        if value in _SKIP:
+            self.skip = True
+        elif value == "uc" and arg:
+            self.uc = max(int(arg), 0)
+        elif value == "u" and arg:
+            self.emit(_char(int(arg)))
+            self.to_skip = self.uc
+        else:
+            self.emit(_BREAKS.get(value) or _SPECIAL.get(value, ""))
+
+    def text(self, value: str) -> None:
+        n = min(self.to_skip, len(value))
+        self.to_skip -= n
+        self.emit(value[n:])
+
+    def read(self, src: str) -> str:
+        for word, arg, hexbyte, sym, brace, text in _TOKEN.findall(src):
+            if hexbyte:
+                self.hexbyte(hexbyte)
+                continue
+            self.flush()
+            if brace:
+                self.brace(brace)
+            elif sym:
+                self.symbol(sym)
+            elif word:
+                self.word(word, arg)
+            elif text:
+                self.text(text)
+        self.flush()
+        return "".join(self.out)
+
+
+def rtf_to_text(data: bytes) -> str:
+    if not data.lstrip().startswith(b"{\\rtf"):
+        raise DocFormatError("Файл не похож на RTF")
+    src = data.decode("latin-1")
+    return _RTFReader(_codepage(src)).read(src)
 
 
 _NS_TEXT = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"
