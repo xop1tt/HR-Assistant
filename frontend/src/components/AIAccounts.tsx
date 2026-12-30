@@ -124,7 +124,7 @@ function AccountDialog({ catalog, id, draft: initial, template, onClose, onSaved
   const [d, setD] = useState<AIProviderIn>(initial)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [more, setMore] = useState(!template || template.id === 'custom')
+  const [more, setMore] = useState(!template || template.id === 'custom' || !!template.sample_url)
   const t = template
   const set = (patch: Partial<AIProviderIn>) => setD({ ...d, ...patch })
 
@@ -174,7 +174,7 @@ function AccountDialog({ catalog, id, draft: initial, template, onClose, onSaved
         <button type="button" className="btn-link" aria-expanded={more} onClick={() => setMore(!more)}>{more ? tr('Скрыть настройки для опытных') : tr('Для опытных')}</button>
         {more && <div className="stack-s">
           <label className="field">{tr('Адрес API (куда программа отправляет запросы)')}
-            <input required value={d.base_url} onChange={(e) => set({ base_url: e.target.value })} className="mono" />
+            <input required value={d.base_url} onChange={(e) => set({ base_url: e.target.value })} className="mono" placeholder={t?.sample_url ?? 'https://…/v1'} />
           </label>
           <div className="ai-prov-more">
             <label className="small">{tr('Где провайдер обрабатывает данные')}

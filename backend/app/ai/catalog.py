@@ -72,7 +72,8 @@ TEMPLATES: list[dict] = [
     {
         "id": "ollama", "title": "Ollama", "vendor": "В сети компании",
         "blurb": "Нейросеть работает у вас, без интернета. Ollama должна быть уже установлена.",
-        "kind": "openai_compatible", "base_url": "http://ai.example.com:11434/v1", "region": "ru", "json_mode": True,
+        "kind": "openai_compatible", "base_url": "", "sample_url": "http://ai.example.com:11434/v1", "region": "ru",
+        "json_mode": True,
         "key_label": "Ключ", "key_help": "Обычно не нужен: оставьте пустым.", "needs_key": False,
         "options": {},
         "note": "Адрес внутри сети компании работает, только если администратор сервера включил "
@@ -82,7 +83,8 @@ TEMPLATES: list[dict] = [
     {
         "id": "vllm", "title": "Свой сервер vLLM", "vendor": "Сервер компании",
         "blurb": "Нейросеть на сервере вашей компании. Адрес подскажет администратор.",
-        "kind": "openai_compatible", "base_url": "http://ai.example.com:8000/v1", "region": "ru", "json_mode": True,
+        "kind": "openai_compatible", "base_url": "", "sample_url": "http://ai.example.com:8000/v1", "region": "ru",
+        "json_mode": True,
         "key_label": "Ключ", "key_help": "Нужен, только если на сервере задан ключ (--api-key).", "needs_key": False,
         "options": {},
         "note": "Адрес внутри сети компании работает, только если администратор сервера включил "
@@ -98,8 +100,6 @@ TEMPLATES: list[dict] = [
 ]
 
 KINDS = ("openai_compatible", "gigachat")
-# Адрес-образец в шаблонах своих серверов: подсказка, а не настоящий сервер.
-SAMPLE_HOST = "ai.example.com"
 BY_ID = {t["id"]: t for t in TEMPLATES}
 
 # Ollama на этом же компьютере: в настольной программе адрес известен заранее.

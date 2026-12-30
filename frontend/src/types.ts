@@ -148,6 +148,8 @@ export interface AIProviderIn {
 export interface AITemplateChoice { value: string; label: string }
 export interface AITemplate {
   id: string; title: string; vendor: string; kind: AIKind; base_url: string; region: AIRegion | ''; json_mode: boolean
+  // sample_url — образец адреса своего сервера: только подсказка в поле, base_url у таких шаблонов пустой.
+  sample_url?: string
   key_label: string; key_help: string; note?: string; model_hint?: string; private?: boolean
   // Простые подсказки для окна «Добавить провайдера».
   blurb?: string; key_url?: string; key_steps?: string[]; key_pattern?: string; needs_key?: boolean

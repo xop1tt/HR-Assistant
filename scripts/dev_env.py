@@ -4,8 +4,8 @@
     python3 scripts/dev_env.py && docker compose up --build
 
 Пишет .env в корень репозитория (Git его не хранит). Уже записанные значения не меняет, поэтому запускать можно
-сколько угодно раз. База помнит пароль с первого запуска: если .env потерян, пересоздайте стенд с нуля
-(docker compose down -v, данные стенда удалятся).
+сколько угодно раз. База и хранилище помнят пароли с первого запуска: чтобы сохранить данные стенда, запущенного
+раньше, впишите в .env его прежние значения. Данные не нужны — пересоздайте стенд: docker compose down -v.
 """
 import secrets
 import sys
@@ -25,6 +25,7 @@ def main() -> int:
     text += "".join(f"{name}={secrets.token_hex(24)}\n" for name in missing)
     if missing:
         ENV_FILE.touch(mode=0o600)
+        ENV_FILE.chmod(0o600)  # файл мог появиться раньше и быть открыт всем
         ENV_FILE.write_text(text, encoding="utf-8")
     print(f"{ENV_FILE}: " + (f"добавлено значений: {len(missing)}" if missing else "всё уже есть"))
     return 0
