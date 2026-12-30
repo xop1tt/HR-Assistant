@@ -1,0 +1,286 @@
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import { answer, at, button, heading, openApp, press } from './support/app'
+import { reply, server } from './support/server'
+
+const byId = (id: string) => server.db.candidates.find((c) => c.id === id)!
+const open = async (id = 'c1') => { const app = await openApp(`#/v/v1/c/${id}`); await heading(byId(id).display_name); return app }
+
+describe('досье кандидата', () => {
+  it('объясняет балл и показывает основания с цитатами', async () => {
+    byId('c1').evidence_spans = { r1: byId('c1').evidence_spans.r1! }
+    await open()
+    expect(screen.getByLabelText('91 из 100')).toBeVisible()
+    expect(screen.getByText(/Балл 91: от 75/)).toBeVisible()
+    expect(screen.getByText(/«Английский — B2»/)).toHaveTextContent('не найдено в тексте')
+    expect(screen.getByText(/Навык назван, но не подкреплён/)).toBeVisible()
+    expect(screen.getByText(/В резюме не упоминается/)).toBeVisible()
+    expect(screen.getByText('Не сходятся даты')).toBeVisible()
+  })
+  it('не выполненное обязательное требование важнее балла', async () => {
+    await open('c3')
+    expect(screen.getByText(/Не выполнено обязательное: «Опыт работы от 3 лет: продажи»/)).toBeVisible()
+  })
+  it('сноска подсвечивает цитату в резюме, повторное нажатие убирает', async () => {
+    const { user } = await open()
+    await user.click(screen.getAllByTitle('Показать в резюме')[1]!)
+    expect(await screen.findByText('Основание 2 в резюме')).toBeVisible()
+    const mark = document.querySelector('mark.on')!
+    expect(mark).toHaveTextContent('Английский — B22')
+    await user.click(mark)
+    expect(document.querySelector('mark.on')).toBeNull()
+  })
+  it('пересекающиеся цитаты не накладываются, выбранная видна целиком', async () => {
+    const c = byId('c1')
+    c.evidence_spans = { r1: [0, 40], r2: [20, 60], r3: [500, 900] }
+    const { user } = await open()
+    await user.click(screen.getByRole('tab', { name: 'Текст резюме' }))
+    expect(document.querySelectorAll('mark')).toHaveLength(1)
+    await user.click(screen.getAllByTitle('Показать в резюме')[1]!)
+    expect(document.querySelector('mark')!.textContent).toBe(`${c.anonymized_text.slice(20, 60)}2`)
+    expect(document.querySelector('.cv-text')!.textContent).toBe(`${c.anonymized_text.slice(0, 60)}2${c.anonymized_text.slice(60)}`)
+  })
+  it('панель резюме: чего лишили текст, скрыть и показать', async () => {
+    const { user } = await open()
+    await user.click(screen.getByRole('tab', { name: 'Текст резюме' }))
+    expect(document.querySelector('.pii')).toHaveTextContent('ФИО: 1телефон: 2')
+    await press(user, 'Скрыть панель резюме')
+    expect(screen.queryByRole('complementary', { name: 'Резюме' })).toBeNull()
+    await press(user, 'Показать резюме')
+    expect(screen.getByRole('complementary', { name: 'Резюме' })).toBeVisible()
+    // Переход к цитате, которой нет в тексте, честно об этом говорит.
+    await user.click(screen.getByTitle('Цитата не найдена в тексте резюме'))
+    expect(await screen.findByText('Эту цитату не удалось найти в тексте резюме дословно.')).toBeVisible()
+  })
+  it('вопросы к интервью: копируются и ведут к основанию', async () => {
+    const { user } = await open()
+    await user.click(screen.getByRole('tab', { name: 'Вопросы к интервью · 2' }))
+    await press(user, 'Скопировать вопросы')
+    await button('Скопировано')
+    expect(await navigator.clipboard.readText()).toBe('1. Какой план продаж вы выполняли?\n   Зачем: Проверить масштаб\n   Хороший ответ: Называет цифры\n2. Готовы ли к командировкам?')
+    await press(user, /^1\. Опыт работы от 3 лет/)
+    expect(screen.getByRole('tab', { name: 'Основания' })).toHaveAttribute('aria-selected', 'true')
+    expect(document.querySelector('.basis.on')).toHaveTextContent('Опыт работы от 3 лет')
+  })
+  it('история: версии анализа и журнал решений', async () => {
+    const { user } = await open()
+    await user.click(screen.getByRole('tab', { name: 'История' }))
+    expect(await screen.findByText(/отказ, причина: недостаточно опыта для задач, «мало сделок»/)).toBeVisible()
+    expect(screen.getByText(/решение снято/)).toBeVisible()
+    expect(screen.getByText(/балл 82, рекомендован к интервью/)).toBeVisible()
+  })
+  it('пустая история не ломает вкладку', async () => {
+    server.on('GET /candidates/:id/analyses', () => reply(500, 'Сбой'))
+    server.on('GET /candidates/:id/history', () => reply(500, 'Сбой'))
+    const { user } = await open()
+    await user.click(screen.getByRole('tab', { name: 'История' }))
+    await waitFor(() => expect(server.calls('GET /candidates/c1/history')).toHaveLength(1))
+    expect(screen.queryByText('Загрузка…')).toBeNull()
+  })
+  it('на печать уходят и основания, и вопросы', async () => {
+    await open()
+    act(() => { window.dispatchEvent(new Event('beforeprint')) })
+    expect(screen.getByRole('heading', { name: 'Вопросы к интервью' })).toBeVisible()
+    act(() => { window.dispatchEvent(new Event('afterprint')) })
+    expect(screen.queryByRole('heading', { name: 'Вопросы к интервью' })).toBeNull()
+  })
+  it('второе мнение показывает расхождения и сбой', async () => {
+    const { user } = await open()
+    await press(user, 'Второе мнение')
+    expect(await screen.findByText(/Модели разошлись в рекомендации/)).toBeVisible()
+    expect(screen.getByText(/требование удалено/)).toBeVisible()
+    server.on('POST /candidates/:id/second-opinion', () => reply(503, 'Вторая модель не ответила'))
+    await press(user, 'Спросить ещё раз')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Вторая модель не ответила')
+  })
+  it.each([[[], 'Модели согласны по рекомендации и по всем требованиям.'], [[{ requirement_id: 'r1', main: 'yes', other: 'no', comment: '', evidence: '' }], 'Рекомендация совпадает, но по некоторым требованиям']] as const)('согласие моделей: %#', async (diffs, text) => {
+    byId('c1').analysis!.result.second_opinion = { provider: 'Y', model: 'y', score: 90, recommendation: 'good', summary: '', agree: true, created_at: '', diffs: [...diffs] }
+    await open()
+    expect(screen.getByText(new RegExp(text))).toBeVisible()
+  })
+  it('предварительная оценка превращается в полный отчёт по кнопке', async () => {
+    byId('c1').analysis!.result.meta = { stage: 'screen' }
+    const { user } = await open()
+    await press(user, 'Полный отчёт')
+    await waitFor(() => expect(server.calls('POST /candidates/c1/reanalyze')[0]?.query.get('full')).toBe('true'))
+  })
+  it('устаревшая оценка пересчитывается', async () => {
+    const { user } = await open('c2')
+    await press(user, 'Пересчитать')
+    await waitFor(() => expect(screen.queryByText(/Требования вакансии изменились после анализа/)).toBeNull())
+  })
+  it('ошибка анализа: причина и повтор', async () => {
+    const { user } = await open('c4')
+    expect(screen.getAllByText('Модель не ответила')[0]).toBeVisible()
+    await press(user, 'Повторить анализ')
+    await waitFor(() => expect(server.calls('POST /candidates/c4/reanalyze')).toHaveLength(1))
+    await press(user, 'Закрыть досье')
+    await at('#/v/v1')
+  })
+  it('согласие отмечается; отозванное удаляет данные после подтверждения', async () => {
+    const { user } = await open()
+    await user.selectOptions(screen.getByLabelText(/Согласие на обработку ПДн/), 'получено')
+    await waitFor(() => expect(byId('c1').consent).toBe('given'))
+    await press(user, 'Согласие отозвано: удалить данные')
+    await answer(user, 'Кандидат отозвал согласие?', 'Отмена')
+    expect(byId('c1')).toBeDefined()
+    await press(user, 'Согласие отозвано: удалить данные')
+    await answer(user, 'Кандидат отозвал согласие?', 'Удалить данные')
+    await at('#/v/v1')
+    expect(byId('c1')).toBeUndefined()
+  })
+  it('выгрузка данных кандидата — только владельцу', async () => {
+    const { unmount } = await open()
+    expect(screen.getByRole('link', { name: 'Выгрузить данные кандидата' })).toHaveAttribute('href', '/api/candidates/c1/export')
+    unmount()
+    server.db.owner.role = 'recruiter'
+    await open()
+    expect(screen.queryByRole('link', { name: 'Выгрузить данные кандидата' })).toBeNull()
+  })
+})
+
+describe('контакты с площадки', () => {
+  it('открываются после предупреждения о платном лимите', async () => {
+    const { user } = await open('c5')
+    await press(user, 'Показать контакты')
+    await answer(user, 'Открыть контакты кандидата?', 'Отмена')
+    expect(server.calls('POST /candidates/c5/contacts')).toHaveLength(0)
+    await press(user, 'Показать контакты')
+    await answer(user, 'Открыть контакты кандидата?', 'Открыть контакты')
+    expect(await screen.findByRole('link', { name: '+7 (900) 000-00-01' })).toHaveAttribute('href', 'tel:+79000000001')
+    expect(screen.getByRole('link', { name: 'pavel@mail.test' })).toHaveAttribute('href', 'mailto:pavel@mail.test')
+    expect(server.sent('POST /candidates/c5/contacts')).toEqual({ confirm: true })
+  })
+  it('отказ площадки и скрытые контакты объясняются', async () => {
+    server.on('POST /candidates/:id/contacts', () => reply(403, 'Лимит просмотров исчерпан'))
+    const { user } = await open('c5')
+    await press(user, 'Показать контакты')
+    await answer(user, 'Открыть контакты кандидата?', 'Открыть контакты')
+    expect(await screen.findByText('Лимит просмотров исчерпан')).toBeVisible()
+    server.on('POST /candidates/:id/contacts', () => ({ contacts: [] }))
+    await press(user, 'Показать контакты')
+    await answer(user, 'Открыть контакты кандидата?', 'Открыть контакты')
+    expect(await screen.findByText('Кандидат не указал контакты или скрыл их.')).toBeVisible()
+  })
+})
+
+describe('чат с ИИ по резюме', () => {
+  const box = () => screen.findByLabelText('Вопрос модели о резюме')
+
+  it('готовый вопрос, свой вопрос по Enter и очистка', async () => {
+    const { user } = await open()
+    await press(user, 'Что уточнить у кандидата на интервью?')
+    expect(await screen.findByText('Проверьте срок работы в «Веге».')).toBeVisible()
+    await user.type(await box(), 'А{Shift>}{Enter}{/Shift}Б{Enter}')
+    await waitFor(() => expect(server.sent('POST /candidates/c1/chat')).toEqual({ message: 'А\nБ' }))
+    await press(user, 'Очистить переписку')
+    await answer(user, 'Очистить переписку?', 'Очистить')
+    await button('Что уточнить у кандидата на интервью?')
+    expect(server.calls('DELETE /candidates/c1/chat')).toHaveLength(1)
+  })
+  it('если модель не ответила, вопрос возвращается в поле', async () => {
+    server.on('POST /candidates/:id/chat', () => reply(503, 'Модель занята'))
+    const { user } = await open()
+    await user.type(await box(), 'Почему ушёл?{Enter}')
+    expect(await screen.findByText('Модель занята')).toBeVisible()
+    expect(await box()).toHaveValue('Почему ушёл?')
+  })
+  it('без текста резюме спрашивать не о чем', async () => {
+    server.on('GET /candidates/:id/chat', () => reply(500, 'Переписка недоступна'))
+    byId('c1').anonymized_text = ''
+    await open()
+    expect(await screen.findByText(/Текст резюме ещё не извлечён/)).toBeVisible()
+    expect(await box()).toBeDisabled()
+    expect(await screen.findByText('Переписка недоступна')).toBeVisible()
+  })
+})
+
+describe('разбор по одному', () => {
+  const key = (code: string, target: Element | Window = document.body) => fireEvent.keyDown(target, { code, key: code })
+  const start = async () => { const app = await openApp('#/v/v1/triage'); await at('#/v/v1/triage/c1'); await heading('Иван Петров'); return app }
+
+  it('решения с клавиатуры ведут по очереди до конца', async () => {
+    const { user } = await start()
+    expect(document.querySelector('.triage-pos')).toHaveTextContent('1 из 3')
+    key('Digit1')
+    await at('#/v/v1/triage/c5')
+    await heading('Павел Лисин')
+    key('Numpad2')
+    await heading('Мария Соколова')
+    key('Digit3')
+    const box = await screen.findByRole('dialog', { name: 'Отказ: Мария Соколова' })
+    await user.click(within(box).getByLabelText('Кандидат сам отказался'))
+    await user.click(within(box).getByRole('button', { name: 'Подтвердить отказ' }))
+    await heading('Очередь разобрана')
+    expect(screen.getByText('Решений за этот разбор: 3 из 3 (интервью 1, резерв 1, отказ 1).')).toBeVisible()
+    expect(byId('c2').decision).toBe('reject')
+    // После конца очереди решения с клавиатуры не принимаются.
+    key('Digit1')
+    await press(user, 'Вернуться к последнему')
+    await heading('Мария Соколова')
+    expect(screen.getByText(/Решение принято: отказ/)).toBeVisible()
+    expect(server.calls('PUT /candidates/:id/decision')).toHaveLength(3)
+  })
+  it('клавиши листают, открывают вопросы, панель и подсказку', async () => {
+    await start()
+    key('KeyJ')
+    await heading('Павел Лисин')
+    key('ArrowLeft')
+    await heading('Иван Петров')
+    key('ArrowLeft') // раньше первого идти некуда
+    await at('#/v/v1/triage/c1')
+    key('KeyI')
+    await waitFor(() => expect(screen.getByRole('tab', { name: /Вопросы/ })).toHaveAttribute('aria-selected', 'true'))
+    key('KeyE')
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Резюме' })).toBeNull())
+    key('Slash')
+    expect(await screen.findByRole('note')).toHaveTextContent('выйти из разбора')
+    key('Escape')
+    await waitFor(() => expect(screen.queryByRole('note')).toBeNull())
+    key('Escape')
+    await at('#/v/v1')
+  })
+  it('буквы в поле ввода и сочетания с Ctrl решением не считаются', async () => {
+    await start()
+    key('Digit1', await screen.findByLabelText('Вопрос модели о резюме'))
+    fireEvent.keyDown(document.body, { code: 'Digit1', ctrlKey: true })
+    expect(server.calls('PUT /candidates/:id/decision')).toHaveLength(0)
+  })
+  it('кнопки: решение, изменение решения и ошибка сохранения', async () => {
+    const { user } = await start()
+    await press(user, 'Резерв')
+    await heading('Павел Лисин')
+    await press(user, 'Предыдущий (K)')
+    await heading('Иван Петров')
+    await press(user, 'Изменить')
+    await waitFor(() => expect(byId('c1').decision).toBeNull())
+    server.on('PUT /candidates/:id/decision', () => reply(500, 'База занята'))
+    await press(user, 'Пригласить')
+    expect(await screen.findByText('База занята')).toBeVisible()
+    await at('#/v/v1/triage/c1')
+  })
+  it('разбирать некого: по фильтру или вообще', async () => {
+    server.db.candidates.forEach((c) => { c.decision = 'invite' })
+    const { user } = await openApp('#/v/v1/triage')
+    await heading('Разбирать некого')
+    expect(screen.getByText('У всех проанализированных кандидатов уже есть решение.')).toBeVisible()
+    await press(user, 'К вакансии')
+    await at('#/v/v1')
+  })
+  it('ссылка на кандидата вне очереди не путает', async () => {
+    const { user } = await openApp('#/v/v1/triage/c3')
+    await heading('Кандидат не из очереди')
+    await press(user, 'Вернуться к последнему')
+    await heading('Мария Соколова')
+    await user.click(screen.getByRole('button', { name: 'Следующий (J)' }))
+    await heading('Очередь разобрана')
+    await press(user, 'Открыть матрицу')
+    await at('#/v/v1/compare')
+  })
+})
+it('печать досье вызывается кнопкой', async () => {
+  const print = vi.spyOn(window, 'print')
+  const { user } = await open()
+  await press(user, 'Печать или PDF')
+  expect(print).toHaveBeenCalledOnce()
+})

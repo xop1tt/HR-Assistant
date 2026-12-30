@@ -90,7 +90,7 @@ describe('вакансии', () => {
   it('пустой список зовёт создать вакансию', async () => {
     server.db.vacancies = []
     await openApp('#/vacancies')
-    await heading('Пока нет вакансий')
+    expect(await heading('Пока нет вакансий')).toBeVisible()
   })
 })
 
@@ -314,7 +314,7 @@ describe('поиск и команды (Ctrl+K)', () => {
     await user.click(await screen.findByRole('option', { name: 'Сменить пароль' }))
     await heading('Смена пароля')
     await press(user, 'Отмена')
-    await heading(/Анна/)
+    expect(await heading(/Анна/)).toBeVisible()
   })
   it('на своём компьютере сотрудников нет, рекрутеру настройки ИИ не предлагают', async () => {
     Object.assign(server.db.owner, { role: 'recruiter', local_mode: true })

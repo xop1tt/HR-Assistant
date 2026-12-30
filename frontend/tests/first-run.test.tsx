@@ -81,7 +81,7 @@ describe('мастер первого запуска', () => {
     await press(user, 'Дальше')
     await press(user, 'Пропустить')
     await press(user, 'Пропустить, подключу позже')
-    await heading(/Анна/)
+    expect(await heading(/Анна/)).toBeVisible()
   })
 })
 

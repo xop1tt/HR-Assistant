@@ -60,6 +60,12 @@ describe('вход на сервер компании', () => {
 
 describe('регистрация', () => {
   beforeEach(() => { server.db.user = null })
+  const apply = async (user: Awaited<ReturnType<typeof openApp>>['user']) => {
+    await user.type(await field('Ваше имя'), 'Пётр')
+    await user.type(await field('Рабочий email'), 'petr@romashka.test')
+    await user.type(await field('Пароль'), PASSWORD)
+    await press(user, 'Зарегистрироваться')
+  }
 
   it('первый запуск сервера: организация с кодом из установки', async () => {
     server.db.authConfig = { signup_allowed: true, first_run: true, setup_token_required: true }
@@ -78,10 +84,7 @@ describe('регистрация', () => {
     server.db.authConfig = { signup_allowed: true, first_run: false, join_allowed: true }
     const { user } = await openApp()
     await press(user, 'Зарегистрироваться сотрудником компании')
-    await user.type(await field('Ваше имя'), 'Пётр')
-    await user.type(await field('Рабочий email'), 'petr@romashka.test')
-    await user.type(await field('Пароль'), PASSWORD)
-    await press(user, 'Зарегистрироваться')
+    await apply(user)
     await heading('Заявка отправлена')
     expect(screen.getByText(/Администратор Ромашка получит её/)).toBeVisible()
     await press(user, 'Ко входу')
@@ -95,11 +98,8 @@ describe('регистрация', () => {
     await heading('Регистрация организации')
     await press(user, 'У меня уже есть аккаунт')
     await press(user, 'Зарегистрироваться сотрудником компании')
-    await user.type(await field('Ваше имя'), 'Пётр')
-    await user.type(await field('Рабочий email'), 'petr@romashka.test')
-    await user.type(await field('Пароль'), PASSWORD)
-    await press(user, 'Зарегистрироваться')
-    await heading(/Анна/)
+    await apply(user)
+    expect(await heading(/Анна/)).toBeVisible()
   })
 })
 
