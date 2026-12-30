@@ -1,3 +1,0 @@
-# Прямые зависимости; codecov.txt со всеми версиями и SHA-256 собирает из них pip-compile (и Dependabot):
-#   uv pip compile codecov.in --python-version 3.13 --python-platform linux --generate-hashes -o codecov.txt
-codecov-cli==11.4.0
