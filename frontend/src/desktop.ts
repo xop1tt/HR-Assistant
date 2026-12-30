@@ -1,5 +1,5 @@
 import { tr } from './i18n'
-import { useEffect, useState } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 
 // Интерфейс внутри настольной программы. Программа помечает своё окно до загрузки страницы
 // (initialization script). Команд программы у страницы нет: она переходит на служебный адрес
@@ -67,7 +67,8 @@ export const hasOwnTitleBar = () => isDesktop() && window.__HRA_TITLEBAR__ === t
 window.__hraTitlebar = true
 
 let state: DesktopState | null = null
-const listeners = new Set<(s: DesktopState) => void>()
+const listeners = new Set<() => void>()
+const subscribe = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f) } }
 const waiting = new Map<string, (error: string) => void>()
 let seq = 0
 // Команды по одной: новый переход до ответа программы мог бы отменить предыдущий.
@@ -77,7 +78,7 @@ if (isDesktop()) {
   window.__hraDesktopState = (msg) => {
     if (msg?.type !== 'state') return
     state = msg.state
-    listeners.forEach((f) => f(msg.state))
+    listeners.forEach((f) => f())
     if (msg.reply) {
       waiting.get(msg.reply.id)?.(msg.reply.error)
       waiting.delete(msg.reply.id)
@@ -107,14 +108,8 @@ export function desktopCommand(cmd: 'state' | 'save' | 'check' | 'install' | 're
 
 /** Состояние программы (обновления, режим работы) и его изменения. */
 export function useDesktop(): DesktopState | null {
-  const [s, setS] = useState<DesktopState | null>(state)
-  useEffect(() => {
-    if (!isDesktop()) return
-    listeners.add(setS)
-    if (!state) void desktopCommand('state')
-    return () => { listeners.delete(setS) }
-  }, [])
-  return s
+  useEffect(() => { if (isDesktop() && !state) void desktopCommand('state') }, [])
+  return useSyncExternalStore(subscribe, desktopState)
 }
 
 /** Последнее известное состояние программы вне компонентов. */
