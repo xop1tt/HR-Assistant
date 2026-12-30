@@ -1883,13 +1883,172 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     if let Some(icon) = app.default_window_icon() {
         tray = tray.icon(icon.clone());
     }
-    // Пункты меню значка обрабатывает on_menu_event (ниже, в run).
+    // Пункты меню значка обрабатывает on_menu (ниже).
     tray.build(app)?;
     Ok(())
 }
 
+/// Папка журналов. Во временную папку не пишем ничего: она может быть общей для всех пользователей компьютера.
+fn log_dir<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<PathBuf> {
+    app.path()
+        .app_log_dir()
+        .or_else(|_| Ok(app.path().app_config_dir()?.join("logs")))
+}
+
+/// Запуск программы: журнал, политика, настройки, окно и значок в трее.
+fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let handle = app.handle().clone();
+    let config_path = app.path().app_config_dir()?.join("settings.json");
+    let log_dir = log_dir(&handle)?;
+    applog::init(&log_dir);
+    crashes::install_hook(
+        crashes::dir(&log_dir),
+        handle.package_info().version.to_string(),
+    );
+    let (policy, sources, problems) = policy::load();
+    let install_writable = install_location_writable();
+    applog::info!(
+        "Запуск HR Assistant {} ({} {}), политика: {}, запись в папку программы: {}",
+        handle.package_info().version,
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        if sources.is_empty() {
+            "нет".to_string()
+        } else {
+            sources.join(", ")
+        },
+        if install_writable {
+            "да"
+        } else {
+            "нет (обновления ставит администратор)"
+        }
+    );
+    for p in &problems {
+        applog::warn!("Политика: {p}");
+    }
+    if let Some(p) = &policy.proxy_url {
+        applog::info!("Прокси из политики: {p}");
+    }
+    // Отметка нужна только после обновления: без локальной папки держим её рядом с настройками.
+    let start_hidden_mark = app
+        .path()
+        .app_local_data_dir()
+        .or_else(|_| app.path().app_config_dir())?
+        .join(START_HIDDEN_FILE);
+    let start_hidden = take_start_hidden(&start_hidden_mark);
+    if start_hidden {
+        applog::info!("Запуск в трее: программа обновилась, пока окно было спрятано");
+    }
+    let mut settings = load_settings(&config_path);
+    enforce(&mut settings, &policy);
+    app.manage(AppState {
+        settings: Mutex::new(settings.clone()),
+        upd: Mutex::new(UpdState {
+            phase: Phase::Idle,
+            available: None,
+            error: String::new(),
+            last_check: None,
+            downloaded: 0,
+            total: None,
+            pending: None,
+        }),
+        config_path,
+        checking: AtomicBool::new(false),
+        install_item: Mutex::new(None),
+        settings_items: Mutex::new(vec![]),
+        server_error: Mutex::new(String::new()),
+        connecting: AtomicBool::new(false),
+        maximized: AtomicBool::new(false),
+        engine: Mutex::new(None),
+        allowed: Mutex::new(None),
+        install_on_exit: Mutex::new(None),
+        policy,
+        install_writable,
+        log_dir,
+        crashes: Mutex::new(vec![]),
+        startup_check: AtomicBool::new(false),
+        skip_startup: AtomicBool::new(false),
+        start_hidden: AtomicBool::new(start_hidden),
+        start_hidden_mark,
+    });
+    // Главное окно — сразу, без вопроса об адресе сервера: по умолчанию программа
+    // работает на этом компьютере, сервер указывается в настройках.
+    create_main(&handle)?;
+    build_tray(&handle)?;
+    start_background(handle);
+    Ok(())
+}
+
+/// Работа без участия человека: открыть рабочее место, ставить обновления в простое и проверять канал.
+fn start_background(handle: AppHandle) {
+    let start = handle.clone();
+    tauri::async_runtime::spawn(async move {
+        if !update_before_start(&start).await {
+            open_workspace(start).await;
+        }
+    });
+    // Скачанное обновление — в простое компьютера.
+    let idle = handle.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(IDLE_POLL).await;
+            if let Some(secs) = idle_seconds() {
+                install_if_idle(&idle, Duration::from_secs(secs));
+            }
+        }
+    });
+    // Фоновая проверка канала: через 20 с после запуска и дальше раз в 6 часов.
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(FIRST_CHECK_DELAY).await;
+        if mode_of(&handle.state::<AppState>()) == UpdateMode::Off {
+            applog::info!("Обновления выключены");
+            return;
+        }
+        loop {
+            check(handle.clone(), false).await;
+            tokio::time::sleep(CHECK_EVERY).await;
+        }
+    });
+}
+
+/// Пункты меню значка в трее.
+fn on_menu(app: &AppHandle, id: &str) {
+    match id {
+        "tray-open" => show_main(app),
+        "quit" => quit(app),
+        "settings" => {
+            let _ = open_settings(app, "app");
+        }
+        "check" => {
+            tauri::async_runtime::spawn(check(app.clone(), false));
+            let _ = open_settings(app, "system");
+        }
+        "install" => {
+            let st = app.state::<AppState>();
+            let _ = install(app, &st, true);
+        }
+        "browser" => {
+            let url = app
+                .state::<AppState>()
+                .settings
+                .lock()
+                .unwrap()
+                .server_url
+                .clone();
+            if url.is_empty() {
+                let _ = open_settings(app, "app");
+            } else {
+                let _ = app.opener().open_url(url, None::<&str>);
+            }
+        }
+        "logs" => {
+            let _ = open_logs(app);
+        }
+        _ => {}
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
-#[allow(clippy::too_many_lines)] // сборка программы Tauri: плагины, команды, обработчики окна
 pub fn run() {
     tauri::Builder::default()
         // Первым: вторая копия программы передаёт управление первой и сразу закрывается,
@@ -1910,117 +2069,7 @@ pub fn run() {
             skip_update,
             window_control
         ])
-        .setup(|app| {
-            let handle = app.handle().clone();
-            let config_path = app.path().app_config_dir()?.join("settings.json");
-            let log_dir = app
-                .path()
-                .app_log_dir()
-                .unwrap_or_else(|_| std::env::temp_dir());
-            applog::init(&log_dir);
-            crashes::install_hook(
-                crashes::dir(&log_dir),
-                handle.package_info().version.to_string(),
-            );
-            let (policy, sources, problems) = policy::load();
-            let install_writable = install_location_writable();
-            applog::info!(
-                "Запуск HR Assistant {} ({} {}), политика: {}, запись в папку программы: {}",
-                handle.package_info().version,
-                std::env::consts::OS,
-                std::env::consts::ARCH,
-                if sources.is_empty() {
-                    "нет".to_string()
-                } else {
-                    sources.join(", ")
-                },
-                if install_writable {
-                    "да"
-                } else {
-                    "нет (обновления ставит администратор)"
-                }
-            );
-            for p in &problems {
-                applog::warn!("Политика: {p}");
-            }
-            if let Some(p) = &policy.proxy_url {
-                applog::info!("Прокси из политики: {p}");
-            }
-            let start_hidden_mark = app
-                .path()
-                .app_local_data_dir()
-                .unwrap_or_else(|_| std::env::temp_dir())
-                .join(START_HIDDEN_FILE);
-            let start_hidden = take_start_hidden(&start_hidden_mark);
-            if start_hidden {
-                applog::info!("Запуск в трее: программа обновилась, пока окно было спрятано");
-            }
-            let mut settings = load_settings(&config_path);
-            enforce(&mut settings, &policy);
-            app.manage(AppState {
-                settings: Mutex::new(settings.clone()),
-                upd: Mutex::new(UpdState {
-                    phase: Phase::Idle,
-                    available: None,
-                    error: String::new(),
-                    last_check: None,
-                    downloaded: 0,
-                    total: None,
-                    pending: None,
-                }),
-                config_path,
-                checking: AtomicBool::new(false),
-                install_item: Mutex::new(None),
-                settings_items: Mutex::new(vec![]),
-                server_error: Mutex::new(String::new()),
-                connecting: AtomicBool::new(false),
-                maximized: AtomicBool::new(false),
-                engine: Mutex::new(None),
-                allowed: Mutex::new(None),
-                install_on_exit: Mutex::new(None),
-                policy,
-                install_writable,
-                log_dir,
-                crashes: Mutex::new(vec![]),
-                startup_check: AtomicBool::new(false),
-                skip_startup: AtomicBool::new(false),
-                start_hidden: AtomicBool::new(start_hidden),
-                start_hidden_mark,
-            });
-            // Главное окно — сразу, без вопроса об адресе сервера: по умолчанию программа
-            // работает на этом компьютере, сервер указывается в настройках.
-            create_main(&handle)?;
-            build_tray(&handle)?;
-            let start = handle.clone();
-            tauri::async_runtime::spawn(async move {
-                if !update_before_start(&start).await {
-                    open_workspace(start).await;
-                }
-            });
-            // Скачанное обновление — в простое компьютера.
-            let idle = handle.clone();
-            tauri::async_runtime::spawn(async move {
-                loop {
-                    tokio::time::sleep(IDLE_POLL).await;
-                    if let Some(secs) = idle_seconds() {
-                        install_if_idle(&idle, Duration::from_secs(secs));
-                    }
-                }
-            });
-            // Фоновая проверка канала: через 20 с после запуска и дальше раз в 6 часов.
-            tauri::async_runtime::spawn(async move {
-                tokio::time::sleep(FIRST_CHECK_DELAY).await;
-                if mode_of(&handle.state::<AppState>()) == UpdateMode::Off {
-                    applog::info!("Обновления выключены");
-                    return;
-                }
-                loop {
-                    check(handle.clone(), false).await;
-                    tokio::time::sleep(CHECK_EVERY).await;
-                }
-            });
-            Ok(())
-        })
+        .setup(setup)
         // Крестик прячет окно в трей: программа и движок работают дальше.
         .on_window_event(|w, event| match event {
             WindowEvent::CloseRequested { api, .. }
@@ -2043,39 +2092,7 @@ pub fn run() {
             }
             _ => {}
         })
-        .on_menu_event(|app, event| match event.id().as_ref() {
-            "tray-open" => show_main(app),
-            "quit" => quit(app),
-            "settings" => {
-                let _ = open_settings(app, "app");
-            }
-            "check" => {
-                tauri::async_runtime::spawn(check(app.clone(), false));
-                let _ = open_settings(app, "system");
-            }
-            "install" => {
-                let st = app.state::<AppState>();
-                let _ = install(app, &st, true);
-            }
-            "browser" => {
-                let url = app
-                    .state::<AppState>()
-                    .settings
-                    .lock()
-                    .unwrap()
-                    .server_url
-                    .clone();
-                if url.is_empty() {
-                    let _ = open_settings(app, "app");
-                } else {
-                    let _ = app.opener().open_url(url, None::<&str>);
-                }
-            }
-            "logs" => {
-                let _ = open_logs(app);
-            }
-            _ => {}
-        })
+        .on_menu_event(|app, event| on_menu(app, event.id().as_ref()))
         .build(tauri::generate_context!())
         .expect("error while running HR Assistant")
         .run(|app, event| {

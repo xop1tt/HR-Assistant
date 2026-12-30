@@ -24,10 +24,10 @@ const rulesText = (rules?: string) => rules ? rules.charAt(0).toUpperCase() + ru
 export function Avatar({ user, big }: { user: User; big?: boolean }) {
   const who = user.name || user.email
   const v = user.avatar_version ?? 0
-  const [broken, setBroken] = useState(false)
-  useEffect(() => setBroken(false), [v])
+  // Помним, какое именно фото не загрузилось: новое покажется само, без сброса в эффекте.
+  const [broken, setBroken] = useState(0)
   const cls = big ? 'avatar big' : 'avatar'
-  if (v > 0 && !broken) return <img className={cls} src={api.avatarUrl(v)} alt="" aria-hidden="true" onError={() => setBroken(true)} />
+  if (v > 0 && broken !== v) return <img className={cls} src={api.avatarUrl(v)} alt="" aria-hidden="true" onError={() => setBroken(v)} />
   return <span className={cls} aria-hidden="true">{initials(who)}</span>
 }
 

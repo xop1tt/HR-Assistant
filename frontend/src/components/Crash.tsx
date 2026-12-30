@@ -23,7 +23,7 @@ export function CrashPrompt() {
     <Sheet key={crashText(r)} title={tr('Произошёл сбой')} onClose={dropCrash}
       foot={<><button className="btn" onClick={dropCrash}>{tr('Не отправлять')}</button><SendLink report={r} onSent={dropCrash} /></>}>
       <p style={{ margin: 0 }}>{tr('Отправьте отчёт разработчику, чтобы ошибку исправили. Откроется GitHub с готовым обращением: проверьте его и нажмите «Create» (нужна учётная запись GitHub). Обращение увидят все.')}</p>
-      <pre className="crash-text" tabIndex={0} aria-label={tr('Текст отчёта')}>{crashText(r)}</pre>
+      <pre className="crash-text" role="region" tabIndex={0} aria-label={tr('Текст отчёта')}>{crashText(r)}</pre>
       <p className="muted small" style={{ margin: 0 }}>{tr`${WHAT} Больше не спрашивать: «Настройки → О программе → Отчёты о сбоях».`}</p>
     </Sheet>
   )
@@ -62,7 +62,7 @@ export class CrashBoundary extends Component<{ children: ReactNode }, { failed: 
         <div className="stack" style={{ maxWidth: 620, padding: 24, textAlign: 'left' }}>
           <h1>{tr('Интерфейс не смог открыться')}</h1>
           <p style={{ margin: 0 }}>{tr('Сохранённые данные не изменились. Откройте программу заново; если ошибка повторится, отправьте отчёт разработчику через GitHub.')}</p>
-          {report && <><pre className="crash-text" tabIndex={0} aria-label={tr('Текст отчёта')}>{crashText(report)}</pre>
+          {report && <><pre className="crash-text" role="region" tabIndex={0} aria-label={tr('Текст отчёта')}>{crashText(report)}</pre>
             <p className="muted small" style={{ margin: 0 }}>{WHAT}</p></>}
           <div className="row"><button className="btn" onClick={() => location.reload()}>{tr('Открыть заново')}</button>{report && <SendLink report={report} />}</div>
         </div>

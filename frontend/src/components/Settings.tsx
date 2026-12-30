@@ -21,7 +21,7 @@ import { SecuritySettings } from './Security'
 import { SourcesSettings } from './ResumeSources'
 import { SOURCE_LINK } from './TopBar'
 import { AccountSettings } from './Account'
-import { SetGroup, SetRow, Toggle } from './SettingsUI'
+import { RadioCard, SetGroup, SetRow, Toggle } from './SettingsUI'
 import { CrashSettings } from './Crash'
 import { UnsavedArea, useUnsaved } from './Unsaved'
 
@@ -85,7 +85,7 @@ export function SettingsModal({ user, section, focus, go, onClose, onChangePassw
     return spotlight(content.current, spot, alt?.anchor, () => { if (alt) toast(alt.why, 'info') })
   }, [spot, cur.id, toast])
   return (
-    <div className="settings-layer" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+    <div className="settings-layer" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <div ref={ref} className="settings-card" role="dialog" aria-modal="true" aria-label={tr('Настройки')}>
         <nav className="settings-nav" aria-label={tr('Разделы настроек')}>
           <div className="settings-title">{tr('Настройки')}</div>
@@ -171,14 +171,10 @@ function ProgramSection({ onUpdates }: { onUpdates: () => void }) {
       {s.managed && <SetRow title={tr('Настройки администратора')} hint={tr('Часть настроек программы задаёт администратор компании: их нельзя изменить здесь.')} />}
       <SetRow anchor="mode" title={tr('Где хранятся данные')} info={HELP.mode} stack>
         <div className="mode-pick" role="radiogroup" aria-label={tr('Режим работы')}>
-          <label className={!server ? 'mode-opt on' : 'mode-opt'} title={urlLocked ? MANAGED_HINT : undefined}>
-            <input type="radio" name="mode" checked={!server} disabled={locked || !s.local_available} onChange={() => setMode('local')} />
-            <span><b>{tr('На этом компьютере')}</b><span className="muted small">{tr('Для одного рекрутера, данные хранятся здесь.')}</span></span>
-          </label>
-          <label className={server ? 'mode-opt on' : 'mode-opt'} title={urlLocked ? MANAGED_HINT : undefined}>
-            <input type="radio" name="mode" checked={server} disabled={locked} onChange={() => setMode('server')} />
-            <span><b>{tr('Сервер компании')}</b><span className="muted small">{tr('Для нескольких рекрутеров с общими вакансиями.')}</span></span>
-          </label>
+          <RadioCard name="mode" title={tr('На этом компьютере')} hint={tr('Для одного рекрутера, данные хранятся здесь.')} tip={urlLocked ? MANAGED_HINT : undefined}
+            checked={!server} disabled={locked || !s.local_available} onSelect={() => setMode('local')} />
+          <RadioCard name="mode" title={tr('Сервер компании')} hint={tr('Для нескольких рекрутеров с общими вакансиями.')} tip={urlLocked ? MANAGED_HINT : undefined}
+            checked={server} disabled={locked} onSelect={() => setMode('server')} />
         </div>
         {!s.local_available && <p className="notice n-warn small" style={{ margin: 0 }}>{tr('В этой сборке нет локального движка: работа возможна только с сервером компании.')}</p>}
       </SetRow>
@@ -262,14 +258,10 @@ function UpdatesBlock() {
       {s.update_mode === 'off' && lk.updates && <p className="notice n-info small" style={{ margin: 0 }}>{tr('Автоматические обновления выключены администратором компании.')}</p>}
       {s.update_mode === 'notify' && <p className="notice n-info small" style={{ margin: 0 }}>{tr('Программа установлена администратором на этот компьютер: она сообщит о новой версии, а установит её администратор.')}</p>}
       <div className="mode-pick" role="radiogroup" aria-label={tr('Канал обновлений')}>
-        <label className={v.channel === 'stable' ? 'mode-opt on' : 'mode-opt'} title={lk.channel ? MANAGED_HINT : undefined}>
-          <input type="radio" name="channel" checked={v.channel === 'stable'} disabled={!on || lk.channel} onChange={() => setChannel('stable')} />
-          <span><b>{CHANNEL_NAME.stable}</b><span className="muted small">{tr('Проверенные выпуски. Рекомендуем для работы.')}</span></span>
-        </label>
-        <label className={v.channel === 'beta' ? 'mode-opt on' : 'mode-opt'} title={lk.channel ? MANAGED_HINT : undefined}>
-          <input type="radio" name="channel" checked={v.channel === 'beta'} disabled={!on || lk.channel} onChange={() => setChannel('beta')} />
-          <span><b>{CHANNEL_NAME.beta}</b><span className="muted small">{tr('Новые возможности раньше, но возможны ошибки.')}</span></span>
-        </label>
+        <RadioCard name="channel" title={CHANNEL_NAME.stable} hint={tr('Проверенные выпуски. Рекомендуем для работы.')} tip={lk.channel ? MANAGED_HINT : undefined}
+          checked={v.channel === 'stable'} disabled={!on || lk.channel} onSelect={() => setChannel('stable')} />
+        <RadioCard name="channel" title={CHANNEL_NAME.beta} hint={tr('Новые возможности раньше, но возможны ошибки.')} tip={lk.channel ? MANAGED_HINT : undefined}
+          checked={v.channel === 'beta'} disabled={!on || lk.channel} onSelect={() => setChannel('beta')} />
       </div>
       {!notifyOnly && <SetRow anchor="auto-download" title={tr('Проверять и скачивать обновления автоматически')} info={HELP.autoDownload}>
         <Toggle label={tr('Проверять и скачивать обновления автоматически')} checked={v.auto_download} disabled={!on || lk.auto_download}

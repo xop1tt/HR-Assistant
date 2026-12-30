@@ -160,7 +160,7 @@ function CommandPalette({ user, vacancies, go, onNewVacancy, onChangePassword, o
   useEffect(() => { ref.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' }) }, [cur])
 
   return (
-    <div className="cmdk-layer" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+    <div className="cmdk-layer" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <div ref={ref} className="cmdk" role="dialog" aria-modal="true" aria-label={tr('Поиск и команды')}>
         <div className="cmdk-in">
           <Icon name="search" />
@@ -178,7 +178,7 @@ function CommandPalette({ user, vacancies, go, onNewVacancy, onChangePassword, o
           {list.length === 0 && <li className="panel-empty">{cands === null && needle ? tr('Ищу…') : tr('Ничего не найдено.')}</li>}
           {list.map((c, i) => <li key={c.id} role="presentation">
             {(i === 0 || list[i - 1]?.group !== c.group) && <div className="cmdk-group" role="presentation">{c.group}</div>}
-            <div id={`cmd-${c.id}`} className="cmdk-item" role="option" aria-selected={i === cur}
+            <div id={`cmd-${c.id}`} className="cmdk-item" role="option" tabIndex={-1} aria-selected={i === cur}
               onMouseMove={() => setSel(i)} onClick={() => run(c)}>
               <Icon name={c.icon} /><span>{c.label}</span>{c.hint && <span className="hint">{c.hint}</span>}
             </div>

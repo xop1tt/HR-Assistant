@@ -31,9 +31,7 @@
     "jsx-a11y/prefer-tag-over-role": "off",
     // Щелчок по фону закрывает окно, с клавиатуры то же делает Esc.
     "jsx-a11y/click-events-have-key-events": "off",
-    "jsx-a11y/no-static-element-interactions": "off",
     "jsx-a11y/no-noninteractive-element-interactions": "off",
-    "jsx-a11y/interactive-supports-focus": "off",
     // Прокручиваемый текст отчёта о сбое должен получать фокус, иначе его не прочитать с клавиатуры.
     "jsx-a11y/no-noninteractive-tabindex": "off",
     // Срабатывает на пустые ячейки шапки таблицы и на варианты списка подсказок.

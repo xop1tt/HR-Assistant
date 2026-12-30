@@ -127,7 +127,7 @@ function ConfirmDialog({ title, text, ok, cancel = tr('Отмена'), danger, o
   const id = useId()
   useDialogFocus(ref, () => onAnswer(false))
   return (
-    <div className="wizard confirm-layer" onMouseDown={(e) => { if (e.target === e.currentTarget) onAnswer(false) }}>
+    <div className="wizard confirm-layer" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onAnswer(false) }}>
       <div ref={ref} className="wizard-card narrow" role="alertdialog" aria-modal="true" aria-labelledby={id}>
         <header className="wizard-head"><h1 id={id}>{title}</h1></header>
         {text && <div className="wizard-body"><div className="muted">{text}</div></div>}
@@ -174,7 +174,7 @@ export function MenuButton({ label, children, icon, className = 'icon-btn', list
   }
   return (
     // Клик внутри меню не должен открывать строку таблицы, в которой стоит кнопка.
-    <div className="menu" ref={ref} onClick={(e) => e.stopPropagation()}>
+    <div className="menu" ref={ref} role="presentation" onClick={(e) => e.stopPropagation()}>
       <button className={className} aria-label={label} title={title ?? label} aria-haspopup="menu" aria-expanded={open} onClick={toggle}>
         {icon ?? <span aria-hidden="true" className="dots">⋯</span>}
       </button>

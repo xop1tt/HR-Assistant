@@ -1,5 +1,7 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render as mount, screen, waitFor, within } from '@testing-library/react'
+import { useLayoutEffect } from 'react'
 import { describe, expect, it, vi } from 'vitest'
+import { Avatar } from '../src/components/Account'
 import { answer, at, button, choose, heading, openApp, press, toast } from './support/app'
 import { member, PASSWORD } from './support/data'
 import { media, page } from './support/setup'
@@ -247,6 +249,15 @@ describe('учётная запись', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Неверный пароль')
     await press(user, 'Сменить пароль')
     await heading('Смена пароля')
+  })
+  it('фото, которое не загрузилось сразу, тоже уступает инициалам', () => {
+    // Ошибка из кеша приходит раньше эффектов React: сброс по смене фото не должен её стереть.
+    function Early() {
+      useLayoutEffect(() => { document.querySelector('img.avatar')?.dispatchEvent(new Event('error')) }, [])
+      return <Avatar user={{ ...server.db.owner, avatar_version: 2 }} />
+    }
+    mount(<Early />)
+    expect(document.querySelector('.avatar')).toHaveTextContent('АС')
   })
   it('фото заменяется и убирается; битое — уступает инициалам', async () => {
     server.db.owner.avatar_version = 2
