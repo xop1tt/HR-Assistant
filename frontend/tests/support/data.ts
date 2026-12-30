@@ -93,7 +93,7 @@ export const TEMPLATES = (): AITemplate[] => [
     vendor: 'Яндекс', key_url: 'https://aistudio.yandex.test/', key_steps: ['Создайте API-ключ'], key_pattern: '^AQVN[A-Za-z0-9_-]{10,}$',
     options: { folder_id: { label: 'Код каталога', placeholder: 'b1g…', help: '' } },
   }),
-  template('ollama', 'Ollama', { vendor: 'на своём компьютере', base_url: 'http://адрес-сервера:11434/v1', private: true, needs_key: false }),
+  template('ollama', 'Ollama', { vendor: 'на своём компьютере', base_url: 'http://ai.example.com:11434/v1', private: true, needs_key: false }),
 ]
 export const source = (id: string, patch: Partial<ResumeSource> = {}): ResumeSource => ({
   id, kind: 'hh', title: 'hh.ru', name: 'hh.ru', enabled: true, client_id: 'client-1', key_hint: '77aa', has_secret: true, redirect_uri: 'http://localhost:3000/',

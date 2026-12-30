@@ -16,8 +16,8 @@ from app import netguard
 from app.ai import prompts
 from app.ai.base import LLMRequest, ProviderError
 from app.config import get_settings
+from tests.conftest import PASSWORD
 
-PASSWORD = "correct-horse-42"
 BACKEND = Path(__file__).resolve().parent.parent
 
 

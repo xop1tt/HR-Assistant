@@ -17,7 +17,8 @@ os.environ["HRA_AI_DEMO"] = "true"  # мок-модель: тесты не хо�
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 FIXTURES = Path(__file__).parent / "fixtures"
-PASSWORD = "correct-horse-42"
+# Новый при каждом запуске: в репозитории нет ни одного пароля, даже учебного.
+PASSWORD = f"Aa1-{uuid.uuid4().hex[:12]}"
 
 
 @pytest.fixture(scope="session")

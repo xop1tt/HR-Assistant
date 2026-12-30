@@ -192,7 +192,7 @@ def test_pick_models_without_list_uses_defaults():
 def test_ollama_on_this_computer_in_desktop_program():
     local, server = (catalog.template("ollama", local_mode=m) for m in (True, False))
     assert local["base_url"] == "http://localhost:11434/v1" and "note" not in local
-    assert "адрес-сервера" in server["base_url"] and "note" in server
+    assert catalog.SAMPLE_HOST in server["base_url"] and "note" in server
 
 
 @pytest.mark.parametrize(("error", "field", "text"), [

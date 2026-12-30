@@ -422,7 +422,7 @@ def quick_connect(body: QuickConnectIn, c: Annotated[Ctx, Depends(admin_ctx)]): 
     if key and not keystore.available():
         return {"ok": False, "field": "key", "message": "Ключ негде хранить: на сервере не задан HRA_SECRET_KEY. "
                                                           "Его задаёт тот, кто устанавливал сервер."}
-    if not (body.base_url.strip() or tpl["base_url"]) or "адрес-сервера" in (body.base_url.strip() or tpl["base_url"]):
+    if not (body.base_url.strip() or tpl["base_url"]) or catalog.SAMPLE_HOST in (body.base_url.strip() or tpl["base_url"]):
         return {"ok": False, "field": "url", "message": "Укажите адрес сервиса: его даёт сам сервис или администратор."}
     try:
         # Адрес из «Для опытных», иначе — из шаблона.

@@ -1,8 +1,8 @@
-"""Версия сервера: HRA_VERSION или файл backend/VERSION, который кладёт сборка релиза."""
+"""Версия сервера: HRA_VERSION или файл backend/app/VERSION, который кладёт сборка релиза."""
 import os
 from pathlib import Path
 
-_FILE = Path(__file__).resolve().parent.parent / "VERSION"
+_FILE = Path(__file__).resolve().parent / "VERSION"
 
 
 def current_version() -> str:

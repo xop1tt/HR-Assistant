@@ -41,7 +41,7 @@ jobs:
         run: |
           mkdir -p site/updates/desktop
           gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > releases.json
-          python3 scripts/release/channels.py releases.json > channels.txt
+          python3 scripts/release/channels.py < releases.json > channels.txt
           cat channels.txt
           while read -r channel tag; do
             gh release download "$tag" -R "$GITHUB_REPOSITORY" -p update.json -D "dl/$tag" --clobber

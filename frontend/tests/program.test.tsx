@@ -166,7 +166,7 @@ describe('отчёты о сбоях', () => {
     const program = startDesktop({ crashes: [crash] })
     const { user } = await openApp()
     const dialog = within(await screen.findByRole('dialog', { name: 'Произошёл сбой' }))
-    expect(dialog.getByRole('region', { name: 'Текст отчёта' })).toHaveTextContent('OSError')
+    expect(dialog.getByRole<HTMLTextAreaElement>('textbox', { name: 'Текст отчёта' }).value).toContain('OSError')
     const link = dialog.getByRole('link', { name: 'Отправить через GitHub' })
     expect(link).toHaveAttribute('href', expect.stringContaining('https://github.com/xop1tt/HR-Assistant/issues/new?'))
     await user.click(link)
@@ -189,7 +189,7 @@ describe('отчёты о сбоях', () => {
     const Broken = (): never => { throw error }
     render(<CrashBoundary><Broken /></CrashBoundary>)
     expect(screen.getByRole('heading', { name: 'Интерфейс не смог открыться' })).toBeVisible()
-    expect(screen.getByLabelText('Текст отчёта')).toHaveTextContent('TypeError')
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Текст отчёта' }).value).toContain('TypeError')
     fireEvent.click(screen.getByRole('button', { name: 'Открыть заново' }))
     expect(page.reloads).toBe(1)
   })

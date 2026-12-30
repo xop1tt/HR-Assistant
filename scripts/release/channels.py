@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Какой релиз публикуется в каждом канале. Вход: JSON списка релизов из GitHub API.
+"""Какой релиз публикуется в каждом канале. На входе (stdin) JSON списка релизов из GitHub API.
 
 Вывод: строки «<канал> <тег>». stable — самая новая стабильная версия; beta — самая новая
 из всех (бета-пользователи получают и стабильный релиз, если он новее последней беты).
@@ -42,9 +42,9 @@ def placeholder(repo: str) -> dict:
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "--placeholder":
+    if sys.argv[1:2] == ["--placeholder"]:
         print(json.dumps(placeholder(sys.argv[2]), indent=2))
         sys.exit(0)
-    data = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    data = json.loads(sys.stdin.buffer.read())
     for channel, tag in pick(data).items():
         print(channel, tag)

@@ -1,7 +1,7 @@
 """Приглашения сотрудников по ссылке."""
 from datetime import UTC
 
-PASSWORD = "correct-horse-42"
+from tests.conftest import PASSWORD
 
 
 def _invite(client, **body):

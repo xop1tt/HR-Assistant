@@ -4,6 +4,8 @@ from datetime import UTC
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.conftest import PASSWORD
+
 
 @pytest.fixture
 def local(app, monkeypatch):
@@ -49,11 +51,11 @@ def test_local_login_opens_workspace_as_owner(local):
 def test_local_mode_has_no_signup_or_staff(local):
     assert local.get("/api/auth/config").json()["local_mode"] is True
     assert local.get("/api/auth/config").json()["signup_allowed"] is False
-    body = {"organization": "X", "email": "a@b.ru", "password": "correct-horse-42"}
+    body = {"organization": "X", "email": "a@b.ru", "password": PASSWORD}
     assert local.post("/api/auth/register", json=body).status_code == 403
     assert local.post("/api/auth/login", json={"email": "a@b.ru", "password": "x"}).status_code == 401
     local.get("/api/auth/local", params={"token": "t" * 43}, follow_redirects=False)
-    r = local.post("/api/users", json={"email": "r@b.ru", "role": "recruiter", "temporary_password": "correct-horse-42"})
+    r = local.post("/api/users", json={"email": "r@b.ru", "role": "recruiter", "temporary_password": PASSWORD})
     assert r.status_code == 403
 
 
@@ -99,7 +101,7 @@ def test_local_mode_ignores_idle_timeout(local):
 
 
 TOKEN = {"token": "t" * 43}
-SETUP = {"login": "Maks", "name": "Макс", "password": "correct-horse-42"}
+SETUP = {"login": "Maks", "name": "Макс", "password": PASSWORD}
 
 
 def _setup(local) -> str:

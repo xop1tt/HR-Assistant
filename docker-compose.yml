@@ -1,9 +1,10 @@
 # Локальный стенд: PostgreSQL + S3 (SeaweedFS) + миграции + API + воркер + фронтенд.
-# Только для разработки: пароли и ключи ниже тестовые, в проде — свои, из deploy/.env.
+# Только для разработки. Пароли и ключи случайные, их один раз создаёт scripts/dev_env.py (файл .env в корне):
+#   python3 scripts/dev_env.py && docker compose up --build
 # Прод на одном VPS: deploy/docker-compose.prod.yml и wiki, «Установка на сервер».
 x-api-env: &api-env
-  HRA_DATABASE_URL: postgresql+psycopg://hra_app:hra-app-dev-only@db:5432/hra
-  HRA_MIGRATIONS_DATABASE_URL: postgresql+psycopg://hra:hra-dev-only@db:5432/hra
+  HRA_DATABASE_URL: postgresql+psycopg://hra_app:${DB_APP_PASSWORD:?сначала запустите python3 scripts/dev_env.py}@db:5432/hra
+  HRA_MIGRATIONS_DATABASE_URL: postgresql+psycopg://hra:${DB_OWNER_PASSWORD:?сначала запустите python3 scripts/dev_env.py}@db:5432/hra
   HRA_DB_APP_ROLE: hra_app
   HRA_AUTO_MIGRATE: "false"
   HRA_JOBS_MODE: queue
@@ -12,12 +13,12 @@ x-api-env: &api-env
   HRA_S3_ENDPOINT_URL: http://s3:8333
   HRA_S3_CREATE_BUCKET: "true"
   HRA_S3_SERVER_SIDE_ENCRYPTION: ""   # у локального SeaweedFS нет KMS; в облаке оставьте AES256
-  AWS_ACCESS_KEY_ID: hra-dev-access
-  AWS_SECRET_ACCESS_KEY: hra-dev-secret-only
+  AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?сначала запустите python3 scripts/dev_env.py}
+  AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?сначала запустите python3 scripts/dev_env.py}
   HRA_COOKIE_SECURE: "false"   # стенд по http; за HTTPS уберите
   # HRA_AI_CONFIG_PATH: /app/config/ai_providers.json  # модели из файла; иначе подключите в «Настройках ИИ»
   HRA_AI_DEMO: "true"   # стенд разработки: демонстрационная модель без нейросети
-  HRA_SECRET_KEY: dev-only-secret-change-me   # шифрует ключи API из «Настроек ИИ»
+  HRA_SECRET_KEY: ${HRA_SECRET_KEY:?сначала запустите python3 scripts/dev_env.py}   # шифрует ключи API из «Настроек ИИ»
   HRA_AI_ALLOW_PRIVATE_HOSTS: "true"          # стенд: можно указать свой vLLM по http
 
 services:
@@ -26,10 +27,12 @@ services:
     environment:
       POSTGRES_DB: hra
       POSTGRES_USER: hra
-      POSTGRES_PASSWORD: hra-dev-only
+      POSTGRES_PASSWORD: ${DB_OWNER_PASSWORD}
+      DB_APP_USER: hra_app
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD}
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./deploy/postgres-init.sql:/docker-entrypoint-initdb.d/10-roles.sql:ro
+      - ./deploy/init-roles.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
     ports: ["127.0.0.1:5432:5432"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U hra -d hra"]
@@ -43,7 +46,8 @@ services:
     command: ["server", "-dir=/data", "-s3", "-s3.config=/etc/seaweedfs/s3.json"]
     volumes:
       - s3data:/data
-      - ./deploy/seaweedfs-s3.dev.json:/etc/seaweedfs/s3.json:ro
+    configs:
+      - { source: s3, target: /etc/seaweedfs/s3.json }
     ports: ["127.0.0.1:8333:8333"]
 
   migrate:
@@ -76,6 +80,13 @@ services:
       VITE_API_PROXY: http://api:8000
     ports: ["127.0.0.1:5173:5173"]
     depends_on: [api]
+
+# Доступ к тестовому S3: ключи подставляются из .env, который пишет scripts/dev_env.py.
+configs:
+  s3:
+    content: |
+      {"identities": [{"name": "stand", "actions": ["Admin", "Read", "Write", "List", "Tagging"],
+        "credentials": [{"accessKey": "${AWS_ACCESS_KEY_ID}", "secretKey": "${AWS_SECRET_ACCESS_KEY}"}]}]}
 
 volumes:
   pgdata:

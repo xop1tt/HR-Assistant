@@ -220,7 +220,7 @@ describe('подключение по шагам', () => {
     const { user, flow } = await connectTo('Ollama')
     const url = flow.getByLabelText(/^Адрес сервера/)
     expect(url).toHaveValue('')
-    expect(url).toHaveAttribute('placeholder', 'http://192.168.1.10:11434/v1')
+    expect(url).toHaveAttribute('placeholder', 'http://ai.example.com:11434/v1')
     expect(keyField()).not.toBeRequired()
     await user.type(url, 'http://10.0.0.7:11434/v1')
     await user.click(flow.getByRole('button', { name: 'Для опытных' }))

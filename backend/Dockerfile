@@ -18,11 +18,11 @@ COPY requirements.txt requirements-ner.txt requirements-lock.txt ./
 RUN pip install --no-cache-dir --only-binary :all: --no-binary docopt --require-hashes -r requirements.txt -r requirements-ner.txt -c requirements-lock.txt \
  && pip uninstall -y pip \
  && rm -rf /usr/local/lib/python3.13/ensurepip/_bundled
+# app/VERSION кладёт сборка релиза (в репозитории его нет: тогда версия 0.0.0-dev).
 COPY app ./app
 COPY alembic ./alembic
 COPY config ./config
-# VERSION кладёт сборка релиза (в репозитории его нет: тогда версия 0.0.0-dev).
-COPY alembic.ini VERSION* ./
+COPY alembic.ini ./
 USER app
 EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]

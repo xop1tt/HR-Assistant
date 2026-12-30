@@ -29,10 +29,14 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/caddy .
 
 FROM caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 AS prod
 # Исправления безопасности для пакетов Alpine выходят чаще, чем образ caddy.
-RUN apk upgrade --no-cache
-# Пользователь root, как в официальном образе: сертификаты в томе caddy_data записаны им. Прав у него мало —
-# docker-compose.prod.yml забирает все возможности ядра, кроме привязки к портам 80 и 443.
+RUN apk upgrade --no-cache \
+ && adduser -D -H -u 10001 web \
+ && mkdir -p /data /config \
+ && chown -R web:web /data /config
 # Официальный образ даёт пользователя, каталоги и настройки по умолчанию; бинарный файл — свой.
 COPY --from=caddy /out/caddy /usr/bin/caddy
 COPY --from=build /app/dist /srv
 COPY deploy/Caddyfile /etc/caddy/Caddyfile
+# Не root: порты 80 и 443 внутри контейнера разрешает sysctl в docker-compose.prod.yml, а тома серверов,
+# установленных раньше (файлы в них принадлежат root), передаёт этому пользователю сервис web-volumes там же.
+USER web

@@ -4,6 +4,7 @@ on:
     branches: [main, beta]
   pull_request:
     branches: [main, beta]
+  workflow_dispatch:   # полный набор на своей ветке, не дожидаясь слияния в beta
 
 permissions:
   contents: read
@@ -50,13 +51,15 @@ jobs:
         env:
           POSTGRES_DB: hra_test
           POSTGRES_USER: hra_owner
-          POSTGRES_PASSWORD: owner-dev
+          # База живёт минуты, только на этом раннере и только с тестовыми данными: пароль ей не нужен.
+          # Вход по паролю проверяет job stack.
+          POSTGRES_HOST_AUTH_METHOD: trust
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U hra_owner" --health-interval 3s --health-retries 20
     env:
-      HRA_DATABASE_URL: postgresql+psycopg://hra_app:app-dev@localhost:5432/hra_test
-      HRA_MIGRATIONS_DATABASE_URL: postgresql+psycopg://hra_owner:owner-dev@localhost:5432/hra_test
+      HRA_DATABASE_URL: postgresql+psycopg://hra_app@localhost:5432/hra_test
+      HRA_MIGRATIONS_DATABASE_URL: postgresql+psycopg://hra_owner@localhost:5432/hra_test
       HRA_DB_APP_ROLE: hra_app
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -64,8 +67,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: { python-version: "3.13", cache: pip, cache-dependency-path: backend/requirements*.txt }
       - name: Роль приложения без владения таблицами
-        env: { PGPASSWORD: owner-dev }
-        run: psql -h localhost -U hra_owner -d hra_test -c "CREATE ROLE hra_app LOGIN PASSWORD 'app-dev'"
+        run: psql -h localhost -U hra_owner -d hra_test -c "CREATE ROLE hra_app LOGIN"
       - run: "pip install --only-binary :all: --no-binary docopt --require-hashes -r requirements-dev.txt -c requirements-lock.txt"
       - run: pytest -q
 
@@ -148,10 +150,12 @@ jobs:
     timeout-minutes: 25
     defaults: { run: { working-directory: deploy } }
     env:
-      COMPOSE: docker compose -f docker-compose.prod.yml -f docker-compose.ci.yml --env-file ci.env --profile local-db
+      COMPOSE: docker compose -f docker-compose.prod.yml -f docker-compose.ci.yml --env-file ../.env --env-file ci.env --profile local-db
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
+      - name: Случайные пароли стенда
+        run: python3 ../scripts/dev_env.py
       - name: Конфигурации compose корректны
         run: |
           $COMPOSE config --quiet

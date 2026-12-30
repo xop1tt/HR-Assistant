@@ -90,8 +90,9 @@ def full(c: Client, timeout: float) -> None:
     cfg = c.json("GET", "/api/auth/config")
     if not cfg.get("first_run"):
         raise SystemExit("FAIL --full только для пустой базы: организация уже есть")
+    one_time = f"smoke-{uuid.uuid4().hex}"
     c.json("POST", "/api/auth/register", {"organization": "Smoke test", "email": "smoke@example.com",
-                                          "password": f"smoke-{uuid.uuid4().hex}"}, expect=201)
+                                          "password": one_time}, expect=201)
     check(c.json("GET", "/api/auth/me")["email"] == "smoke@example.com", "регистрация и вход")
     v = c.json("POST", "/api/vacancies", {"title": "Python-разработчик", "description": "Тест",
                                          "requirements": [{"text": "Python", "kind": "must"},
