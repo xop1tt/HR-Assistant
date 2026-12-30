@@ -311,7 +311,8 @@ async def upload_candidates(vacancy_id: str, background: BackgroundTasks, files:
     jobs.dispatch(background, queued)
     for x in late:
         await run_in_threadpool(delete_file, x.storage_key)
-    return s.UploadOut(candidates=[_cand_out(x) for x in created], errors=errors)
+    # _cand_out дочитывает анализы из базы, а соединение после commit уже отдано: брать его снова — тоже не в цикле событий.
+    return s.UploadOut(candidates=await run_in_threadpool(lambda: [_cand_out(x) for x in created]), errors=errors)
 
 
 @router.get("/vacancies/{vacancy_id}/candidates", response_model=list[s.CandidateOut])
