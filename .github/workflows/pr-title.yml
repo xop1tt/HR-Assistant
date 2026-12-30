@@ -5,6 +5,9 @@ name: PR title
 #   feat(api)!: …  — несовместимое изменение (или строка «BREAKING CHANGE: …» в описании PR)
 on:
   pull_request:
+    # Только PR в beta: туда идёт squash, и заголовок становится коммитом для расчёта версии.
+    # Релизные PR beta→main носят заголовок вида «release: 0.6.4» — на них проверка не нужна.
+    branches: [beta]
     types: [opened, edited, synchronize, reopened]
 
 permissions:
