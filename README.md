@@ -6,7 +6,6 @@
 [![CI](https://github.com/xop1tt/HR-Assistant/actions/workflows/ci.yml/badge.svg?branch=beta)](https://github.com/xop1tt/HR-Assistant/actions/workflows/ci.yml)
 [![Проверки безопасности](https://github.com/xop1tt/HR-Assistant/actions/workflows/security.yml/badge.svg?branch=beta)](https://github.com/xop1tt/HR-Assistant/actions/workflows/security.yml)
 [![Релиз](https://img.shields.io/github/v/release/xop1tt/HR-Assistant?include_prereleases&label=%D1%80%D0%B5%D0%BB%D0%B8%D0%B7)](https://github.com/xop1tt/HR-Assistant/releases)
-[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/xop1tt/HR-Assistant/badge)](https://securityscorecards.dev/viewer/?uri=github.com/xop1tt/HR-Assistant)
 [![OpenSSF Baseline](https://www.bestpractices.dev/projects/19035/baseline)](https://www.bestpractices.dev/projects/19035/baseline-2)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/19035/badge)](https://www.bestpractices.dev/projects/19035)
 [![SonarQube Cloud](https://sonarcloud.io/api/project_badges/measure?project=xop1tt_HR-Assistant&metric=alert_status)](https://sonarcloud.io/project/overview?id=xop1tt_HR-Assistant)
