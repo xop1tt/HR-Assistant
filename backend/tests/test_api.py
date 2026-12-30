@@ -1,3 +1,4 @@
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
@@ -231,3 +232,31 @@ def test_upload_returns_the_connection_while_files_are_parsed(client, fixture_te
     assert r.status_code == 201, r.text
     assert len(r.json()["candidates"]) == 2
     assert busy == [0, 0, 0, 0]
+
+
+def test_names_are_searched_in_two_threads_at_most(client, fixture_text, fixture_bytes, monkeypatch):
+    """Поиск имён занимает процессор целиком: чем больше загрузок считают сразу, тем дольше ждут остальные запросы."""
+    from app.api import routes
+
+    url = f"/api/vacancies/{_create_vacancy(client, fixture_text)['id']}/candidates"
+    real, lock, now, most = routes.anonymize, threading.Lock(), [0], [0]
+
+    def count(text):
+        with lock:
+            now[0] += 1
+            most[0] = max(most[0], now[0])
+        time.sleep(0.1)
+        try:
+            return real(text)
+        finally:
+            with lock:
+                now[0] -= 1
+
+    def upload(i):
+        body = fixture_bytes("resume_good.txt") + f"\nПроект {i}".encode()
+        return client.post(url, files=[("files", (f"{i}.txt", body, "text/plain"))]).status_code
+
+    monkeypatch.setattr(routes, "anonymize", count)
+    with client, ThreadPoolExecutor(6) as pool:  # with client: один цикл событий на все запросы, как в работе
+        assert list(pool.map(upload, range(6))) == [201] * 6
+    assert most[0] == 2
