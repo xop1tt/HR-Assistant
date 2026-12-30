@@ -63,3 +63,14 @@ def test_pricing_selected_uses_entered_prices(client, secret):
     assert sel["big"]["source"] == "entered"
     # При пресете «экономия» анализ идёт быстрой моделью.
     assert body["analysis_role"] == "fast"
+
+
+def test_pricing_unknown_model_has_no_cost(client, secret):
+    p = client.post("/api/ai/providers", json={"name": "Loc", "base_url": "https://api.example.com/v1",
+                                               "api_key": KEY, "region": "ru"}).json()
+    # Модель без своей цены и без справочной: стоимость посчитать не из чего.
+    client.put("/api/ai/settings", json={"preset": "economy",
+                                         "roles": {"fast": {"provider_id": p["id"], "model": "mystery-7b"}}})
+    sel = client.get("/api/ai/pricing").json()["selected"]
+    assert sel and sel[0]["model"] == "mystery-7b"
+    assert sel[0]["source"] == "unknown" and sel[0]["costs"] is None

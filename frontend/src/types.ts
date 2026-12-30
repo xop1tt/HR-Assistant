@@ -184,9 +184,9 @@ export interface AIUsage {
   month: string; total: Omit<AIUsageRow, 'key'>
   by_model: AIUsageRow[]; by_task: AIUsageRow[]; by_user: AIUsageRow[]; by_day: AIUsageRow[]
 }
-export interface AIPricingRequest { id: string; label: string; tokens_in: number; tokens_out: number }
+export interface AIPricingRequest { id: string; tokens_in: number; tokens_out: number }
 export interface AIPricingModel {
-  model: string; provider?: string; note?: string; in: number; out: number; url?: string
+  model: string; provider?: string; in: number; out: number; url?: string
   role?: AIRole; source?: 'entered' | 'reference' | 'unknown'; costs: Record<string, number> | null
 }
 export interface AIPricing {

@@ -157,7 +157,7 @@ const ROUTES: Record<string, Handler> = {
   'GET /ai/budget': () => db.budget,
   'GET /ai/pricing': () => ({
     checked: '2026-12-30', approximate: true, preset: 'economy', analysis_role: 'fast',
-    requests: [{ id: 'analyze', label: 'Анализ одного резюме', tokens_in: 2500, tokens_out: 1200 }],
+    requests: [{ id: 'analyze', tokens_in: 2500, tokens_out: 1200 }],
     reference: [{ model: 'GigaChat-2', provider: 'GigaChat', in: 65, out: 65, url: 'https://developers.sber.ru', costs: { analyze: 0.24 } }],
     selected: [],
   }),

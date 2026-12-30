@@ -226,7 +226,7 @@ export function AISettings({ view, onClose }: { view: 'models' | 'limits'; onClo
         <h2>{tr('Примерная стоимость запроса')}</h2>
         <p className="muted small">{tr`Приблизительно, для порядка величины. Цены сверены ${new Date(pricing.checked).toLocaleDateString(LOCALE)}.`}</p>
         {pricing.selected.length > 0 && <table className="users">
-          <TableHead><th>{tr('Ваша модель')}</th>{pricing.requests.map((q) => <th key={q.id}>{REQ_LABEL[q.id] ?? q.label}</th>)}</TableHead>
+          <TableHead><th>{tr('Ваша модель')}</th>{pricing.requests.map((q) => <th key={q.id}>{REQ_LABEL[q.id] ?? q.id}</th>)}</TableHead>
           <tbody>{pricing.selected.map((m) => (
             <tr key={m.model}>
               <td className="mono small">{m.model}{m.role === pricing.analysis_role ? tr(' · анализ') : ''}{m.source === 'reference' ? tr(' · по ориентиру') : ''}</td>
@@ -236,7 +236,7 @@ export function AISettings({ view, onClose }: { view: 'models' | 'limits'; onClo
         </table>}
         <p className="muted small">{tr('Ориентир по провайдерам:')}</p>
         <table className="users">
-          <TableHead><th>{tr('Провайдер')}</th><th>{tr('Модель')}</th>{pricing.requests.map((q) => <th key={q.id}>{REQ_LABEL[q.id] ?? q.label}</th>)}</TableHead>
+          <TableHead><th>{tr('Провайдер')}</th><th>{tr('Модель')}</th>{pricing.requests.map((q) => <th key={q.id}>{REQ_LABEL[q.id] ?? q.id}</th>)}</TableHead>
           <tbody>{pricing.reference.map((m) => (
             <tr key={m.model}>
               <td>{m.provider}</td>
