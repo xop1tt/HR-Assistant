@@ -51,6 +51,8 @@
     "no-underscore-dangle": ["error", { "allow": ["__HRA_DESKTOP__", "__HRA_TITLEBAR__", "__HRA_LOOK__", "__hraTitlebar", "__hraDesktopState", "__hraDesktopOpen", "__hraDesktopKey"] }]
   },
   "overrides": [
-    { "files": ["frontend/scripts/**"], "env": { "node": true, "browser": false }, "rules": { "no-console": "off" } }
+    { "files": ["frontend/scripts/**"], "env": { "node": true, "browser": false }, "rules": { "no-console": "off" } },
+    // Тесты: копии данных мелкие, а подключение матчеров — импорт ради действия.
+    { "files": ["frontend/tests/**"], "rules": { "oxc/no-map-spread": "off", "import/no-unassigned-import": "off" } }
   ]
 }

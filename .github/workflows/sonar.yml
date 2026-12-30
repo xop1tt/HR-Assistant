@@ -36,8 +36,20 @@ jobs:
         run: pytest -q --cov=app --cov-branch --cov-report=xml:../coverage.xml
       # В отчёте пути от backend/, а Sonar ищет файлы от корня репозитория.
       - run: sed -i -E 's#<source>.*</source>#<source>backend/app</source>#' coverage.xml
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: "22", cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - working-directory: frontend
+        run: |
+          npm ci --ignore-scripts
+          npm run test:coverage
+          sed 's#^SF:#SF:frontend/#' coverage/lcov.info > ../frontend-lcov.info
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: sonar-coverage, path: coverage.xml, retention-days: 1 }
+        with:
+          name: sonar-coverage
+          path: |
+            coverage.xml
+            frontend-lcov.info
+          retention-days: 1
 
   scan:
     needs: coverage
