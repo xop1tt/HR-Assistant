@@ -11,7 +11,6 @@
 [![SonarQube Cloud](https://sonarcloud.io/api/project_badges/measure?project=xop1tt_HR-Assistant&metric=alert_status)](https://sonarcloud.io/project/overview?id=xop1tt_HR-Assistant)
 [![Codacy](https://app.codacy.com/project/badge/Grade/1e5ed47c85f54ed3bf9a74c0c7096a28)](https://app.codacy.com/gh/xop1tt/HR-Assistant/dashboard)
 [![CodeFactor](https://www.codefactor.io/repository/github/xop1tt/hr-assistant/badge/beta)](https://www.codefactor.io/repository/github/xop1tt/hr-assistant)
-[![DeepSource](https://app.deepsource.com/gh/xop1tt/HR-Assistant.svg/?label=active+issues&show_trend=false)](https://app.deepsource.com/gh/xop1tt/HR-Assistant)
 [![Лицензия: AGPL-3.0](https://img.shields.io/badge/%D0%BB%D0%B8%D1%86%D0%B5%D0%BD%D0%B7%D0%B8%D1%8F-AGPL--3.0-blue)](LICENSE)
 
 ![Список кандидатов с баллами и выводом ИИ](.github/screenshot.png)
