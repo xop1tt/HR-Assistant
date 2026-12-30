@@ -34,13 +34,17 @@ class Recruiter(HttpUser):
         self.client.headers["X-Requested-With"] = "hra"
         email = f"load-{uuid.uuid4().hex}@example.com"
         self.client.post("/api/auth/register", name="регистрация", json={
-            "organization": "Нагрузка", "name": "Рекрутер", "email": email, "password": f"Aa1-{uuid.uuid4().hex}"})
+            "organization": "Нагрузка", "name": "Рекрутер", "email": email, "password": uuid.uuid4().hex})
         self.vacancy = self.client.post("/api/vacancies", name="POST /vacancies", json={
             "title": "Разработчик", "description": "", "requirements": [
                 {"text": "Коммерческая разработка на Python", "kind": "must"}, {"text": "PostgreSQL", "kind": "nice"}]}).json()["id"]
         files = [("files", (f"{n}.txt", resume(n), "text/plain")) for n in range(RESUMES)]
         started = time.monotonic()
-        self.client.post(f"/api/vacancies/{self.vacancy}/candidates", files=files, name="загрузка резюме")
+        with self.client.post(f"/api/vacancies/{self.vacancy}/candidates", files=files, name="загрузка резюме",
+                              catch_response=True) as r:
+            # Непринятое резюме сервер называет в errors, а отвечает всё равно 201: без сверки нагрузка тихо стала бы меньше.
+            if r.ok and len(r.json()["candidates"]) != RESUMES:
+                r.failure(f"принято не всё: {r.json()['errors']}")
         self.candidates = self._wait_analysis(started)
 
     def _wait_analysis(self, started: float) -> list[str]:

@@ -5,14 +5,16 @@
 """
 import logging
 import re
+import traceback
 import uuid
+from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import text
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy import event, func, select, text
+from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from app.config import get_settings
-from app.db import Base, SessionLocal, close_session, engine, is_postgres, set_org
+from app.db import Base, SessionLocal, _strip_values, close_session, engine, is_postgres, make_engine, set_org
 from app.security import login_limiter
 from app.services import analysis
 from tests.conftest import PASSWORD, first
@@ -234,7 +236,7 @@ NO_RLS = {"organizations", "users", "auth_sessions", "invites", "jobs"}
 
 @pytest.mark.skipif(engine.dialect.name != "postgresql", reason="нужен PostgreSQL")
 def test_rls_covers_every_tenant_table(client, new_client, victim):
-    tables = {t.name for t in Base.metadata.sorted_tables} - NO_RLS
+    tables = {t.name: t for t in Base.metadata.sorted_tables if t.name not in NO_RLS}
     other = new_client(org="Чужая").get("/api/auth/me").json()["organization_id"]
     client.put("/api/ai/settings", json={"preset": "economy"})
     db = SessionLocal()
@@ -244,13 +246,13 @@ def test_rls_covers_every_tenant_table(client, new_client, victim):
         assert {t for t in tables if not flags.get(t)} == set()
         bypass = db.execute(text("select rolsuper or rolbypassrls from pg_roles where rolname = current_user")).scalar()
         assert bypass is False
-        for t in sorted(tables):
-            count = text(f"select count(*) from {t} where organization_id = :org")
+        for t, table in tables.items():
+            count = select(func.count()).select_from(table).where(table.c.organization_id == victim["org"])
             set_org(db, victim["org"])
-            assert db.execute(count, {"org": victim["org"]}).scalar() > 0, f"{t}: нет строк, проверять нечего"
+            assert db.scalar(count) > 0, f"{t}: нет строк, проверять нечего"
             for stranger in (other, "", "' or '1'='1"):
                 set_org(db, stranger)
-                assert db.execute(count, {"org": victim["org"]}).scalar() == 0, f"{t}: строки видны чужой организации"
+                assert db.scalar(count) == 0, f"{t}: строки видны чужой организации"
     finally:
         db.rollback()
         close_session(db)
@@ -273,6 +275,38 @@ def test_database_errors_do_not_show_personal_data():
     with SessionLocal() as db, pytest.raises(DBAPIError) as failed:
         db.execute(text("INSERT INTO no_such_table VALUES (:resume)"), {"resume": "Королёв +7 916 000-00-67"})
     assert "no_such_table" in str(failed.value) and "Королёв" not in str(failed.value)
+
+
+@pytest.mark.parametrize(("sqlstate", "shown"), [
+    ("23505", "(PgError) duplicate key"), ("22P02", "(PgError) PgError"), (None, "(PgError) duplicate key, DETAIL: Королёв"),
+])
+def test_server_details_are_cut_from_errors(sqlstate, shown):
+    """То же без PostgreSQL. Ошибки самого драйвера (нет ответа сервера) не меняются: в них нет данных."""
+    class PgError(Exception):
+        diag = SimpleNamespace(sqlstate=sqlstate, message_primary=sqlstate and "duplicate key")
+
+    pg = make_engine("postgresql+psycopg://nobody@localhost/none")  # подключения не происходит
+    assert event.contains(pg, "handle_error", _strip_values)
+    text_of = "duplicate key, DETAIL: Королёв"
+    context = SimpleNamespace(original_exception=PgError(text_of), sqlalchemy_exception=Exception(f"(PgError) {text_of}"))
+    _strip_values(context)
+    assert str(context.sqlalchemy_exception) == shown
+    _strip_values(SimpleNamespace(original_exception=PgError(text_of), sqlalchemy_exception=None))
+
+
+def test_constraint_errors_do_not_show_the_row(client):
+    """PostgreSQL дописывает к ошибке DETAIL со значениями строки, и hide_parameters их не прячет."""
+    org = client.get("/api/auth/me").json()["organization_id"]
+    table = Base.metadata.tables["users"]
+    row = {"organization_id": org, "email": f"tayna-{uuid.uuid4().hex}@example.com", "name": "Королёв"}
+    for bad in ({}, {"password_hash": None}):  # второй раз та же почта; пустой обязательный столбец
+        with SessionLocal() as db:
+            db.execute(table.insert().values(id=uuid.uuid4().hex, password_hash="", **row))
+            with pytest.raises(IntegrityError) as failed:
+                db.execute(table.insert().values({"id": uuid.uuid4().hex, "password_hash": "", **row, **bad}))
+            shown = "".join(traceback.format_exception(failed.value))
+        assert "Королёв" not in shown and "tayna-" not in shown
+        assert "users" in str(failed.value)  # что именно сломалось, из журнала по-прежнему видно
 
 
 @pytest.mark.parametrize("field", ["title", "description", "requirement"])

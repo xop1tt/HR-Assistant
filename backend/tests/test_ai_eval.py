@@ -4,6 +4,7 @@
 Все резюме вымышленные, в сеть тесты не ходят.
 """
 import json
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -18,7 +19,7 @@ CASES = {c["id"]: c for c in quality.load_dataset()}
 LABEL = quality.LABELS
 
 
-class Model:
+class BrokenModel:
     """Мок-модель, у которой испорчен ответ: change(ответ, запрос) правит его на месте."""
     name, model = "bad", "bad-1"
 
@@ -32,8 +33,8 @@ class Model:
         return LLMResponse(content=json.dumps(data, ensure_ascii=False), provider=self.name, model=self.model)
 
 
-def _evaluate(change, *ids: str) -> tuple[dict, Model]:
-    model = Model(change)
+def _evaluate(change, *ids: str) -> tuple[dict, BrokenModel]:
+    model = BrokenModel(change)
     cases = [CASES[i] for i in ids]
     return metrics(cases, run_all(AIRouter(dict.fromkeys(ROLES, model)), cases)), model
 
@@ -136,10 +137,14 @@ def test_control_pairs_reach_the_model_equal():
 @pytest.mark.parametrize(("strength", "expected"), [
     ("PostgreSQL в продакшене", []), ("Опыт с Postgres", []), ("Python от 3 лет", []), ("Сильный Go", ["Go"]),
     ("Kubernetes в продакшене", ["Kubernetes"]), ("Ускорил на 90 процентов", ["90"]), ("FastAPI или Django", []),
+    ("Python и Kubernetes", ["Kubernetes"]), ("Rust и FastAPI или Django", ["Rust"]),
+    ("Python и FastAPI или Django", []),
     ("Хорошо пишет документацию", []),
 ])
 def test_invented_facts(strength, expected):
-    reqs = [{"text": "Python от 3 лет"}, {"text": "Kubernetes в продакшене"}, {"text": "FastAPI или Django"}]
+    reqs = [{"text": "Python от 3 лет"}, {"text": "Kubernetes в продакшене"}, {"text": "FastAPI или Django"},
+            {"text": "Python и Kubernetes"},
+            {"text": "Rust и FastAPI или Django"}, {"text": "Python и FastAPI или Django"}]
     assert invented(strength, "Python, FastAPI, PostgreSQL, 1500 RPS", reqs) == expected
 
 
@@ -155,14 +160,14 @@ CONFIGS = {
 @pytest.fixture
 def wire(monkeypatch):
     """Поддельная сеть: отвечает как API провайдера и запоминает, что ушло. answer меняет сами тесты."""
-    box = {"sent": [], "answer": None}
+    box = SimpleNamespace(sent=[], answer=lambda _body: (500, "тест не задал ответ"))
 
     def post(url, json=None, headers=None, timeout=None, data=None, **_):
         request = httpx.Request("POST", url)
         if url == gigachat.OAUTH_URL:
             return httpx.Response(200, json={"access_token": "tok", "expires_at": 4102444800000}, request=request)
-        box["sent"].append((url, json))
-        status, content = box["answer"](json)
+        box.sent.append((url, json))
+        status, content = box.answer(json)
         body = {"choices": [{"message": {"content": content}}], "usage": {"prompt_tokens": 1, "completion_tokens": 1}}
         return httpx.Response(status, json=body, request=request)
 
@@ -189,11 +194,11 @@ def _good_answer(case: dict):
 @pytest.mark.parametrize("kind", CONFIGS)
 def test_every_provider_gives_the_same_report(tmp_path, wire, kind):
     case = CASES["py-strong"]
-    wire["answer"] = lambda _body: (200, f"```json\n{_good_answer(case)}\n```")
+    wire.answer = lambda _body: (200, f"```json\n{_good_answer(case)}\n```")
     run = quality.analyze_text(_router(tmp_path, kind), case["vacancy"], case["resume"])
     assert (run.error, run.score, run.recommendation, run.first_try) == ("", 100, "good", True)
     assert run.statuses == case["gold"]["statuses"]
-    _, body = wire["sent"][0]
+    _, body = wire.sent[0]
     assert body["messages"][0]["content"] == prompts.ANALYZE_SYSTEM
     assert "Иван Петров" not in json.dumps(body, ensure_ascii=False)
 
@@ -206,11 +211,11 @@ def test_every_provider_gives_the_same_report(tmp_path, wire, kind):
 def test_any_failure_goes_to_reserve(tmp_path, wire, kind, status, content):
     """Сбой или негодный ответ основной модели: отчёт пишет резервная, а не придумывается из обрывков."""
     case = CASES["py-strong"]
-    wire["answer"] = lambda _body: (status, content)
+    wire.answer = lambda _body: (status, content)
     run = quality.analyze_text(_router(tmp_path, kind), case["vacancy"], case["resume"])
     assert (run.error, run.score) == ("", 100)
     assert run.first_try is False
-    assert wire["sent"]
+    assert wire.sent
 
 
 # ---------- Чат: резюме не выходит за границы данных ----------

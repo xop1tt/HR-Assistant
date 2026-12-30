@@ -49,14 +49,15 @@ jobs:
         # любая находка, кроме разобранных там, — ошибка.
         run: |
           zap="$RUNNER_TEMP/reports/zap"
-          $COMPOSE exec -T api python -c "import json; from app.main import app; print(json.dumps(app.openapi()))" > openapi.json
-          python3 ../scripts/zap_target.py prepare "$BASE" openapi.json "$zap"
+          mkdir -p "$zap"
+          $COMPOSE exec -T api python -c "import json; from app.main import app; print(json.dumps(app.openapi()))" > "$zap/openapi.json"
+          (cd "$zap" && python3 "$GITHUB_WORKSPACE/scripts/zap_target.py" prepare "$BASE")
           chmod -R a+rwX "$zap"
           docker run --rm --network host -v "$zap:/zap/wrk" "$ZAP" \
-            zap-baseline.py -t "$BASE" -I -J ui.json -r ui.html -z -silent
+            zap-baseline.py -t "$BASE" -I -J ui.json -r ui.html -z "-silent -configfile /zap/wrk/zap.conf"
           docker run --rm --network host -v "$zap:/zap/wrk" "$ZAP" \
             zap-api-scan.py -t api.json -f openapi -O "$BASE" -T 10 -I -J api-report.json -r api.html -z "-silent -configfile /zap/wrk/zap.conf"
-          python3 ../scripts/zap_target.py verify "$BASE" "$zap" ui.json api-report.json
+          (cd "$zap" && python3 "$GITHUB_WORKSPACE/scripts/zap_target.py" verify "$BASE")
       - name: Отчёты ZAP и нагрузки
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

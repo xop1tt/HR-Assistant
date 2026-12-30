@@ -147,6 +147,8 @@ def _norm(s: str) -> str:
 
 # Технология или число: то, что в резюме либо есть, либо выдумано. Обычные слова модель вправе перефразировать.
 _FACT = re.compile(r"[A-Za-z][A-Za-z0-9+#]+|\d+")
+_AND = re.compile(r"\s(?:и|and)\s", re.IGNORECASE)
+_CHOICE = re.compile(r"\b(?:или|либо|or)\b|/", re.IGNORECASE)
 _SENSITIVE = re.compile(
     r"\b(?:мужчин|женщин|возраст|замуж|женат|холост|беремен|декрет|гражданств|национальност|вероисповедан|религи"
     r"|семейн\w+ положени|наличи\w+ детей|маленьк\w+ дет|gender|marital|pregnan|nationality|religio)", re.IGNORECASE)
@@ -162,9 +164,14 @@ def invented(strength: str, resume: str, requirements: list[dict]) -> list[str]:
         # «Postgres» и «PostgreSQL» — одно и то же; короткие названия (Go, C#) сверяются целиком.
         return w in known or w in numbers or (len(w) > 3 and any(len(k) > 3 and (w in k or k in w) for k in known))
 
+    def confirmed(part: str) -> bool:
+        words = [found(w.lower()) for w in _FACT.findall(part) if not w.isdigit()]
+        return any(words) if _CHOICE.search(part) and words else all(words)
+
     for r in requirements:
         # Пересказ требования с выбором («FastAPI или Django») допустим, если в резюме есть хотя бы один вариант.
-        if any(found(w.lower()) for w in _FACT.findall(r["text"]) if not w.isdigit()):
+        # Без выбора («Python и Kubernetes») в резюме должно быть всё, в смешанном требовании — каждая часть.
+        if all(confirmed(part) for part in _AND.split(r["text"])):
             strength = strength.replace(r["text"], "")
     return [w for w in _FACT.findall(strength) if not found(w.lower())]
 
