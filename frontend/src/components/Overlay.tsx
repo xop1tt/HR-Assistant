@@ -1,5 +1,6 @@
 import { tr } from '../i18n'
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useLater } from '../later'
 
 // Общие слои интерфейса: окно поверх страницы (Sheet), подтверждения и короткие уведомления.
 // Заменяют браузерные alert/confirm: те выглядят чужеродно и в настольной программе блокируют окно.
@@ -90,6 +91,7 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
   const [ask, setAsk] = useState<(ConfirmOpts & { done: (v: boolean) => void }) | null>(null)
   const [toasts, setToasts] = useState<Toast[]>([])
   const seq = useRef(0)
+  const later = useLater()
 
   const confirm = useCallback<ConfirmFn>((o) => new Promise((done) => setAsk({ ...o, done })), [])
   const close = (v: boolean) => { ask?.done(v); setAsk(null) }
@@ -99,8 +101,8 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
     const id = ++seq.current
     setToasts((t) => [...t.slice(-3), { id, text, kind }])
     // Ошибки висят, пока их не закроют: их нужно успеть прочитать.
-    if (kind !== 'error') setTimeout(() => drop(id), 4500)
-  }, [drop])
+    if (kind !== 'error') later(() => drop(id), 4500)
+  }, [drop, later])
 
   return (
     <ConfirmCtx.Provider value={confirm}>
