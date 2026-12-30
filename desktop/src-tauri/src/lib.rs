@@ -72,6 +72,8 @@ mod crashes;
 mod engine;
 mod i18n;
 pub mod policy;
+#[cfg(test)]
+mod testing;
 
 /// Манифесты каналов публикует workflow «Update manifests».
 const MANIFEST_URL: &str = "https://xop1tt.github.io/HR-Assistant/updates/desktop/{channel}.json";
@@ -2089,6 +2091,7 @@ pub fn run() {
 mod tests {
     use super::*;
     use semver_like::Version;
+    use testing::{chunked, response, serve, temp_dir};
 
     fn v(s: &str) -> Version {
         Version::parse(s).unwrap()
@@ -2389,5 +2392,151 @@ mod tests {
             engine::hex(&Sha256::digest(b"abc")),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
+    }
+
+    fn block<T>(f: impl std::future::Future<Output = T>) -> T {
+        ensure_crypto();
+        tauri::async_runtime::block_on(f)
+    }
+
+    fn client() -> reqwest::Client {
+        ensure_crypto();
+        reqwest::Client::builder().no_proxy().build().unwrap()
+    }
+
+    const FILE: &[u8] = b"installer";
+
+    fn file_asset(url: &str, body: &[u8]) -> Asset {
+        asset(url, &engine::hex(&Sha256::digest(body)), body.len() as u64)
+    }
+
+    #[test]
+    fn verified_download_replaces_older_versions() {
+        let dir = temp_dir("download");
+        fs::write(dir.join("old-setup.exe"), b"old").unwrap();
+        let server = serve(vec![response(200, FILE)]);
+        let mut seen = vec![];
+        let path = block(download_verified(
+            &client(),
+            &file_asset(&server.base, FILE),
+            &dir,
+            "setup.exe",
+            |done, total| seen.push((done, total)),
+        ))
+        .unwrap();
+        assert_eq!(path, dir.join("setup.exe"));
+        assert_eq!(fs::read(&path).unwrap(), FILE);
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        assert_eq!(seen.last(), Some(&(9, 9)));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Подменённый, лишний или оборванный файл не остаётся на диске: устанавливать его нельзя.
+    #[test]
+    fn wrong_download_is_deleted() {
+        let cases = [
+            (
+                response(200, b"installEr"),
+                "контрольная сумма SHA-256 не совпала",
+            ),
+            (
+                response(200, b"installer+"),
+                "размер файла не совпадает с манифестом",
+            ),
+            (
+                chunked(b"installer+"),
+                "файл больше, чем указано в манифесте",
+            ),
+            (chunked(b"instal"), "файл скачан не полностью"),
+            (response(404, b""), "404"),
+        ];
+        for (answer, expected) in cases {
+            let dir = temp_dir("download-wrong");
+            let server = serve(vec![answer]);
+            let error = block(download_verified(
+                &client(),
+                &file_asset(&server.base, FILE),
+                &dir,
+                "setup.exe",
+                |_, _| {},
+            ))
+            .unwrap_err();
+            assert!(error.contains(expected), "{error}");
+            assert_eq!(fs::read_dir(&dir).unwrap().count(), 0, "{expected}");
+            fs::remove_dir_all(&dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn manifest_is_read_with_limits() {
+        let good = br#"{"version":"0.8.0","platforms":{"windows-x86_64":{"url":"u","sha256":"s","size":1}}}"#;
+        let server = serve(vec![
+            response(200, good),
+            response(200, b"<html>"),
+            response(200, &vec![b' '; MAX_MANIFEST + 1]),
+            response(500, b""),
+        ]);
+        let get = || block(fetch_manifest(&client(), &server.base));
+        assert_eq!(get().unwrap().version, "0.8.0");
+        for expected in ["неверный манифест", "манифест слишком большой", "500"]
+        {
+            let error = get().map(|m| m.version).unwrap_err();
+            assert!(error.contains(expected), "{error}");
+        }
+    }
+
+    #[test]
+    fn network_error_names_its_cause() {
+        let error = block(client().get("http://127.0.0.1:1/").send()).unwrap_err();
+        let text = describe(&error);
+        assert!(text.len() > error.to_string().len(), "{text}");
+        assert_eq!(text.matches(&error.to_string()).count(), 1, "{text}");
+    }
+
+    #[test]
+    fn settings_file_survives_restart_and_damage() {
+        let dir = temp_dir("settings");
+        let path = dir.join("нет такой папки").join("settings.json");
+        assert_eq!(load_settings(&path).server_url, "");
+        let saved = Settings {
+            server_url: "https://hr.example.com".into(),
+            channel: Channel::Beta,
+            ..Settings::default()
+        };
+        save_settings_file(&path, &saved).unwrap();
+        let read = load_settings(&path);
+        assert_eq!(read.server_url, saved.server_url);
+        assert_eq!(read.channel, Channel::Beta);
+        assert!(!path.with_extension("json.tmp").exists());
+        fs::write(&path, b"{\"server_url\":").unwrap();
+        assert_eq!(load_settings(&path).channel, Channel::Stable);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn same_origin_compares_scheme_host_and_port() {
+        let u = |s: &str| Url::parse(s).unwrap();
+        let base = u("https://hr.example.com/a");
+        assert!(same_origin(&base, &u("https://hr.example.com:443/b")));
+        for other in [
+            "http://hr.example.com/",
+            "https://hr.example.com:8443/",
+            "https://hr.example.com.evil.com/",
+        ] {
+            assert!(!same_origin(&base, &u(other)), "{other}");
+        }
+    }
+
+    #[test]
+    fn hidden_start_mark_works_once() {
+        let dir = temp_dir("hidden");
+        let mark = dir.join("start-hidden");
+        assert!(!take_start_hidden(&mark));
+        fs::write(&mark, now().to_string()).unwrap();
+        assert!(take_start_hidden(&mark));
+        assert!(!take_start_hidden(&mark));
+        fs::write(&mark, "не время").unwrap();
+        assert!(!take_start_hidden(&mark));
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

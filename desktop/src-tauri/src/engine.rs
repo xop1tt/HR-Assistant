@@ -108,8 +108,10 @@ pub fn log_tail(path: &Path) -> String {
     };
     let len = f.metadata().map_or(0, |m| m.len());
     let _ = f.seek(SeekFrom::Start(len.saturating_sub(2000)));
-    let mut s = String::new();
-    let _ = f.read_to_string(&mut s);
+    // Не read_to_string: начало куска может прийтись на середину русской буквы, и тогда не прочиталось бы ничего.
+    let mut bytes = Vec::new();
+    let _ = f.read_to_end(&mut bytes);
+    let s = String::from_utf8_lossy(&bytes);
     let lines: Vec<&str> = s.lines().filter(|l| !l.trim().is_empty()).collect();
     lines[lines.len().saturating_sub(6)..].join("\n")
 }
@@ -288,6 +290,7 @@ pub async fn wait_ready(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::{response, serve, temp_dir};
 
     #[test]
     fn sqlite_url_uses_forward_slashes() {
@@ -345,5 +348,84 @@ mod tests {
     #[test]
     fn tokens_differ() {
         assert_ne!(random_hex(32).unwrap(), random_hex(32).unwrap());
+    }
+
+    #[test]
+    fn damaged_secret_key_is_replaced() {
+        let dir = temp_dir("key-damaged");
+        fs::write(dir.join("secret.key"), "abc").unwrap();
+        let key = secret_key(&dir).unwrap();
+        assert_eq!(key.len(), 64);
+        assert_eq!(fs::read_to_string(dir.join("secret.key")).unwrap(), key);
+        fs::remove_dir_all(&dir).unwrap();
+        // Папки нет: ошибка для пользователя, а не паника.
+        assert!(secret_key(&dir)
+            .unwrap_err()
+            .starts_with("не удалось сохранить ключ"));
+    }
+
+    #[test]
+    fn log_tail_reads_russian_log_from_any_byte() {
+        let dir = temp_dir("tail");
+        let path = dir.join("engine.log");
+        assert_eq!(log_tail(&path), "");
+        // Русская буква — два байта: при одной из двух длин кусок начинается с её середины.
+        for start in ["", "x"] {
+            let lines: Vec<String> = (1..=8).map(|i| format!("строка {i}\n\n")).collect();
+            let text = format!("{start}{}\n{}", "ы".repeat(3000), lines.concat());
+            fs::write(&path, text).unwrap();
+            let tail = log_tail(&path);
+            assert_eq!(tail.lines().count(), 6, "{tail}");
+            assert!(tail.starts_with("строка 3") && tail.ends_with("строка 8"));
+        }
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn login_url_and_stop() {
+        let mut cmd = if cfg!(windows) {
+            let mut c = Command::new("cmd");
+            c.args(["/C", "pause"]);
+            c
+        } else {
+            Command::new("cat")
+        };
+        let child = cmd
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut running = Running {
+            child,
+            base: "http://127.0.0.1:5000".into(),
+            token: "t1".into(),
+        };
+        assert_eq!(
+            running.login_url(),
+            "http://127.0.0.1:5000/api/auth/local?token=t1"
+        );
+        assert!(running.child.try_wait().unwrap().is_none());
+        running.stop();
+        assert!(running.child.try_wait().unwrap().is_some());
+    }
+
+    #[test]
+    fn waits_until_engine_is_ready() {
+        // Порт уже открыт, но база ещё создаётся: 503 — не готовность.
+        let server = serve(vec![
+            response(503, b""),
+            response(200, br#"{"status":"ok"}"#),
+        ]);
+        tauri::async_runtime::block_on(wait_ready(&server.base, || None)).unwrap();
+        assert_eq!(server.paths(), ["/api/health", "/api/health"]);
+    }
+
+    #[test]
+    fn engine_that_died_is_reported_at_once() {
+        let e = tauri::async_runtime::block_on(wait_ready("http://127.0.0.1:1", || {
+            Some("exit code: 3".into())
+        }))
+        .unwrap_err();
+        assert_eq!(e, "движок завершился при запуске (exit code: 3)");
     }
 }

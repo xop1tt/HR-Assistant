@@ -158,6 +158,48 @@ mod tests {
     }
 
     #[test]
+    fn panic_leaves_a_report_without_its_text() {
+        let dir = crate::testing::temp_dir("panic");
+        let reports = super::dir(&dir);
+        install_hook(reports.clone(), "0.7.0".into());
+        let line = line!() + 1;
+        let _ = std::thread::spawn(|| panic!("резюме Иванова не открылось")).join();
+        // Обработчик один на процесс: возвращаем прежний, чтобы не писать отчёты из соседних тестов.
+        let _ = std::panic::take_hook();
+        let found = list(&reports);
+        let frame = format!("src/crashes.rs:{line}");
+        let ours = found
+            .iter()
+            .find(|r| r["frames"][0].as_str().is_some_and(|f| f.ends_with(&frame)))
+            .expect("отчёта о панике нет");
+        assert_eq!(ours["version"], "0.7.0");
+        assert_eq!(ours["type"], "panic");
+        assert!(!ours.to_string().contains("Иванова"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn list_is_short_and_skips_huge_files() {
+        let dir = crate::testing::temp_dir("crash-list");
+        for i in 0..7 {
+            fs::write(
+                dir.join(format!("crash-{i}.json")),
+                format!("{{\"n\":{i}}}"),
+            )
+            .unwrap();
+        }
+        let huge = format!(
+            "\"{}\"",
+            "x".repeat(usize::try_from(MAX_BYTES).unwrap() + 1)
+        );
+        fs::write(dir.join("crash-huge.json"), huge).unwrap();
+        let found = list(&dir);
+        assert_eq!(found.len(), MAX_REPORTS);
+        assert!(found.iter().all(|r| r["n"].is_u64()));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn list_and_clear_touch_only_reports() {
         let dir = std::env::temp_dir().join(format!("hra-crashes-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
