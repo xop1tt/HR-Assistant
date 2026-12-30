@@ -48,6 +48,7 @@ pip install pre-commit && pre-commit install   # gitleaks и базовые пр
 | `pytest` в `backend/`: API, подсчёт балла, обезличивание, права, безопасность (база SQLite) | `backend` | каждый pull request |
 | `npm test` в `frontend/`: экраны целиком в jsdom с сервером в памяти, и сборка со строгим `tsc` | `frontend` | каждый pull request |
 | те же тесты на PostgreSQL, с миграциями и Row Level Security | `backend-postgres` | после слияния в `beta` и перед релизом в `main` |
+| `npm run visual` в `frontend/`: главные экраны в Chromium, доступность (axe) и снимки для [Argos](https://app.argos-ci.com/xop1tt/HR-Assistant) | `screens` | pull request с изменениями в `frontend/`, не обязателен |
 | `cargo test` в `desktop/src-tauri/` и сборка движка для Windows | `desktop`, `engine` | так же |
 | весь стенд в Docker, `scripts/smoke_test.py` | `stack` | так же |
 | фаззинг разбора резюме | `fuzz` | раз в неделю и перед релизом в `main` |

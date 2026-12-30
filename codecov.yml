@@ -1,0 +1,12 @@
+# Codecov: https://app.codecov.io/gh/xop1tt/HR-Assistant (отчёты отправляет workflow Sonar, job codecov).
+# Только подсказка в PR: порог покрытия задан в quality.yml и frontend/vite.config.ts.
+coverage:
+  status:
+    project: { default: { informational: true } }
+    patch: { default: { informational: true } }
+comment:
+  layout: "diff, flags, files"
+  require_changes: true   # нет разницы в покрытии — нет комментария
+flags:
+  backend: { paths: [backend/, scripts/, desktop/engine/] }
+  frontend: { paths: [frontend/, desktop/ui/] }
