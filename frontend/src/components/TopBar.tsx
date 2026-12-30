@@ -1,4 +1,5 @@
 import { tr } from '../i18n'
+import { keyed } from '../keys'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import type { AIBudget, CandidateListItem, Today, User, VacancySummary } from '../types'
@@ -7,12 +8,13 @@ import { candName, plural } from '../ui'
 import { Icon, type IconName } from './Icon'
 import { MenuButton, useDialogFocus } from './Overlay'
 import { usePrefs } from './Appearance'
+import { noop } from '../noop'
 
 const SOURCE_URL = 'https://github.com/xop1tt/HR-Assistant'
 export type Crumb = { label: string; to?: Route }
 
 export const SOURCE_LINK = SOURCE_URL
-export const initials = (s: string) => s.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((x) => x[0]!.toUpperCase()).join('') || '?'
+export const initials = (s: string) => s.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((x) => x.charAt(0).toUpperCase()).join('') || '?'
 
 // Поиск и команды — по центру заголовка окна (TitleBar.tsx). Ctrl+K открывает его с любой страницы.
 export function SearchBox({ user, vacancies, go, onNewVacancy, onChangePassword }: {
@@ -38,6 +40,12 @@ export function SearchBox({ user, vacancies, go, onNewVacancy, onChangePassword 
   )
 }
 
+function CrumbItem({ crumb, last, go }: { crumb: Crumb; last: boolean; go: (r: Route) => void }) {
+  const { to, label } = crumb
+  if (to && !last) return <button onClick={() => go(to)}>{label}</button>
+  return <span className="cur" aria-current={last ? 'page' : undefined}>{label}</span>
+}
+
 // Полоса над страницей: где я (хлебные крошки). Крошек нет — нет и полосы: разделу хватает своего заголовка.
 export function TopBar({ crumbs, go }: { crumbs: Crumb[]; go: (r: Route) => void }) {
   if (!crumbs.length) return null
@@ -45,11 +53,7 @@ export function TopBar({ crumbs, go }: { crumbs: Crumb[]; go: (r: Route) => void
     <header className="topbar no-print">
       <nav className="crumbs" aria-label={tr('Вы здесь')}>
         <ol>
-          {crumbs.map((c, i) => (
-            <li key={i}>{c.to && i < crumbs.length - 1
-              ? <button onClick={() => go(c.to!)}>{c.label}</button>
-              : <span className="cur" aria-current={i === crumbs.length - 1 ? 'page' : undefined}>{c.label}</span>}</li>
-          ))}
+          {keyed(crumbs, (c) => c.label).map(({ key, item }) => <li key={key}><CrumbItem crumb={item} last={item === crumbs.at(-1)} go={go} /></li>)}
         </ol>
       </nav>
     </header>
@@ -66,12 +70,12 @@ export function Notifications({ go, admin }: { go: (r: Route) => void; admin: bo
   const [budget, setBudget] = useState<AIBudget | null>(null)
   useEffect(() => {
     const load = () => {
-      api.today().then(setToday).catch(() => {})
-      api.aiBudget().then(setBudget).catch(() => {})
+      api.today().then(setToday).catch(noop)
+      api.aiBudget().then(setBudget).catch(noop)
     }
     load()
-    const t = setInterval(load, 60000)
-    return () => clearInterval(t)
+    const timer = setInterval(load, 60000)
+    return () => clearInterval(timer)
   }, [])
   const notes: Note[] = []
   if (budget?.exceeded) notes.push({ id: 'budget-over', n: 1, icon: 'alert', tone: 'ni-bad', title: tr('Бюджет на ИИ исчерпан'), text: tr('Новые резюме не анализируются до следующего месяца или увеличения бюджета.'), to: { page: 'settings', section: 'ai-limits' } })
@@ -87,11 +91,11 @@ export function Notifications({ go, admin }: { go: (r: Route) => void; admin: bo
   const seen = prefs.ui.seen_notes ?? {}
   const fresh = ready && notes.some((n) => n.tone !== 'ni-info' && n.n > (seen[n.id] ?? 0))
   // Что решено или уменьшилось, забываем: если станет больше снова, это уже новое уведомление.
-  const loaded = !!today && !!budget && ready
+  const loaded = Boolean(today) && Boolean(budget) && ready
   useEffect(() => {
     if (!loaded) return
     const now = new Map(notes.map((n) => [n.id, n.n]))
-    const next = Object.fromEntries(Object.entries(seen).filter(([id]) => now.has(id)).map(([id, n]) => [id, Math.min(n, now.get(id)!)]))
+    const next = Object.fromEntries(Object.entries(seen).filter(([id]) => now.has(id)).map(([id, n]) => [id, Math.min(n, now.get(id) ?? n)]))
     if (JSON.stringify(next) !== JSON.stringify(seen)) setUI({ seen_notes: next })
   }, [loaded, today, budget]) // eslint-disable-line react-hooks/exhaustive-deps
   const markSeen = () => { if (fresh) setUI({ seen_notes: Object.fromEntries(notes.map((n) => [n.id, n.n])) }) }
@@ -133,7 +137,7 @@ function CommandPalette({ user, vacancies, go, onNewVacancy, onChangePassword, o
   const admin = user.role === 'admin'
 
   const all = useMemo<Cmd[]>(() => {
-    const a: Cmd[] = [
+    const list: Cmd[] = [
       { id: 'new', group: tr('Действия'), label: tr('Новая вакансия'), icon: 'plus', run: onNewVacancy },
       { id: 'today', group: tr('Действия'), label: tr('Сегодня'), icon: 'home', run: () => go({ page: 'today' }) },
       { id: 'vac', group: tr('Действия'), label: tr('Все вакансии'), icon: 'brief', run: () => go({ page: 'vacancies' }) },
@@ -142,13 +146,13 @@ function CommandPalette({ user, vacancies, go, onNewVacancy, onChangePassword, o
       { id: 'look', group: tr('Действия'), label: tr('Внешний вид'), hint: tr('Настройки'), icon: 'palette', run: () => go({ page: 'settings', section: 'appearance' }) },
       { id: 'help', group: tr('Действия'), label: tr('Помощь'), hint: tr('Настройки'), icon: 'help', run: () => go({ page: 'settings', section: 'help' }) },
     ]
-    if (admin) a.push({ id: 'ai', group: tr('Действия'), label: tr('ИИ: провайдеры и модели'), hint: tr('Настройки'), icon: 'chip', run: () => go({ page: 'settings', section: 'ai' }) },
+    if (admin) list.push({ id: 'ai', group: tr('Действия'), label: tr('ИИ: провайдеры и модели'), hint: tr('Настройки'), icon: 'chip', run: () => go({ page: 'settings', section: 'ai' }) },
       { id: 'ai-limits', group: tr('Действия'), label: tr('ИИ: бюджеты и лимиты'), hint: tr('Настройки'), icon: 'wallet', run: () => go({ page: 'settings', section: 'ai-limits' }) })
-    if (admin && !user.local_mode) a.push({ id: 'users', group: tr('Действия'), label: tr('Пользователи'), hint: tr('Настройки'), icon: 'org', run: () => go({ page: 'settings', section: 'users' }) })
-    if (!user.local_mode) a.push({ id: 'pwd', group: tr('Действия'), label: tr('Сменить пароль'), icon: 'lock', run: onChangePassword })
-    for (const v of vacancies) a.push({ id: 'v' + v.id, group: tr('Вакансии'), label: v.title, hint: `${v.candidates_total} ${plural(v.candidates_total, 'резюме', 'резюме', 'резюме')}`, icon: 'brief', run: () => go({ page: 'vacancies', vacancyId: v.id }) })
-    for (const c of cands ?? []) a.push({ id: 'c' + c.id, group: tr('Кандидаты'), label: candName(c), hint: c.vacancy_title, icon: 'user', run: () => go({ page: 'vacancies', vacancyId: c.vacancy_id, candidateId: c.id }) })
-    return a
+    if (admin && !user.local_mode) list.push({ id: 'users', group: tr('Действия'), label: tr('Пользователи'), hint: tr('Настройки'), icon: 'org', run: () => go({ page: 'settings', section: 'users' }) })
+    if (!user.local_mode) list.push({ id: 'pwd', group: tr('Действия'), label: tr('Сменить пароль'), icon: 'lock', run: onChangePassword })
+    for (const v of vacancies) list.push({ id: `v${v.id}`, group: tr('Вакансии'), label: v.title, hint: `${v.candidates_total} ${plural(v.candidates_total, 'резюме', 'резюме', 'резюме')}`, icon: 'brief', run: () => go({ page: 'vacancies', vacancyId: v.id }) })
+    for (const c of cands ?? []) list.push({ id: `c${c.id}`, group: tr('Кандидаты'), label: candName(c), hint: c.vacancy_title, icon: 'user', run: () => go({ page: 'vacancies', vacancyId: c.vacancy_id, candidateId: c.id }) })
+    return list
   }, [vacancies, cands, admin, user.local_mode, go, onNewVacancy, onChangePassword])
 
   const needle = q.trim().toLowerCase()
@@ -184,9 +188,15 @@ function CommandPalette({ user, vacancies, go, onNewVacancy, onChangePassword, o
             </div>
           </li>)}
         </ul>
-        <div className="cmdk-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> {tr('выбор')}</span><span><kbd>Enter</kbd> {tr('открыть')}</span><span><kbd>Esc</kbd> {tr('закрыть')}</span>
-          {!needle && <span>{tr('кандидаты ищутся по имени')}</span>}</div>
+        <CommandHints searching={Boolean(needle)} />
       </div>
     </div>
+  )
+}
+
+function CommandHints({ searching }: { searching: boolean }) {
+  return (
+    <div className="cmdk-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> {tr('выбор')}</span><span><kbd>Enter</kbd> {tr('открыть')}</span><span><kbd>Esc</kbd> {tr('закрыть')}</span>
+      {!searching && <span>{tr('кандидаты ищутся по имени')}</span>}</div>
   )
 }

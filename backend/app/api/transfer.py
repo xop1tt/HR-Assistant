@@ -34,7 +34,7 @@ def start_transfer(body: TransferIn, c: Annotated[Ctx, Depends(admin_ctx)]):
 
 
 @router.get("/transfer")
-def transfer_status(c: Annotated[Ctx, Depends(admin_ctx)]):  # noqa: ARG001
+def transfer_status(_c: Annotated[Ctx, Depends(admin_ctx)]):
     return transfer.progress.snapshot()
 
 

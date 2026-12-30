@@ -4,6 +4,7 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 import pytest
 
+from tests.conftest import first
 from tests.fake_sources import FakeAPI
 
 
@@ -164,7 +165,7 @@ def test_revoked_token_disconnects(client, fake, fixture_text):
     fake.hh_access = "revoked-elsewhere"
     r = client.post(f"/api/vacancies/{v['id']}/sources/{src['id']}/search", json={"text": "python"})
     assert r.status_code == 409 and "заново" in r.json()["detail"]
-    s = next(x for x in client.get("/api/sources").json() if x["id"] == src["id"])
+    s = first(x for x in client.get("/api/sources").json() if x["id"] == src["id"])
     assert not s["connected"] and s["status"] == "error" and "заново" in s["status_error"]
 
 

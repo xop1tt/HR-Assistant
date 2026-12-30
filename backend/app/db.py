@@ -15,9 +15,9 @@ def make_engine(url: str):
         path = url.removeprefix("sqlite:///")
         if path and path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
-        engine = create_engine(url, connect_args={"check_same_thread": False, "timeout": 30})
+        sqlite_engine = create_engine(url, connect_args={"check_same_thread": False, "timeout": 30})
 
-        @event.listens_for(engine, "connect")
+        @event.listens_for(sqlite_engine, "connect")
         def _sqlite_pragmas(dbapi_conn, _record):
             # WAL: интерфейс читает, пока фоновая задача пишет (локальный режим настольной программы).
             cur = dbapi_conn.cursor()
@@ -27,14 +27,14 @@ def make_engine(url: str):
                 cur.execute("PRAGMA synchronous=NORMAL")
             cur.close()
 
-        @event.listens_for(engine, "savepoint")
+        @event.listens_for(sqlite_engine, "savepoint")
         def _sqlite_begin(conn, _name):
             # sqlite3 в Python сам начинает транзакцию только перед записью. Без неё первая точка сохранения
             # стала бы самой транзакцией: её фиксация записала бы данные, и общий откат их уже не отменил бы.
             if not conn.connection.dbapi_connection.in_transaction:
                 conn.exec_driver_sql("BEGIN")
 
-        return engine
+        return sqlite_engine
     return create_engine(url, pool_pre_ping=True)
 
 
@@ -49,7 +49,7 @@ def is_postgres(db: Session) -> bool:
 
 
 @event.listens_for(Session, "after_begin")
-def _apply_org(session: Session, transaction, connection) -> None:  # noqa: ARG001
+def _apply_org(session: Session, _transaction, connection) -> None:
     """В начале каждой транзакции выставить организацию для политик RLS.
 
     set_config(..., true) действует только до конца транзакции, поэтому значение

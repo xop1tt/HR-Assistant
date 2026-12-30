@@ -45,6 +45,6 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["--placeholder"]:
         print(json.dumps(placeholder(sys.argv[2]), indent=2))
         sys.exit(0)
-    data = json.loads(sys.stdin.buffer.read())
+    data = json.load(sys.stdin.buffer)
     for channel, tag in pick(data).items():
         print(channel, tag)

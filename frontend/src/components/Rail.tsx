@@ -33,7 +33,7 @@ export function Rail({ user, route, vacancyId, counts, collapsed, go, onLogout }
   collapsed: boolean; go: (r: Route) => void
   onLogout: () => void
 }) {
-  const inVacancy = route.page === 'vacancies' && !!route.vacancyId
+  const inVacancy = route.page === 'vacancies' && Boolean(route.vacancyId)
   const link = (icon: IconName, label: string, on: boolean, onClick: () => void, opts: { count?: number; disabled?: boolean; title?: string } = {}) => (
     <button className={on ? 'rail-link on' : 'rail-link'} aria-current={on ? 'page' : undefined} disabled={opts.disabled}
       title={collapsed ? label : opts.title} onClick={onClick}>

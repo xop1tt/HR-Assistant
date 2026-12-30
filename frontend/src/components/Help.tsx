@@ -5,6 +5,7 @@ import { ANSWERS, type AnswerId } from '../helpdesk'
 import { marks, search, snippet, type Doc } from '../helpSearch'
 import { PAGES, TARGETS, WHY } from '../helpTargets'
 import { tr } from '../i18n'
+import { keyed } from '../keys'
 import type { Route } from '../router'
 import type { User } from '../types'
 import { plural } from '../ui'
@@ -57,7 +58,7 @@ export function Help({ user, focus, go, query, onQuery, onJump }: {
   // Первый Esc очищает поиск, второй закрывает настройки. Обработчик свой, не React: окно ловит Esc раньше него.
   useEffect(() => {
     const el = input.current
-    if (!el || !query) return
+    if (!el || !query) return undefined
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onQuery('') } }
     el.addEventListener('keydown', esc)
     return () => el.removeEventListener('keydown', esc)
@@ -65,9 +66,9 @@ export function Help({ user, focus, go, query, onQuery, onJump }: {
 
   const list = (ids: AnswerId[], stems: string[]) => (
     <div className="help-list">
-      {ids.map((id) => {
+      {DOCS.filter((d) => ids.includes(d.id as AnswerId)).toSorted((a, b) => ids.indexOf(a.id as AnswerId) - ids.indexOf(b.id as AnswerId)).map((doc) => {
+        const id = doc.id as AnswerId
         const on = id === article
-        const doc = DOCS.find((d) => d.id === id)!
         return (
           <section key={id} id={`help-${id}`} className={on ? 'help-item on' : 'help-item'}>
             <h3><button type="button" className="help-q" aria-expanded={on} onClick={() => to(on ? (found ? undefined : topic?.id) : id, true)}>
@@ -123,7 +124,7 @@ export function Help({ user, focus, go, query, onQuery, onJump }: {
 }
 
 function Marked({ text, stems }: { text: string; stems: string[] }) {
-  return <>{marks(text, stems).map((m, i) => (m.hit ? <mark key={i}>{m.text}</mark> : m.text))}</>
+  return <>{keyed(marks(text, stems), (m) => m.text).map(({ key, item }) => (item.hit ? <mark key={key}>{item.text}</mark> : item.text))}</>
 }
 
 // ---------- Ответ ----------
@@ -132,26 +133,26 @@ function Body({ id, user, stems, go, onJump, onArticle }: {
 }) {
   // Почему часть ссылок не открыть: по одному разу на причину, под ответом.
   const why = new Set<string>()
-  const link = (to: string, label: string, key: number): ReactNode => {
+  const link = (to: string, label: string, key: string): ReactNode => {
     const text = <Marked text={label} stems={stems} />
     const ext = to.startsWith('wiki:') ? `${WIKI}/${encodeURIComponent(to.slice(5))}` : to === 'issues' ? `${SOURCE_LINK}/issues` : to === 'source' ? SOURCE_LINK : ''
     if (ext) return <a key={key} className="help-link" href={ext} target="_blank" rel="noreferrer">{text}<Icon name="external" /></a>
     let run: () => void
     if (to.startsWith('?')) run = () => onArticle(to.slice(1) as AnswerId)
-    else if (to.startsWith('page:')) run = () => { const r = PAGES[to.slice(5)]; if (r) go(r) }
+    else if (to.startsWith('page:')) run = () => { const route = PAGES[to.slice(5)]; if (route) go(route) }
     else {
-      const t = TARGETS[to]
-      if (!t) return <b key={key}>{text}</b>
-      const need = missing(user, t.section, t.needs)
+      const target = TARGETS[to]
+      if (!target) return <b key={key}>{text}</b>
+      const need = missing(user, target.section, target.needs)
       if (need) { why.add(WHY[need]); return <b key={key}>{text}</b> }
-      run = () => { onJump(id); go({ page: 'settings', section: t.section, focus: to }) }
+      run = () => { onJump(id); go({ page: 'settings', section: target.section, focus: to }) }
     }
     return <button key={key} type="button" className="help-link" onClick={run}>{text}</button>
   }
-  const inline = (s: string) => s.split(/(\*\*[^*]+\*\*|\[\[[^[\]]+\]\])/).filter(Boolean).map((part, i) => {
-    if (part.startsWith('**')) return <b key={i}><Marked text={part.slice(2, -2)} stems={stems} /></b>
-    const m = /^\[\[([^[\]|]+)\|([^[\]|]+)\]\]$/.exec(part)
-    return m?.[1] && m[2] ? link(m[1], m[2], i) : <Marked key={i} text={part} stems={stems} />
+  const inline = (s: string) => keyed(s.split(/(\*\*[^*]+\*\*|\[\[[^[\]]+\]\])/).filter(Boolean), String).map(({ key, item: part }) => {
+    if (part.startsWith('**')) return <b key={key}><Marked text={part.slice(2, -2)} stems={stems} /></b>
+    const match = /^\[\[([^[\]|]+)\|([^[\]|]+)\]\]$/.exec(part)
+    return match?.[1] && match[2] ? link(match[1], match[2], key) : <Marked key={key} text={part} stems={stems} />
   })
   // Подряд идущие шаги и пункты — один список.
   const out: { tag: 'p' | 'ol' | 'ul'; rows: string[] }[] = []
@@ -162,8 +163,8 @@ function Body({ id, user, stems, go, onJump, onArticle }: {
     if (tag !== 'p' && last?.tag === tag) last.rows.push(row)
     else out.push({ tag, rows: [row] })
   }
-  const body = out.map(({ tag: Tag, rows }, i) => (Tag === 'p'
-    ? <p key={i} className={/^\*\*[^*]+\*\*$/.test(rows[0] ?? '') ? 'help-sub' : undefined}>{inline(rows[0] ?? '')}</p>
-    : <Tag key={i}>{rows.map((r, n) => <li key={n}>{inline(r)}</li>)}</Tag>))
+  const body = keyed(out, (x) => x.rows.join('\n')).map(({ key, item: { tag: Tag, rows } }) => (Tag === 'p'
+    ? <p key={key} className={/^\*\*[^*]+\*\*$/.test(rows[0] ?? '') ? 'help-sub' : undefined}>{inline(rows[0] ?? '')}</p>
+    : <Tag key={key}>{keyed(rows, String).map((row) => <li key={row.key}>{inline(row.item)}</li>)}</Tag>))
   return <div className="help-a">{body}{[...why].map((w) => <p key={w} className="help-why"><Icon name="lock" />{w}</p>)}</div>
 }

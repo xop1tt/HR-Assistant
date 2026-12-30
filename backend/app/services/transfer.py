@@ -6,6 +6,7 @@
 остановки и ничего не дублирует. Ключи ИИ, расход и журнал не переносятся: на сервере свои.
 """
 import base64
+import dataclasses
 import ipaddress
 import logging
 import re
@@ -18,7 +19,7 @@ from urllib.parse import urlparse
 import httpx
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, SessionTransaction
 
 from ..i18n import tr
 from ..models import Analysis, Candidate, Requirement, Vacancy
@@ -81,22 +82,29 @@ def candidate_payload(c: Candidate) -> dict:
             "analyses": [_dump(a, ANALYSIS_FIELDS) for a in c.analyses]}
 
 
+@dataclasses.dataclass
 class Progress:
-    def __init__(self) -> None:
-        self.lock = threading.Lock()
-        self.reset()
+    state: str = "idle"  # idle | running | done | error
+    server: str = ""
+    vacancies: int = 0
+    vacancies_total: int = 0
+    candidates: int = 0
+    candidates_total: int = 0
+    skipped: int = 0
+    error: str = ""
+    lock: threading.Lock = dataclasses.field(default_factory=threading.Lock, repr=False, compare=False)
+
+    def _fields(self) -> list[str]:
+        return [f.name for f in dataclasses.fields(self) if f.name != "lock"]
 
     def reset(self) -> None:
-        self.state = "idle"  # idle | running | done | error
-        self.server = ""
-        self.vacancies = self.vacancies_total = 0
-        self.candidates = self.candidates_total = 0
-        self.skipped = 0
-        self.error = ""
+        fresh = Progress()
+        for name in self._fields():
+            setattr(self, name, getattr(fresh, name))
 
     def snapshot(self) -> dict:
         with self.lock:
-            return {k: v for k, v in self.__dict__.items() if k != "lock"}
+            return {name: getattr(self, name) for name in self._fields()}
 
 
 progress = Progress()
@@ -228,77 +236,93 @@ def _clean_analysis(a: dict) -> None:
         a[k] = str(a.get(k) or "")[:size]
 
 
-def import_batch(db: Session, org: str, user_id: str, body: dict) -> dict:
-    """Принять порцию: вакансию (если её ещё нет) и кандидатов, которых ещё нет. Возвращает счётчики."""
-    from .. import jobs
-
-    vd = body.get("vacancy") or {}
+def _import_vacancy(db: Session, org: str, vd: dict) -> str:
+    """Создать вакансию из порции, если её ещё нет. Возвращает идентификатор."""
     vid = _id(vd.get("id"))
     if vid is None:
         raise TransferError("Нет идентификатора вакансии")
     v = db.get(Vacancy, vid)
-    if v is not None and v.organization_id != org:
-        raise TransferError("Эта вакансия уже перенесена в другую организацию")
-    if v is None:
-        # Под RLS вакансия другой организации не видна: столкновение id ловим на вставке.
-        savepoint = db.begin_nested()
-        v = Vacancy(id=vid, organization_id=org, title=str(vd.get("title", ""))[:255] or tr("Без названия"),
-                    description=str(vd.get("description", "")), ai_summary=vd.get("ai_summary"),
-                    created_at=_dt(vd.get("created_at")))
-        db.add(v)
-        for r in vd.get("requirements", []):
-            db.add(Requirement(id=_id(r.get("id")) or uuid.uuid4().hex, organization_id=org, vacancy_id=vid, text=str(r["text"]),
-                               kind=r.get("kind") if r.get("kind") in ("must", "nice") else "must",
-                               weight=min(3, max(1, int(r.get("weight") or 1))), position=int(r.get("position") or 0)))
-        try:
-            db.flush()
-        except IntegrityError:
-            savepoint.rollback()
-            raise TransferError("Эта вакансия уже перенесена в другую организацию") from None
-        savepoint.commit()
-    storage = get_storage()
+    if v is not None:
+        if v.organization_id != org:
+            raise TransferError("Эта вакансия уже перенесена в другую организацию")
+        return vid
+    # Под RLS вакансия другой организации не видна: столкновение id ловим на вставке.
+    savepoint = db.begin_nested()
+    db.add(Vacancy(id=vid, organization_id=org, title=str(vd.get("title", ""))[:255] or tr("Без названия"),
+                   description=str(vd.get("description", "")), ai_summary=vd.get("ai_summary"),
+                   created_at=_dt(vd.get("created_at"))))
+    for r in vd.get("requirements", []):
+        db.add(Requirement(id=_id(r.get("id")) or uuid.uuid4().hex, organization_id=org, vacancy_id=vid, text=str(r["text"]),
+                           kind=r.get("kind") if r.get("kind") in ("must", "nice") else "must",
+                           weight=min(3, max(1, int(r.get("weight") or 1))), position=int(r.get("position") or 0)))
+    _flush(db, savepoint, "Эта вакансия уже перенесена в другую организацию")
+    return vid
+
+
+def _flush(db: Session, savepoint: SessionTransaction, taken: str) -> None:
+    """Записать до точки сохранения; занятый идентификатор — понятная ошибка, а не сбой базы."""
+    try:
+        db.flush()
+    except IntegrityError:
+        savepoint.rollback()
+        raise TransferError(taken) from None
+    savepoint.commit()
+
+
+def _candidate_fields(cd: dict) -> dict:
+    values = {f: cd.get(f) for f in CANDIDATE_FIELDS if f != "id"}
+    for f in ("decided_at", "consent_at", "created_at"):
+        values[f] = _dt(values[f])
+    for f, default, size in SOURCE_DEFAULTS:
+        values[f] = str(values.get(f) or default)[:size]
+    if values["source"] not in ("upload", "hh", "superjob"):
+        values["source"] = "upload"
+    # Ссылка показывается в карточке кандидата: из чужих данных — только http(s).
+    values["source_url"] = web_url(values["source_url"])[:512]
+    _clean_candidate(values)
+    return values
+
+
+def _import_candidate(db: Session, org: str, user_id: str, vid: str, cd: dict) -> Candidate | None:
+    """Создать кандидата с анализами и файлом. None — уже есть или переносить нельзя."""
+    cid = _id(cd.get("id"))
+    if cid is None:
+        raise TransferError("Неверный идентификатор кандидата")
+    if db.get(Candidate, cid) is not None or cd.get("consent") == "withdrawn":
+        # Отозванное согласие означает удаление данных: такие кандидаты не переносятся.
+        return None
+    data = base64.b64decode(cd.get("file") or "")
+    key = f"{org}/{vid}/{cid}"
+    values = _candidate_fields(cd)
+    cand = Candidate(id=cid, organization_id=org, vacancy_id=vid, storage_key=key,
+                     decided_by=user_id if values.get("decision") else None, **values)
+    savepoint = db.begin_nested()
+    db.add(cand)
+    for ad in cd.get("analyses", []):
+        af = {f: ad.get(f) for f in ANALYSIS_FIELDS}
+        af["created_at"] = _dt(af["created_at"])
+        _clean_analysis(af)
+        db.add(Analysis(organization_id=org, candidate_id=cid, **af))
+    _flush(db, savepoint, "Этот кандидат уже перенесён в другую организацию")
+    get_storage().put(key, data, cd.get("content_type") or "")
+    return cand
+
+
+def import_batch(db: Session, org: str, user_id: str, body: dict) -> dict:
+    """Принять порцию: вакансию (если её ещё нет) и кандидатов, которых ещё нет. Возвращает счётчики."""
+    from .. import jobs
+
+    vid = _import_vacancy(db, org, body.get("vacancy") or {})
     added = skipped = 0
     queued = []
     for cd in body.get("candidates", []):
-        cid = _id(cd.get("id"))
-        if cid is None:
-            raise TransferError("Неверный идентификатор кандидата")
-        if db.get(Candidate, cid) is not None or cd.get("consent") == "withdrawn":
-            # Отозванное согласие означает удаление данных: такие кандидаты не переносятся.
+        cand = _import_candidate(db, org, user_id, vid, cd)
+        if cand is None:
             skipped += 1
             continue
-        data = base64.b64decode(cd.get("file") or "")
-        key = f"{org}/{vid}/{cid}"
-        fields = {f: cd.get(f) for f in CANDIDATE_FIELDS if f != "id"}
-        for f in ("decided_at", "consent_at", "created_at"):
-            fields[f] = _dt(fields[f])
-        for f, default, size in SOURCE_DEFAULTS:
-            fields[f] = str(fields.get(f) or default)[:size]
-        if fields["source"] not in ("upload", "hh", "superjob"):
-            fields["source"] = "upload"
-        # Ссылка показывается в карточке кандидата: из чужих данных — только http(s).
-        fields["source_url"] = web_url(fields["source_url"])[:512]
-        _clean_candidate(fields)
         # Незаконченные анализы на сервере ставятся в очередь заново.
-        unfinished = fields.get("status") in ("uploaded", "processing")
-        cand = Candidate(id=cid, organization_id=org, vacancy_id=vid, storage_key=key,
-                         decided_by=user_id if fields.get("decision") else None, **fields)
-        savepoint = db.begin_nested()
-        db.add(cand)
-        for ad in cd.get("analyses", []):
-            af = {f: ad.get(f) for f in ANALYSIS_FIELDS}
-            af["created_at"] = _dt(af["created_at"])
-            _clean_analysis(af)
-            db.add(Analysis(organization_id=org, candidate_id=cid, **af))
-        try:
-            db.flush()
-        except IntegrityError:
-            savepoint.rollback()
-            raise TransferError("Этот кандидат уже перенесён в другую организацию") from None
-        savepoint.commit()
-        storage.put(key, data, cd.get("content_type") or "")
-        if unfinished:
+        if cand.status in ("uploaded", "processing"):
             cand.status = "uploaded"
-            queued.append(jobs.enqueue(db, org, "analyze_candidate", {"candidate_id": cid, "user_id": user_id}))
+            queued.append(jobs.enqueue(db, org, "analyze_candidate", {"candidate_id": cand.id, "user_id": user_id}))
         added += 1
     return {"added": added, "skipped": skipped, "jobs": queued}

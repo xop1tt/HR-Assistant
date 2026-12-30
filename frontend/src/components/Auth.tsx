@@ -7,10 +7,32 @@ import { LocalAuth } from './Account'
 
 type AuthMode = 'login' | 'register' | 'join'
 
-export function AuthScreen({ onSignedIn, notice }: { onSignedIn: (u: User) => void; notice?: string }) {
-  const [mode, setMode] = useState<AuthMode>('login')
+const ACTION: Record<AuthMode, string> = { login: tr('Войти'), join: tr('Зарегистрироваться'), register: tr('Создать и войти') }
+function titleOf(mode: AuthMode, firstRun: boolean): string {
+  if (mode === 'login') return tr('Вход')
+  if (mode === 'join') return tr('Регистрация сотрудника')
+  return firstRun ? tr('Первый запуск: создайте организацию') : tr('Регистрация организации')
+}
+
+// Что разрешает сервер: регистрация, заявки сотрудников, первый запуск.
+function useAuthConfig() {
   const [cfg, setCfg] = useState<AuthConfig | null>(null)
   const [cfgError, setCfgError] = useState('')
+  const loadConfig = () => {
+    setCfgError('')
+    api.authConfig()
+      .then(setCfg)
+      .catch((e) => setCfgError((e as Error).message))
+  }
+  useEffect(loadConfig, [])
+  return { cfg, cfgError, loadConfig }
+}
+
+export function AuthScreen({ onSignedIn, notice }: { onSignedIn: (u: User) => void; notice?: string }) {
+  const { cfg, cfgError, loadConfig } = useAuthConfig()
+  const [picked, setMode] = useState<AuthMode | null>(null)
+  // Пока организации нет, начинаем с её создания.
+  const mode = picked ?? (cfg?.first_run ? 'register' : 'login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [organization, setOrganization] = useState('')
@@ -21,39 +43,34 @@ export function AuthScreen({ onSignedIn, notice }: { onSignedIn: (u: User) => vo
   // Заявка сотрудника отправлена и ждёт одобрения владельца.
   const [pending, setPending] = useState('')
 
-  const loadConfig = () => {
-    setCfgError('')
-    api.authConfig()
-      .then((c) => { setCfg(c); if (c.first_run) setMode('register') })
-      .catch((e) => setCfgError((e as Error).message))
-  }
-  useEffect(loadConfig, [])
-
   const switchTo = (m: AuthMode) => { setMode(m); setError('') }
+
+  // Вход, регистрация организации или заявка сотрудника. null — заявка ждёт одобрения, входить пока некуда.
+  const enter = async (): Promise<User | null> => {
+    if (mode === 'login') return api.login(email.trim(), password)
+    if (mode === 'register') {
+      return api.register({ organization, name, email: email.trim(), password,
+        ...(cfg?.setup_token_required ? { setup_token: setupToken.trim() } : {}) })
+    }
+    const result = await api.join({ name: name.trim(), email: email.trim(), password })
+    if (result.pending || !result.user) { setPending(result.organization_name); setPassword(''); return null }
+    return result.user
+  }
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     setBusy(true)
     setError('')
     try {
-      let u: User
-      if (mode === 'join') {
-        const r = await api.join({ name: name.trim(), email: email.trim(), password })
-        if (r.pending || !r.user) { setPending(r.organization_name); setPassword(''); return }
-        u = r.user
-      } else {
-        u = mode === 'login'
-          ? await api.login(email.trim(), password)
-          : await api.register({ organization, name, email: email.trim(), password,
-            ...(cfg?.setup_token_required ? { setup_token: setupToken.trim() } : {}) })
-      }
+      const signedIn = await enter()
+      if (!signedIn) return
       // Сервер принял вход, но браузер мог не сохранить cookie (например, «только для HTTPS» на адресе http).
       // Тогда следующий же запрос вернётся без входа: говорим об этом прямо, а не показываем форму снова.
       try { await api.me() } catch (err) {
         if (err instanceof ApiError && err.status === 401) { setError(cookieProblem()); return }
         throw err
       }
-      onSignedIn(u)
+      onSignedIn(signedIn)
     } catch (err) {
       setError((err as Error).message)
     } finally { setBusy(false) }
@@ -75,17 +92,12 @@ export function AuthScreen({ onSignedIn, notice }: { onSignedIn: (u: User) => vo
     )
   }
 
-  const title = mode === 'login' ? tr('Вход')
-    : mode === 'join' ? tr('Регистрация сотрудника')
-      : cfg?.first_run ? tr('Первый запуск: создайте организацию') : tr('Регистрация организации')
-  const action = mode === 'login' ? tr('Войти') : mode === 'join' ? tr('Зарегистрироваться') : tr('Создать и войти')
-
   return (
     <div className="auth">
       <form className="auth-card stack" onSubmit={submit}>
         <div>
           <div className="brand">{tr('AI-ассистент рекрутера')}</div>
-          <h1>{title}</h1>
+          <h1>{titleOf(mode, Boolean(cfg?.first_run))}</h1>
         </div>
         {cfgError && <div className="error-box" role="alert">
           {tr`Сервер не ответил: ${cfgError}. Проверьте подключение.`}
@@ -112,17 +124,26 @@ export function AuthScreen({ onSignedIn, notice }: { onSignedIn: (u: User) => vo
         {mode === 'register' && <p className="muted small">{tr('Не короче 10 символов, буквы и цифры. Вы станете администратором организации.')}</p>}
         {mode === 'join' && <p className="muted small">{tr('Требования к паролю задаёт администратор компании. Если пароль не подойдёт, мы подскажем, что изменить.')}</p>}
         {error && <p className="error-box" role="alert">{error}</p>}
-        <button type="submit" className="btn primary" disabled={busy || (!cfg && !cfgError)}>{busy ? tr('Подождите…') : action}</button>
-        <div className="auth-links">
-          {mode !== 'login' && !cfg?.first_run && <button type="button" className="btn-link" onClick={() => switchTo('login')}>{tr('У меня уже есть аккаунт')}</button>}
-          {mode !== 'join' && cfg?.join_allowed && <button type="button" className="btn-link" onClick={() => switchTo('join')}>{tr('Зарегистрироваться сотрудником компании')}</button>}
-          {mode !== 'register' && cfg?.signup_allowed && !cfg.first_run && <button type="button" className="btn-link" onClick={() => switchTo('register')}>{tr('Зарегистрировать новую организацию')}</button>}
-        </div>
-        {mode === 'login' && cfg && !cfg.join_allowed && !cfg.first_run &&
-          <p className="muted small" style={{ margin: 0 }}>{tr('Нет учётной записи? Попросите администратора компании прислать приглашение.')}</p>}
+        <button type="submit" className="btn primary" disabled={busy || (!cfg && !cfgError)}>{busy ? tr('Подождите…') : ACTION[mode]}</button>
+        <OtherWays mode={mode} cfg={cfg} onSwitch={switchTo} />
         <LangSwitch />
       </form>
     </div>
+  )
+}
+
+// Ссылки под формой: другие способы войти или зарегистрироваться, если сервер их разрешает.
+function OtherWays({ mode, cfg, onSwitch }: { mode: AuthMode; cfg: AuthConfig | null; onSwitch: (m: AuthMode) => void }) {
+  return (
+    <>
+      <div className="auth-links">
+        {mode !== 'login' && !cfg?.first_run && <button type="button" className="btn-link" onClick={() => onSwitch('login')}>{tr('У меня уже есть аккаунт')}</button>}
+        {mode !== 'join' && cfg?.join_allowed && <button type="button" className="btn-link" onClick={() => onSwitch('join')}>{tr('Зарегистрироваться сотрудником компании')}</button>}
+        {mode !== 'register' && cfg?.signup_allowed && !cfg.first_run && <button type="button" className="btn-link" onClick={() => onSwitch('register')}>{tr('Зарегистрировать новую организацию')}</button>}
+      </div>
+      {mode === 'login' && cfg && !cfg.join_allowed && !cfg.first_run &&
+        <p className="muted small" style={{ margin: 0 }}>{tr('Нет учётной записи? Попросите администратора компании прислать приглашение.')}</p>}
+    </>
   )
 }
 
@@ -163,7 +184,7 @@ export function ChangePassword({ forced, expired, rules, onDone, onCancel }: {
         </label>
         <label className="field">{tr('Новый пароль')}
           <input type="password" required minLength={10} value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" aria-describedby="pw-rules" />
-          <span id="pw-rules" className="muted small">{rules ? rules.charAt(0).toUpperCase() + rules.slice(1) + '.' : tr('Не короче 10 символов, буквы и цифры.')}</span>
+          <span id="pw-rules" className="muted small">{rules ? `${rules.charAt(0).toUpperCase() + rules.slice(1)}.` : tr('Не короче 10 символов, буквы и цифры.')}</span>
         </label>
         <label className="field">{tr('Повторите новый пароль')}
           <input type="password" required value={repeat} onChange={(e) => setRepeat(e.target.value)} autoComplete="new-password" />
@@ -194,9 +215,9 @@ export function InviteScreen({ token, onSignedIn }: { token: string; onSignedIn:
     e.preventDefault()
     setBusy(true); setError('')
     try {
-      const u = await api.acceptInvite(token, { name, email, password })
+      const user = await api.acceptInvite(token, { name, email, password })
       location.hash = '#/'
-      onSignedIn(u)
+      onSignedIn(user)
     } catch (err) { setError((err as Error).message) } finally { setBusy(false) }
   }
   return (
@@ -215,12 +236,12 @@ export function InviteScreen({ token, onSignedIn }: { token: string; onSignedIn:
               <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
             </label>
             <label className="field">Email
-              <input type="email" required readOnly={!!info?.email} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" />
+              <input type="email" required readOnly={Boolean(info?.email)} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" />
             </label>
             <label className="field">{tr('Пароль')}
               <input type="password" required minLength={10} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
             </label>
-            <p className="muted small">{info?.password_rules ? info.password_rules.charAt(0).toUpperCase() + info.password_rules.slice(1) + '.' : tr('Не короче 10 символов, буквы и цифры.')}</p>
+            <p className="muted small">{info?.password_rules ? `${info.password_rules.charAt(0).toUpperCase() + info.password_rules.slice(1)}.` : tr('Не короче 10 символов, буквы и цифры.')}</p>
             {error && <p className="error-box" role="alert">{error}</p>}
             <button type="submit" className="btn primary" disabled={busy || !info}>{busy ? tr('Подождите…') : tr('Присоединиться')}</button>
           </form>}

@@ -17,7 +17,7 @@ from ..ai.router import ROLES
 from ..audit import audit
 from ..config import get_settings
 from ..i18n import tr
-from ..models import AIProvider, AIUsage, User
+from ..models import AIProvider, AISettings, AIUsage, User
 from ..services import ai_settings as svc
 from ..services import analysis as analysis_service
 from .deps import Ctx, admin_ctx, ctx
@@ -316,7 +316,7 @@ TEST_FAILURES = svc.FAILURE_TEXT
 
 
 @router.get("/catalog")
-def get_catalog(c: Annotated[Ctx, Depends(admin_ctx)]):  # noqa: ARG001
+def get_catalog(_c: Annotated[Ctx, Depends(admin_ctx)]):
     """Шаблоны провайдеров для формы «Добавить провайдера» и что разрешено на этом сервере."""
     s = get_settings()
     return {"templates": catalog.templates(s.local_mode), "private_hosts": bool(s.ai_allow_private_hosts),
@@ -328,7 +328,7 @@ def list_provider_models(provider_id: str, c: Annotated[Ctx, Depends(admin_ctx)]
     """Модели, которые провайдер отдаёт по этому ключу. Пустой список — вводить вручную."""
     p = _get_provider(c, provider_id)
     try:
-        models = svc._provider(p, "").list_models()
+        models = svc.provider_for(p, "").list_models()
     except ProviderError as exc:
         log.info("AI provider models failed: %s", exc)
         return {"ok": False, "models": [], "message": svc.provider_error_text(exc)}
@@ -350,7 +350,7 @@ def test_provider(provider_id: str, body: TestIn, c: Annotated[Ctx, Depends(admi
     p = _get_provider(c, provider_id)
     req = LLMRequest(task="test", system="Ответь JSON-объектом {\"ok\": true}.", user="Проверка связи.", max_tokens=20)
     try:
-        resp = svc._provider(p, body.model.strip()).complete_json(req)
+        resp = svc.provider_for(p, body.model.strip()).complete_json(req)
     except ProviderError as exc:
         log.info("AI provider test failed: %s", exc)
         if exc.kind != "rate_limit":
@@ -401,82 +401,128 @@ def _unique_name(c: Ctx, base: str) -> str:
 def _try_model(p: AIProvider, model: str) -> tuple[bool, str]:
     req = LLMRequest(task="test", system="Ответь JSON-объектом {\"ok\": true}.", user="Проверка связи.", max_tokens=20)
     try:
-        svc._provider(p, model).complete_json(req)
+        svc.provider_for(p, model).complete_json(req)
     except ProviderError as exc:
         log.info("AI quick connect test failed: %s", exc)
         return False, svc.provider_error_text(exc)
     return True, ""
 
 
-@router.post("/quick-connect")
-def quick_connect(body: QuickConnectIn, c: Annotated[Ctx, Depends(admin_ctx)]):  # noqa: C901, PLR0911, PLR0912, PLR0915
-    """Подключить провайдера в один шаг: проверить ключ, выбрать модели, сохранить и сразу начать
-    анализировать резюме. Если что-то не так, ничего не сохраняется, а в ответе — понятная причина."""
-    s = get_settings()
-    tpl = catalog.template(body.template, s.local_mode)
-    if tpl is None:
-        raise HTTPException(422, "Неизвестный провайдер")
+class _ConnectError(Exception):
+    """Подключить не получилось: какое поле формы поправить и что показать человеку."""
+
+    def __init__(self, field: str, message: str):
+        super().__init__(message)
+        self.field, self.message = field, message
+
+
+def _connect_key(body: QuickConnectIn, tpl: dict) -> str:
     key = body.api_key.strip()
     if tpl.get("needs_key", True) and not key:
-        return {"ok": False, "field": "key", "message": "Вставьте ключ: без него провайдер не ответит."}
+        raise _ConnectError("key", "Вставьте ключ: без него провайдер не ответит.")
     if key and not keystore.available():
-        return {"ok": False, "field": "key", "message": "Ключ негде хранить: на сервере не задан HRA_SECRET_KEY. "
-                                                          "Его задаёт тот, кто устанавливал сервер."}
-    if not (body.base_url.strip() or tpl["base_url"]):
-        return {"ok": False, "field": "url", "message": "Укажите адрес сервиса: его даёт сам сервис или администратор."}
+        raise _ConnectError("key", "Ключ негде хранить: на сервере не задан HRA_SECRET_KEY. "
+                                   "Его задаёт тот, кто устанавливал сервер.")
+    return key
+
+
+def _connect_url(body: QuickConnectIn, tpl: dict) -> str:
+    # Адрес из «Для опытных», иначе — из шаблона.
+    raw = body.base_url.strip() or tpl["base_url"]
+    if not raw:
+        raise _ConnectError("url", "Укажите адрес сервиса: его даёт сам сервис или администратор.")
     try:
-        # Адрес из «Для опытных», иначе — из шаблона.
-        url = svc.check_base_url(body.base_url.strip() or tpl["base_url"])
+        return svc.check_base_url(raw)
     except ValueError:
         # Текст исключения в ответ не отдаём: только готовая формулировка.
-        return {"ok": False, "field": "url", "message": BAD_URL}
+        raise _ConnectError("url", BAD_URL) from None
+
+
+def _connect_options(body: QuickConnectIn, tpl: dict) -> dict:
     options: dict = {}
     if tpl["kind"] == "gigachat":
         scope = body.options.get("scope") or tpl["options"]["scope"]["default"]
         if scope not in gigachat.SCOPES:
-            return {"ok": False, "field": "scope", "message": "Выберите, кто платит за GigaChat."}
+            raise _ConnectError("scope", "Выберите, кто платит за GigaChat.")
         options["scope"] = scope
     if "folder_id" in tpl.get("options", {}):
         folder = folder_from(body.options.get("folder_id", ""))
         if not FOLDER_RE.match(folder):
-            return {"ok": False, "field": "folder_id", "message": "Укажите код каталога: он начинается с b1g."}
+            raise _ConnectError("folder_id", "Укажите код каталога: он начинается с b1g.")
         options["folder_id"] = folder
+    return options
 
+
+def _connect_models(p: AIProvider, tpl: dict) -> list[str]:
+    """Проверить ключ и адрес списком моделей. 401/403 — неверный ключ; 404 — список не отдаётся, это не ошибка."""
+    try:
+        return svc.provider_for(p, "").list_models()
+    except ProviderError as exc:
+        log.info("AI quick connect models failed: %s", exc)
+        own = bool(tpl.get("private")) or tpl["id"] == "custom"
+        if exc.kind == "auth":
+            raise _ConnectError("key", f"{tpl['title']} не принял ключ. Проверьте, что скопировали его целиком.") from None
+        if exc.kind in ("network", "timeout") and not own:
+            raise _ConnectError("", f"Не удалось связаться с {tpl['title']}. Проверьте интернет "
+                                    "и попробуйте ещё раз.") from None
+        field = "url" if exc.kind in ("network", "not_found", "timeout") else ""
+        raise _ConnectError(field, svc.provider_error_text(exc)) from None
+
+
+def _connect_working_models(p: AIProvider, picked: dict[str, str]) -> dict[str, str]:
+    """Пробный запрос. Если сильная модель недоступна по тарифу, пробуем быструю и берём её для всего."""
+    if not picked["strong"]:
+        raise _ConnectError("url", "Провайдер не сообщил, какие у него есть модели. "
+                                   "Откройте «Для опытных» и впишите название модели вручную.")
+    ok, message = _try_model(p, picked["strong"])
+    if ok:
+        return picked
+    if picked["fast"] != picked["strong"] and _try_model(p, picked["fast"])[0]:
+        return {**picked, "strong": picked["fast"]}
+    raise _ConnectError("key" if "ключ" in message else "", message)
+
+
+def _use_for_analysis(c: Ctx, st: AISettings, p: AIProvider, picked: dict[str, str], policy: str) -> None:
+    """Быстрая и сильная задачи — на новом провайдере. Резервная остаётся как была."""
+    roles = dict(st.roles or {})
+    roles["fast"] = {"provider_id": p.id, "model": picked["fast"]}
+    roles["strong"] = {"provider_id": p.id, "model": picked["strong"]}
+    fallback = roles.get("fallback") or {}
+    if fallback.get("model") in (picked["fast"], picked["strong"]) and fallback.get("provider_id") == p.id:
+        roles.pop("fallback", None)
+    st.roles = roles
+    st.preset = st.preset or "balanced"
+    audit(c.db, c.org, c.user.id, "ai.settings", "organization", c.org, preset=st.preset,
+          roles={k: v["model"] for k, v in roles.items()}, pd_policy=policy, quick=True)
+
+
+@router.post("/quick-connect")
+def quick_connect(body: QuickConnectIn, c: Annotated[Ctx, Depends(admin_ctx)]):
+    """Подключить провайдера в один шаг: проверить ключ, выбрать модели, сохранить и сразу начать
+    анализировать резюме. Если что-то не так, ничего не сохраняется, а в ответе — понятная причина."""
+    tpl = catalog.template(body.template, get_settings().local_mode)
+    if tpl is None:
+        raise HTTPException(422, "Неизвестный провайдер")
+    try:
+        return _quick_connect(body, c, tpl)
+    except _ConnectError as exc:
+        return {"ok": False, "field": exc.field, "message": exc.message}
+
+
+def _quick_connect(body: QuickConnectIn, c: Ctx, tpl: dict) -> dict:
+    key, url, options = _connect_key(body, tpl), _connect_url(body, tpl), _connect_options(body, tpl)
     p = AIProvider(organization_id=c.org, name=_unique_name(c, body.name.strip() or tr(tpl["title"])), base_url=url,
                    api_key_enc="", key_hint="", kind=tpl["kind"], template=tpl["id"], options=options,
                    region=tpl.get("region") or svc.guess_region(url), max_concurrency=4,
                    json_mode=bool(tpl.get("json_mode")), status="unknown")
     _set_key(p, key)
 
-    # 1. Ключ и адрес: список моделей. 401/403 — неверный ключ; 404 — провайдер список не отдаёт, это не ошибка.
-    try:
-        available = svc._provider(p, "").list_models()
-    except ProviderError as exc:
-        log.info("AI quick connect models failed: %s", exc)
-        own = bool(tpl.get("private")) or tpl["id"] == "custom"
-        if exc.kind == "auth":
-            return {"ok": False, "field": "key", "message": f"{tpl['title']} не принял ключ. Проверьте, что скопировали его целиком."}
-        if exc.kind in ("network", "timeout") and not own:
-            return {"ok": False, "field": "", "message": f"Не удалось связаться с {tpl['title']}. Проверьте интернет "
-                                                         "и попробуйте ещё раз."}
-        field = "url" if exc.kind in ("network", "not_found", "timeout") else ""
-        return {"ok": False, "field": field, "message": svc.provider_error_text(exc)}
+    available = _connect_models(p, tpl)
     picked = catalog.pick_models(tpl, available)
     if options.get("folder_id"):
         picked = {r: catalog.yandex_model_uri(m, options["folder_id"]) for r, m in picked.items()}
         available = [catalog.yandex_model_uri(m, options["folder_id"]) for m in available]
-    if not picked["strong"]:
-        return {"ok": False, "field": "url", "message": "Провайдер не сообщил, какие у него есть модели. "
-                                                         "Откройте «Для опытных» и впишите название модели вручную."}
-
-    # 2. Пробный запрос. Если сильная модель недоступна по тарифу, пробуем быструю и берём её для всего.
-    ok, message = _try_model(p, picked["strong"])
-    if not ok and picked["fast"] != picked["strong"]:
-        ok, _ = _try_model(p, picked["fast"])
-        if ok:
-            picked["strong"] = picked["fast"]
-    if not ok:
-        return {"ok": False, "field": "key" if "ключ" in message else "", "message": message}
+    picked = _connect_working_models(p, picked)
 
     now = datetime.now(UTC)
     p.status, p.checked_at = "ok", now
@@ -485,27 +531,16 @@ def quick_connect(body: QuickConnectIn, c: Annotated[Ctx, Depends(admin_ctx)]): 
     audit(c.db, c.org, c.user.id, "ai.provider_add", "ai_provider", p.id, name=p.name, base_url=p.base_url,
           kind=p.kind, template=p.template, quick=True)
 
-    # 3. Сразу в работу: быстрая и сильная задачи — на новом провайдере. Резервная остаётся как была.
     st = svc.ensure_settings_row(c.db, c.org)
     policy = st.pd_policy or "ru_only"
-    used = False
+    blocked = policy == "ru_only" and p.region == "foreign"
+    used = body.use_now and not blocked
     note = ""
-    if body.use_now:
-        if policy == "ru_only" and p.region == "foreign":
-            note = ("Провайдер добавлен, но резюме ему не отправляются: сейчас разрешены только провайдеры в России. "
-                    "Это меняется в разделе «Куда можно отправлять резюме».")
-        else:
-            roles = dict(st.roles or {})
-            roles["fast"] = {"provider_id": p.id, "model": picked["fast"]}
-            roles["strong"] = {"provider_id": p.id, "model": picked["strong"]}
-            if (roles.get("fallback") or {}).get("model") in (picked["fast"], picked["strong"]) \
-                    and (roles.get("fallback") or {}).get("provider_id") == p.id:
-                roles.pop("fallback", None)
-            st.roles = roles
-            st.preset = st.preset or "balanced"
-            used = True
-            audit(c.db, c.org, c.user.id, "ai.settings", "organization", c.org, preset=st.preset,
-                  roles={k: v["model"] for k, v in roles.items()}, pd_policy=policy, quick=True)
+    if used:
+        _use_for_analysis(c, st, p, picked, policy)
+    elif body.use_now:
+        note = ("Провайдер добавлен, но резюме ему не отправляются: сейчас разрешены только провайдеры в России. "
+                "Это меняется в разделе «Куда можно отправлять резюме».")
     c.db.commit()
     # Все модели провайдера: после подключения можно выбрать любую вместо выбранных программой.
     return {"ok": True, "provider": _provider_out(p).model_dump(mode="json"), "models": picked, "used": used,

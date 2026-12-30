@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type * as Crash from '../src/crash'
 import { startDesktop, stopDesktop } from './support/desktop'
 
 const report = { kind: 'ui', version: '0.6.4', os: 'Windows NT 10.0 Chrome/140', type: 'TypeError', frames: ['assets/index.js:1:2'] }
-let crash: typeof Crash
-beforeEach(async () => { stopDesktop(); crash = await import('../src/crash') })
+const load = () => import('../src/crash')
+let crash: Awaited<ReturnType<typeof load>>
+beforeEach(async () => { stopDesktop(); crash = await load() })
 
 const failure = (message: string, stack: string, Type: ErrorConstructor = TypeError) => Object.assign(new Type(message), { stack })
 const OURS = 'at x (http://localhost/assets/index-ab.js:10:20)\nat y (http://localhost/src/App.tsx?t=1:5:6)'
@@ -14,10 +14,10 @@ describe('что попадает в отчёт о сбое', () => {
     expect(crash.reportOf(failure('x is not a function', OURS))).toMatchObject({ kind: 'ui', type: 'TypeError: x is not a function', frames: ['assets/index-ab.js:10:20', 'src/App.tsx:5:6'] })
   })
   it('имя кандидата из текста ошибки не попадает', () => {
-    const r = crash.reportOf(failure("Cannot read properties of undefined (reading 'Иван Петров')", OURS))
-    expect(r?.type).toBe('TypeError: Cannot read properties of undefined')
+    const made = crash.reportOf(failure("Cannot read properties of undefined (reading 'Иван Петров')", OURS))
+    expect(made?.type).toBe('TypeError: Cannot read properties of undefined')
     expect(crash.reportOf(failure('Неверные данные: Иван Петров', OURS, Error))?.type).toBe('Error')
-    expect(JSON.stringify(r)).not.toContain('Петров')
+    expect(JSON.stringify(made)).not.toContain('Петров')
   })
   it('чужие ошибки, обрывы связи и не-ошибки пропускаются', () => {
     expect(crash.reportOf(failure('x', 'at chrome-extension://abc/content.js:1:1'))).toBeNull()
@@ -79,7 +79,7 @@ describe('текст и ссылка', () => {
 describe('сбои, которые сохранила программа', () => {
   it('забираются один раз, а после ответа человека программа их забывает', async () => {
     const program = startDesktop({ crashes: [{ ...report, kind: 'start' }] })
-    crash = await import('../src/crash')
+    crash = await load()
     await crash.loadSaved()
     await crash.loadSaved()
     expect(program.names()).toEqual(['crashes'])
@@ -90,7 +90,7 @@ describe('сбои, которые сохранила программа', () =>
   it('старая версия программы их не отдаёт', async () => {
     const program = startDesktop({ crashes: [report] })
     program.errors.crashes = 'Неизвестная команда'
-    crash = await import('../src/crash')
+    crash = await load()
     await crash.loadSaved()
     expect(crash.crashQueue()).toEqual([])
   })

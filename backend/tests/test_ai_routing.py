@@ -16,6 +16,7 @@ from app.db import close_session, open_session
 from app.models import AIProvider, AIUsage, Analysis
 from app.services import ai_health
 from app.services.ai_settings import guess_region
+from tests.conftest import first
 
 KEY = "sk-test-0123456789abcd"
 REQS = [{"text": "Python от 3 лет", "kind": "must"}]
@@ -113,9 +114,10 @@ class _Resp:
     status_code = 200
 
     def raise_for_status(self):
-        pass
+        """Ответ успешный: исключения нет."""
 
-    def json(self):
+    @staticmethod
+    def json():
         return {"choices": [{"message": {"content": json.dumps(OK)}}], "usage": {"prompt_tokens": 10, "completion_tokens": 2}}
 
 
@@ -289,7 +291,7 @@ def test_health_check_meaning_of_answers(client, secret, monkeypatch, answer, st
 
     monkeypatch.setattr(httpx, "get", fake_get)
     ai_health.check_all()
-    got = next(x for x in client.get("/api/ai/settings").json()["providers"] if x["id"] == p["id"])
+    got = first(x for x in client.get("/api/ai/settings").json()["providers"] if x["id"] == p["id"])
     assert got["status"] == status and bool(got["status_error"]) == (status == "down")
 
 
@@ -307,13 +309,13 @@ def test_health_check_of_one_org_does_not_stop_others(client, new_client, secret
     monkeypatch.setattr(ai_health, "check_provider", check)
     monkeypatch.setattr(httpx, "get", lambda *_, **__: httpx.Response(200))
     ai_health.check_all()
-    status = lambda c, p: next(x["status"] for x in c.get("/api/ai/settings").json()["providers"] if x["id"] == p["id"])  # noqa: E731
+    status = lambda c, p: first(x["status"] for x in c.get("/api/ai/settings").json()["providers"] if x["id"] == p["id"])  # noqa: E731
     assert (status(client, mine), status(other, theirs)) == ("unknown", "ok")
 
 
 def test_health_check_runs_once_in_five_minutes(monkeypatch):
     runs, now = [], [1000.0]
-    monkeypatch.setattr(ai_health, "_next", 0.0)
+    monkeypatch.setitem(ai_health._schedule, "next", 0.0)
     monkeypatch.setattr(ai_health, "check_all", lambda: runs.append(now[0]) or 1)
     monkeypatch.setattr(ai_health.time, "monotonic", lambda: now[0])
     for step in (0, 1, 298, 2):
@@ -323,9 +325,6 @@ def test_health_check_runs_once_in_five_minutes(monkeypatch):
 
 
 def test_provider_answers_that_are_not_what_was_promised(monkeypatch):
-    from app.ai.base import LLMRequest, ProviderError
-    from app.ai.openai_compat import OpenAICompatibleProvider
-
     p = OpenAICompatibleProvider(name="P", base_url="https://p.example.com/v1", model="m", api_key="k")
     ask = lambda: p.complete_json(LLMRequest(task="t", system="s", user="u"))  # noqa: E731
 
@@ -354,9 +353,6 @@ def test_provider_answers_that_are_not_what_was_promised(monkeypatch):
 
 
 def test_server_key_from_environment(monkeypatch):
-    from app.ai.base import ProviderError
-    from app.ai.openai_compat import OpenAICompatibleProvider
-
     p = OpenAICompatibleProvider(name="P", base_url="https://p.example.com/v1", model="m", api_key_env="TEST_LLM_KEY")
     with pytest.raises(ProviderError, match="не задана переменная окружения TEST_LLM_KEY"):
         p.ping()

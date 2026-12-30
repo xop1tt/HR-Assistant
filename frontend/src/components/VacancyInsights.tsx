@@ -1,4 +1,5 @@
 import { LOCALE, tr } from '../i18n'
+import { keyed } from '../keys'
 import { HELP } from '../help'
 import { Info } from './Info'
 import { useEffect, useState } from 'react'
@@ -20,24 +21,24 @@ export function PoolSummaryCard({ vacancy, candidates, onOpen }: { vacancy: Vaca
     setBusy(true); setError('')
     try { setS(await api.makeVacancySummary(vacancy.id)) } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
   }
-  const x = s.summary
+  const summary = s.summary
   return (
     <section className="card stack-s" aria-labelledby="pool-h">
       <div className="row between">
         <h3 id="pool-h">{tr('Сводка ИИ по кандидатам')}<Info about={tr('Сводка ИИ')} text={HELP.pool} /></h3>
         <button className="btn" disabled={busy || s.pool < 2} onClick={make}>
-          {busy ? tr('Составляю…') : x ? tr('Обновить') : tr('Составить сводку')}</button>
+          {busy ? tr('Составляю…') : summary ? tr('Обновить') : tr('Составить сводку')}</button>
       </div>
-      {x && <>
+      {summary && <>
         {s.stale && <p className="stale-box small" style={{ borderRadius: 8, margin: 0 }}>{tr('С момента сводки появились новые анализы или изменились требования.')}</p>}
-        <p style={{ margin: 0 }}>{x.summary}</p>
-        {x.leaders.length > 0 && <ol className="pool-leaders">{x.leaders.map((l) => {
-          const c = candidates.find((y) => y.id === l.candidate_id)
-          return <li key={l.candidate_id}><button className="btn-link" onClick={() => onOpen(l.candidate_id)}>{c ? candName(c) : l.label}</button>: {l.why}</li>
+        <p style={{ margin: 0 }}>{summary.summary}</p>
+        {summary.leaders.length > 0 && <ol className="pool-leaders">{summary.leaders.map((l) => {
+          const leader = candidates.find((y) => y.id === l.candidate_id)
+          return <li key={l.candidate_id}><button className="btn-link" onClick={() => onOpen(l.candidate_id)}>{leader ? candName(leader) : l.label}</button>: {l.why}</li>
         })}</ol>}
-        {x.gaps.length > 0 && <div className="small"><b>{tr('Пробелы пула:')}</b><ul className="pool-leaders">{x.gaps.map((g, i) => <li key={i}>{g}</li>)}</ul></div>}
-        {x.advice && <p className="small" style={{ margin: 0 }}><b>{tr('Совет:')}</b> {x.advice}</p>}
-        <p className="muted small" style={{ margin: 0 }}>{tr`${x.provider} / ${x.model} · по ${x.count} ${plural(x.count, 'кандидату', 'кандидатам', 'кандидатам')} · ${new Date(x.created_at).toLocaleString(LOCALE, { dateStyle: 'short', timeStyle: 'short' })}`}</p>
+        {summary.gaps.length > 0 && <div className="small"><b>{tr('Пробелы пула:')}</b><ul className="pool-leaders">{keyed(summary.gaps, String).map(({ key, item }) => <li key={key}>{item}</li>)}</ul></div>}
+        {summary.advice && <p className="small" style={{ margin: 0 }}><b>{tr('Совет:')}</b> {summary.advice}</p>}
+        <p className="muted small" style={{ margin: 0 }}>{tr`${summary.provider} / ${summary.model} · по ${summary.count} ${plural(summary.count, 'кандидату', 'кандидатам', 'кандидатам')} · ${new Date(summary.created_at).toLocaleString(LOCALE, { dateStyle: 'short', timeStyle: 'short' })}`}</p>
       </>}
       {error && <p className="error-box" role="alert">{error}</p>}
     </section>
@@ -53,8 +54,8 @@ export function Coverage({ vacancy, candidates }: { vacancy: Vacancy; candidates
   const rows = m.rows.filter((r) => r.candidate.status === 'done')
   if (!rows.length) return null
   const stats = m.requirements.map((r, i) => {
-    const n = Object.fromEntries(SEG.map((s) => [s, rows.filter((x) => x.cells[i]?.status === s).length])) as Record<typeof SEG[number], number>
-    return { r, n }
+    const counts = Object.fromEntries(SEG.map((s) => [s, rows.filter((x) => x.cells[i]?.status === s).length])) as Record<typeof SEG[number], number>
+    return { r, n: counts }
   })
   const rare = stats.filter((x) => x.r.kind === 'must').toSorted((a, b) => a.n.yes - b.n.yes)[0]
 

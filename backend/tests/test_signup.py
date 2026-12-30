@@ -4,7 +4,7 @@ import uuid
 
 import pytest
 
-from tests.conftest import PASSWORD
+from tests.conftest import PASSWORD, first
 
 
 @pytest.fixture(autouse=True)
@@ -64,7 +64,7 @@ def test_join_with_approval(client, new_client):
     assert c.post("/api/auth/login", json={"email": f"petr@{d}", "password": "wrong-pass-9"}).status_code == 401
 
     users = client.get("/api/users").json()
-    pending = next(u for u in users if u["email"] == f"petr@{d}")
+    pending = first(u for u in users if u["email"] == f"petr@{d}")
     assert pending["signup_pending"] is True
     r = client.post(f"/api/users/{pending['id']}/approve")
     assert r.status_code == 200 and r.json()["signup_pending"] is False
@@ -79,7 +79,7 @@ def test_reject_signup(client, new_client):
     d = _domain()
     client.patch("/api/organization/security", json={"signup_mode": "approval", "signup_domains": [d]})
     _join(new_client(register=False), f"spam@{d}")
-    uid = next(u["id"] for u in client.get("/api/users").json() if u["email"] == f"spam@{d}")
+    uid = first(u["id"] for u in client.get("/api/users").json() if u["email"] == f"spam@{d}")
     assert client.delete(f"/api/users/{uid}/signup").status_code == 204
     assert all(u["email"] != f"spam@{d}" for u in client.get("/api/users").json())
     # После отклонения адрес свободен.
@@ -93,7 +93,7 @@ def test_join_scoped_to_admin_org(client, new_client):
     d = _domain()
     client.patch("/api/organization/security", json={"signup_mode": "approval", "signup_domains": [d]})
     _join(new_client(register=False), f"x@{d}")
-    uid = next(u["id"] for u in client.get("/api/users").json() if u["email"] == f"x@{d}")
+    uid = first(u["id"] for u in client.get("/api/users").json() if u["email"] == f"x@{d}")
     other = new_client(org="Other")
     assert other.post(f"/api/users/{uid}/approve").status_code == 404
     assert other.delete(f"/api/users/{uid}/signup").status_code == 404
@@ -115,16 +115,19 @@ def test_single_org_any_domain(monkeypatch):
             self.security = {"signup_mode": "open", "signup_domains": []}
 
     class DB:
-        def scalars(self, _q):
+        @staticmethod
+        def scalars(_q):
             return [Org()]
 
-        def scalar(self, _q):
+        @staticmethod
+        def scalar(_q):
             return 1
 
     assert auth._join_org(DB(), "a@anything.org")[0].__class__ is Org
 
     class DB2(DB):
-        def scalar(self, _q):
+        @staticmethod
+        def scalar(_q):
             return 2
 
     assert auth._join_org(DB2(), "a@anything.org") is None

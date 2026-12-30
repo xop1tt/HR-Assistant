@@ -148,7 +148,7 @@ def _require_keystore() -> None:
 # ---------- Настройки: меняет администратор ----------
 
 @router.get("/sources/catalog")
-def get_catalog(c: Annotated[Ctx, Depends(ctx)]):  # noqa: ARG001
+def get_catalog(_c: Annotated[Ctx, Depends(ctx)]):
     return {"available": CATALOG, "unavailable": UNAVAILABLE, "keys_storable": keystore.available()}
 
 

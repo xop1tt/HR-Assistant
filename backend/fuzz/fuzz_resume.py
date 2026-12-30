@@ -55,7 +55,8 @@ def check(data: bytes, name: str) -> None:
     except extraction.ExtractionError:
         return
     text.encode()  # одиночные суррогаты база не примет
-    assert "\x00" not in text  # nosec B101
+    if "\x00" in text:
+        raise AssertionError("в тексте остался нулевой байт")
     extraction.text_fingerprint(text)
 
 
@@ -103,7 +104,7 @@ def seeds(folder: Path) -> None:
 
 
 def main() -> None:
-    logging.disable(logging.CRITICAL)  # pypdf подробно описывает каждый битый файл
+    logging.getLogger().setLevel(logging.CRITICAL + 1)  # pypdf подробно описывает каждый битый файл
     with tempfile.TemporaryDirectory(prefix="hra-fuzz-") as tmp:
         args = sys.argv
         if not any(not a.startswith("-") for a in args[1:]):  # файл или своя папка примеров не заданы

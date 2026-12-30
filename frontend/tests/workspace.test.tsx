@@ -4,10 +4,11 @@ import { answer, at, button, choose, heading, openApp, press, toast } from './su
 import { candidate } from './support/data'
 import { page } from './support/setup'
 import { reply, server } from './support/server'
+import { must } from './support/must'
 
-const row = async (name: string | RegExp) => (await screen.findByRole('button', { name })).closest('tr')!
+const row = async (name: string | RegExp) => must((await screen.findByRole('button', { name })).closest('tr'))
 const resume = (name = 'cv.pdf') => new File(['текст'], name, { type: 'application/pdf' })
-const picker = () => document.querySelector<HTMLInputElement>('input[type=file][accept*=".zip"]')!
+const picker = () => must(document.querySelector<HTMLInputElement>('input[type=file][accept*=".zip"]'))
 
 describe('«Сегодня»', () => {
   it('складывает числа по вакансиям и ведёт в разбор', async () => {
@@ -34,7 +35,7 @@ describe('«Сегодня»', () => {
     await screen.findByRole('dialog', { name: 'Новая вакансия' })
   })
   it('всё разобрано — так и говорит; сбой сводки не ломает страницу', async () => {
-    server.db.today = { vacancies: [{ ...server.db.today.vacancies[1]! }], decided_by_me_24h: 0 }
+    server.db.today = { vacancies: [{ ...must(server.db.today.vacancies[1]) }], decided_by_me_24h: 0 }
     await openApp()
     expect(await screen.findByText('Все проанализированные кандидаты разобраны')).toBeVisible()
     expect(screen.getByText('Новых резюме, ошибок и кандидатов без решения нет.')).toBeVisible()
@@ -106,11 +107,11 @@ describe('страница вакансии', () => {
     expect(server.calls('POST /vacancies/v1/candidates')).toHaveLength(1)
   })
   it('пока идёт анализ, список обновляется сам', async () => {
-    server.db.candidates[3]!.status = 'processing'
+    must(server.db.candidates[3]).status = 'processing'
     await openApp('#/v/v1')
-    expect(await screen.findByText(/· идёт анализ/)).toBeVisible()
-    Object.assign(server.db.candidates[3]!, candidate('c4', 'Нина Белова', { score: 88 }))
-    await waitFor(() => expect(screen.queryByText(/· идёт анализ/)).toBeNull(), { timeout: 4000 })
+    expect(await screen.findByText(/· идёт анализ/u)).toBeVisible()
+    Object.assign(must(server.db.candidates[3]), candidate('c4', 'Нина Белова', { score: 88 }))
+    await waitFor(() => expect(screen.queryByText(/· идёт анализ/u)).toBeNull(), { timeout: 4000 })
     expect(within(await row('Нина Белова')).getByText('88')).toBeVisible()
   })
   it('устаревшие оценки пересчитываются', async () => {
@@ -160,8 +161,8 @@ describe('обзор вакансии', () => {
     expect(await heading('Обработка · 1')).toBeVisible()
     expect(screen.getByLabelText('Этап: ошибка')).toBeVisible()
     expect(await screen.findByText('подтверждено у 2 из 4')).toBeVisible()
-    expect(screen.getByText(/· важное ×2/)).toBeVisible()
-    expect(screen.getByText(/· ключевое ×3/)).toBeVisible()
+    expect(screen.getByText(/· важное ×2/u)).toBeVisible()
+    expect(screen.getByText(/· ключевое ×3/u)).toBeVisible()
     await press(user, 'Нина Белова')
     await at('#/v/v1/c/c4')
   })
@@ -181,14 +182,14 @@ describe('обзор вакансии', () => {
   })
   it('редкое обязательное требование отмечено отдельно', async () => {
     for (const id of ['c1', 'c2', 'c5']) {
-      const checks = server.db.candidates.find((c) => c.id === id)!.analysis!.result.requirements
-      checks[1]!.status = id === 'c1' ? 'claimed' : 'unknown'
+      const checks = must(must(server.db.candidates.find((c) => c.id === id)).analysis).result.requirements
+      must(checks[1]).status = id === 'c1' ? 'claimed' : 'unknown'
     }
     await openApp('#/v/v1/overview')
-    expect(await screen.findByText(/Реже всего подтверждается обязательное требование «Английский/)).toHaveTextContent(/Ещё у 2 кандидатов[\s\S]*У 1 навык только заявлен/)
+    expect(await screen.findByText(/Реже всего подтверждается обязательное требование «Английский/u)).toHaveTextContent(/Ещё у 2 кандидатов[\s\S]*У 1 навык только заявлен/)
   })
   it.each([['queued', 2, 'в очереди, 2-й'], ['queued', null, 'в очереди'], ['running', null, 'анализ идёт'], ['retry', null, 'ждёт повтора']] as const)('этап %s (%s): %s', async (stage, position, label) => {
-    Object.assign(server.db.queue[0]!, { stage, position })
+    Object.assign(must(server.db.queue[0]), { stage, position })
     await openApp('#/v/v1/overview')
     expect(await screen.findByLabelText(`Этап: ${label}`)).toBeVisible()
   })
@@ -283,7 +284,7 @@ describe('поиск и команды (Ctrl+K)', () => {
   const open = async () => {
     const app = await openApp()
     await heading(/Анна/)
-    await act(async () => {}) // обработчик сочетания ставится сразу после отрисовки
+    await act(() => Promise.resolve()) // обработчик сочетания ставится сразу после отрисовки
     // Код клавиши, а не буква: в русской раскладке это «л».
     fireEvent.keyDown(window, { code: 'KeyK', key: 'л', ctrlKey: true })
     return { ...app, input: await screen.findByRole('combobox', { name: 'Что найти' }) }
@@ -309,7 +310,7 @@ describe('поиск и команды (Ctrl+K)', () => {
     await user.type(input, 'йцукен')
     expect(await screen.findByText('Ничего не найдено.')).toBeVisible()
     await user.keyboard('{Enter}')
-    fireEvent.mouseDown(document.querySelector('.cmdk-layer')!)
+    fireEvent.mouseDown(must(document.querySelector('.cmdk-layer')))
     expect(screen.queryByRole('combobox', { name: 'Что найти' })).toBeNull()
   })
   it.each([['Все вакансии', '#/vacancies'], ['Все кандидаты', '#/candidates'], ['Отчёты', '#/reports'], ['Внешний вид', '#/settings/appearance'], ['Помощь', '#/settings/help'],
@@ -350,7 +351,7 @@ describe('предупреждения об ИИ над рабочими экр�
   it('бюджет на исходе — с суммами и переходом к лимитам', async () => {
     Object.assign(server.db.budget, { warn: true, percent: 85, spent: 4250 })
     const { user } = await openApp('#/v/v1')
-    expect(await screen.findByText(/Потрачено 85% месячного бюджета на ИИ: 4\s250 ₽ из 5\s000 ₽/)).toBeVisible()
+    expect(await screen.findByText(/Потрачено 85% месячного бюджета на ИИ: 4\s250 ₽ из 5\s000 ₽/u)).toBeVisible()
     await press(user, 'Бюджеты и лимиты')
     await at('#/settings/ai-limits')
   })

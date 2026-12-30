@@ -27,9 +27,9 @@ export function isFiltered(f: Filters): boolean {
 }
 
 export function applyFilters<T extends Candidate>(list: T[], f: Filters): T[] {
-  const q = f.q.trim().toLowerCase()
+  const query = f.q.trim().toLowerCase()
   const out = list.filter((c) => {
-    if (q && !candName(c).toLowerCase().includes(q) && !c.file_name.toLowerCase().includes(q)) return false
+    if (query && !candName(c).toLowerCase().includes(query) && !c.file_name.toLowerCase().includes(query)) return false
     if (f.decision === 'none') return !c.decision
     if (f.decision !== 'all') return c.decision === f.decision
     return true

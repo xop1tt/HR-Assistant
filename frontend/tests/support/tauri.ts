@@ -20,9 +20,9 @@ export async function invoke(cmd: string, args: Record<string, unknown>) {
   return await tauri.answer(cmd, args)
 }
 
-export async function listen(event: string, f: (e: { payload: unknown }) => void) {
+export function listen(event: string, f: (e: { payload: unknown }) => void) {
   tauri.events.set(event, f)
-  return () => tauri.events.delete(event)
+  return Promise.resolve(() => tauri.events.delete(event))
 }
 
 // Файлы берутся по шаблону, а не импортом: при сборке образа интерфейса папки desktop рядом нет.

@@ -46,14 +46,12 @@ pub fn tray_menu(app: &AppHandle, st: &AppState, s: &Settings) -> tauri::Result<
             &item("quit", "Выход", true)?,
         ],
     )?;
-    let old = (
-        std::mem::replace(
-            &mut *st.settings_items.lock().unwrap(),
-            vec![settings, check],
-        ),
-        st.install_item.lock().unwrap().replace(install),
+    // Прежние пункты удаляются в конце функции, когда блокировки уже сняты.
+    let _old_items = std::mem::replace(
+        &mut *st.settings_items.lock().unwrap(),
+        vec![settings, check],
     );
-    drop(old); // уже без блокировок
+    let _old_install = st.install_item.lock().unwrap().replace(install);
     Ok(menu)
 }
 

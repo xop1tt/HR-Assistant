@@ -135,7 +135,7 @@ def put_prefs(body: Prefs, c: Annotated[Ctx, Depends(ctx)]):
 def _normalize_image(data: bytes, square: int = 0) -> bytes:
     """Проверить картинку и пересохранить: без метаданных (EXIF, геометки), не больше 2560 px по стороне.
     square — обрезать по центру до квадрата этой стороны (фото учётной записи)."""
-    from PIL import Image, ImageOps, UnidentifiedImageError
+    from PIL import Image, ImageOps
 
     Image.MAX_IMAGE_PIXELS = MAX_BG_PIXELS
     try:
@@ -153,7 +153,7 @@ def _normalize_image(data: bytes, square: int = 0) -> bytes:
             out = io.BytesIO()
             img.save(out, "WEBP", quality=82, method=4)
             return out.getvalue()
-    except (UnidentifiedImageError, Image.DecompressionBombError, OSError, SyntaxError):
+    except (Image.DecompressionBombError, OSError, SyntaxError):  # UnidentifiedImageError — тоже OSError
         raise HTTPException(400, "Не удалось прочитать картинку") from None
 
 

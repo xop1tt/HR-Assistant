@@ -5,8 +5,10 @@ import io
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from tests.conftest import PASSWORD, make_client
+from tests.conftest import PASSWORD, first, make_client
 from tests.test_api import _create_vacancy
+
+STAFF_PASSWORD = f"Bb2-{uuid.uuid4().hex[:12]}"  # новый при каждом запуске, как PASSWORD
 
 
 def _db():
@@ -39,7 +41,7 @@ def _seen(client):
     return v if v.tzinfo else v.replace(tzinfo=UTC)
 
 
-def _staff(app, admin, role="recruiter", password="Temp-pass-2026"):
+def _staff(app, admin, role="recruiter", password=STAFF_PASSWORD):
     email = f"u-{uuid.uuid4().hex[:8]}@hra.dev"
     r = admin.post("/api/users", json={"email": email, "name": "Тест", "role": role, "temporary_password": password})
     assert r.status_code == 201, r.text
@@ -204,7 +206,7 @@ def test_audit_export_csv(app, client):
     assert text.startswith("﻿")
     rows = list(csv.reader(io.StringIO(text.lstrip("﻿")), delimiter=";"))
     assert rows[0][0] == "Время (UTC)"
-    bad = next(x for x in rows if x[2] == "vacancy.update")
+    bad = first(x for x in rows if x[2] == "vacancy.update")
     assert bad[4].startswith("'=") and bad[5] == "title=+cmd"
     assert not any(cell.startswith(("=", "+", "@")) for row in rows for cell in row)
     # Выгрузка сама попадает в журнал; сотрудник её получить не может; период проверяется.

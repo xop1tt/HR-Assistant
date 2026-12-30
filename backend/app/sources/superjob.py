@@ -152,6 +152,32 @@ def render(r: dict) -> str:
     return "\n".join(out).strip()
 
 
+def _search_params(query: SearchQuery, count: int) -> dict:
+    lo, hi = EXPERIENCE.get(query.experience, (None, None))
+    field, direction = ORDER.get(query.order_by, ORDER["relevance"])
+    params: dict = {"keyword": query.text, "page": max(0, query.page), "count": count,
+                    "order_field": field, "order_direction": direction}
+    optional = {"town": query.area or None, "experience_from": lo, "experience_to": hi,
+                "payment_from": query.salary_from or None, "payment_to": query.salary_to or None}
+    params.update((k, v) for k, v in optional.items() if v is not None)
+    if query.period_days:
+        params["period"] = next((p for p in PERIODS if query.period_days <= p), 0)
+    return params
+
+
+def _search_item(r: dict) -> SearchItem:
+    work = [w for w in r.get("work_history") or [] if isinstance(w, dict)]
+    jobs = [" — ".join(x for x in (clean(w.get("profession")), clean(w.get("name"))) if x) for w in work[:2]]
+    updated = r.get("date_last_modified") or r.get("date_published")
+    try:
+        updated = datetime.fromtimestamp(int(updated), UTC).isoformat() if updated else ""
+    except (TypeError, ValueError):
+        updated = ""
+    return SearchItem(id=str(r["id"]), title=clean(r.get("profession")) or tr("Без названия"),
+                      url=str(r.get("link") or ""), area=_title(r.get("town")), salary=_salary(r),
+                      experience_months=_months(r), recent_jobs=[j for j in jobs if j], updated_at=updated)
+
+
 class SuperJobConnector(Connector):
     kind = "superjob"
     title = TITLE
@@ -240,39 +266,8 @@ class SuperJobConnector(Connector):
     # Поиск и просмотр
     def search(self, token: str, query: SearchQuery) -> SearchPage:
         count = min(100, max(1, query.per_page))
-        params: dict = {"keyword": query.text, "page": max(0, query.page), "count": count}
-        if query.area:
-            params["town"] = query.area
-        if query.experience in EXPERIENCE:
-            lo, hi = EXPERIENCE[query.experience]
-            if lo is not None:
-                params["experience_from"] = lo
-            if hi is not None:
-                params["experience_to"] = hi
-        if query.salary_from:
-            params["payment_from"] = query.salary_from
-        if query.salary_to:
-            params["payment_to"] = query.salary_to
-        if query.period_days:
-            params["period"] = next((p for p in PERIODS if query.period_days <= p), 0)
-        field, direction = ORDER.get(query.order_by, ORDER["relevance"])
-        params["order_field"], params["order_direction"] = field, direction
-        body = self._call("GET", "/2.0/resumes/", token, params=params).json()
-        items = []
-        for r in body.get("objects") or []:
-            if not isinstance(r, dict) or not r.get("id"):
-                continue
-            work = [w for w in r.get("work_history") or [] if isinstance(w, dict)]
-            jobs = [" — ".join(x for x in (clean(w.get("profession")), clean(w.get("name"))) if x) for w in work[:2]]
-            updated = r.get("date_last_modified") or r.get("date_published")
-            try:
-                updated = datetime.fromtimestamp(int(updated), UTC).isoformat() if updated else ""
-            except (TypeError, ValueError):
-                updated = ""
-            items.append(SearchItem(id=str(r["id"]), title=clean(r.get("profession")) or tr("Без названия"),
-                                    url=str(r.get("link") or ""), area=_title(r.get("town")), salary=_salary(r),
-                                    experience_months=_months(r), recent_jobs=[j for j in jobs if j],
-                                    updated_at=updated))
+        body = self._call("GET", "/2.0/resumes/", token, params=_search_params(query, count)).json()
+        items = [_search_item(r) for r in body.get("objects") or [] if isinstance(r, dict) and r.get("id")]
         total = int(body.get("total") or 0)
         pages = (min(total, 500) + count - 1) // count
         return SearchPage(items=items, found=total, page=max(0, query.page), pages=pages)

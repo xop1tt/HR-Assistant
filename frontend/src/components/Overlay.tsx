@@ -1,6 +1,7 @@
 import { tr } from '../i18n'
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useLater } from '../later'
+import { noop } from '../noop'
 
 // Общие слои интерфейса: окно поверх страницы (Sheet), подтверждения и короткие уведомления.
 // Заменяют браузерные alert/confirm: те выглядят чужеродно и в настольной программе блокируют окно.
@@ -25,9 +26,9 @@ export function useDialogFocus(ref: React.RefObject<HTMLElement | null>, onEscap
       if (e.key !== 'Tab') return
       const items = Array.from(node.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((x) => x.offsetParent !== null)
       if (!items.length) return
-      const a = items[0], b = items.at(-1)
-      if (e.shiftKey && document.activeElement === a) { e.preventDefault(); b?.focus() }
-      else if (!e.shiftKey && document.activeElement === b) { e.preventDefault(); a?.focus() }
+      const head = items[0], tail = items.at(-1)
+      if (e.shiftKey && document.activeElement === head) { e.preventDefault(); tail?.focus() }
+      else if (!e.shiftKey && document.activeElement === tail) { e.preventDefault(); head?.focus() }
     }
     node?.addEventListener('keydown', onKey)
     return () => { node?.removeEventListener('keydown', onKey); prev?.focus?.() }
@@ -61,7 +62,7 @@ function Modal({ id, title, onClose, closeLabel, size, head, foot, children }: {
   useDialogFocus(ref, onClose)
   return (
     <div className="wizard">
-      <div ref={ref} className={`wizard-card${size ? ' ' + size : ''}`} role="dialog" aria-modal="true" aria-labelledby={id}>
+      <div ref={ref} className={`wizard-card${size ? ` ${size}` : ''}`} role="dialog" aria-modal="true" aria-labelledby={id}>
         <header className="wizard-head">
           <h1 id={id}>{title}</h1>
           <button className="btn ghost sm" onClick={onClose}>{closeLabel}</button>
@@ -77,14 +78,14 @@ function Modal({ id, title, onClose, closeLabel, size, head, foot, children }: {
 // ---------- Подтверждения ----------
 type ConfirmOpts = { title: string; text?: ReactNode; ok: string; cancel?: string; danger?: boolean }
 type ConfirmFn = (o: ConfirmOpts) => Promise<boolean>
-const ConfirmCtx = createContext<ConfirmFn>(async () => false)
+const ConfirmCtx = createContext<ConfirmFn>(() => Promise.resolve(false))
 export const useConfirm = () => useContext(ConfirmCtx)
 
 // ---------- Уведомления ----------
 type ToastKind = 'ok' | 'error' | 'info'
 type Toast = { id: number; text: ReactNode; kind: ToastKind }
 type ToastFn = (text: ReactNode, kind?: ToastKind) => void
-const ToastCtx = createContext<ToastFn>(() => {})
+const ToastCtx = createContext<ToastFn>(noop)
 export const useToast = () => useContext(ToastCtx)
 
 export function OverlayProvider({ children }: { children: ReactNode }) {
@@ -151,7 +152,7 @@ export function MenuButton({ label, children, icon, className = 'icon-btn', list
   const [pos, setPos] = useState<React.CSSProperties | undefined>()
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (!open) return
+    if (!open) return undefined
     const off = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
     const scroll = () => setOpen(false)
@@ -165,10 +166,10 @@ export function MenuButton({ label, children, icon, className = 'icon-btn', list
   }, [open, floating])
   const toggle = (e: React.MouseEvent<HTMLButtonElement>) => {
     if (!open && floating) {
-      const r = e.currentTarget.getBoundingClientRect()
-      const up = r.bottom + 280 > window.innerHeight && r.top > 280
-      const side = align === 'left' ? { left: r.left, right: 'auto' } : { right: window.innerWidth - r.right }
-      setPos({ position: 'fixed', ...side, ...(up ? { bottom: window.innerHeight - r.top + 6, top: 'auto' } : { top: r.bottom + 6 }) })
+      const box = e.currentTarget.getBoundingClientRect()
+      const up = box.bottom + 280 > window.innerHeight && box.top > 280
+      const side = align === 'left' ? { left: box.left, right: 'auto' } : { right: window.innerWidth - box.right }
+      setPos({ position: 'fixed', ...side, ...(up ? { bottom: window.innerHeight - box.top + 6, top: 'auto' } : { top: box.bottom + 6 }) })
     }
     setOpen(!open)
   }

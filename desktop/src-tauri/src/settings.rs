@@ -77,7 +77,7 @@ impl Default for Settings {
     fn default() -> Self {
         // Стабильный канал по умолчанию: на бету пользователь переходит только сам.
         Self {
-            server_url: String::new(),
+            server_url: String::default(),
             channel: Channel::Stable,
             auto_download: true,
             auto_install: true,
@@ -120,7 +120,7 @@ pub fn check_locked(requested: Settings, p: &policy::Policy) -> Result<Settings,
 pub fn validate_server_url(raw: &str) -> Result<String, String> {
     let raw = raw.trim();
     if raw.is_empty() {
-        return Ok(String::new());
+        return Ok(String::default());
     }
     let url = Url::parse(raw).map_err(|_| "Неверный адрес сервера".to_string())?;
     let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1"));
@@ -248,7 +248,7 @@ mod tests {
         );
         assert!(check_locked(
             Settings {
-                server_url: String::new(),
+                server_url: String::default(),
                 ..s.clone()
             },
             &p

@@ -1,0 +1,59 @@
+name: Visual
+# Главные экраны в настоящем браузере, в тёмной и светлой теме (frontend/visual):
+# axe проверяет доступность, а снимки уходят в Argos, который показывает в PR, что изменилось на вид.
+# Не обязателен для слияния: решение по снимкам принимает человек.
+on:
+  push:
+    branches: [main, beta]   # снимки этих веток — образец, с которым сравниваются PR в них
+  pull_request:
+    branches: [main, beta]
+    paths: ["frontend/**", ".github/workflows/visual.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  screens:
+    # Версия закреплена: другой образ рисует шрифты иначе, и все снимки «изменились» бы разом.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults: { run: { working-directory: frontend } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: "22", cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install playwright install --with-deps --only-shell chromium
+      - run: npm run visual
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: screens, path: frontend/out/screens, retention-days: 7 }
+
+  argos:
+    # Отдельно от съёмки: код интерфейса и тесты не должны видеть право на удостоверение для Argos.
+    # PR из форков и от Dependabot удостоверение не получают.
+    needs: screens
+    if: >-
+      github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.user.login != 'dependabot[bot]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write   # вход в Argos без постоянного ключа
+    defaults: { run: { working-directory: frontend } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: "22", cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: screens, path: frontend/out/screens }
+      - run: npx --no-install argos upload out/screens

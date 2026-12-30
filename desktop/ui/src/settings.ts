@@ -1,4 +1,4 @@
-import { invoke, listen } from './host'
+import { inBackground, invoke, listen } from './host'
 import { locale, setLook, t, type Look } from './look'
 
 type Channel = 'stable' | 'beta'
@@ -30,95 +30,122 @@ const lock = (el: HTMLElement, locked: boolean) => {
   else el.removeAttribute('title')
 }
 
-const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
+const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const show = (el: HTMLElement, on: boolean) => { el.hidden = !on }
 let state: State | null = null
 let busy = false
 // Пользователь выбрал «Сервер компании», но адрес ещё не ввёл.
 let wantServer = false
 
-function render(s: State) {
-  setLook(s.settings)
-  state = s
-  $('app-version').textContent = s.app_version
-  const url = $<HTMLInputElement>('server-url')
+// Подпись или карточка вокруг поля: в разметке settings.html она есть у каждого такого поля.
+const wrap = (el: HTMLElement, selector: string) => el.closest<HTMLElement>(selector) ?? el
+
+/** Режим работы: на этом компьютере или сервер компании. */
+function renderMode(s: State) {
+  const url = byId<HTMLInputElement>('server-url')
   if (document.activeElement !== url) url.value = s.settings.server_url
   const server = s.mode === 'server' || wantServer
   document.querySelectorAll<HTMLInputElement>('input[name=mode]').forEach((r) => {
     r.checked = r.value === (server ? 'server' : 'local')
     r.disabled = s.connecting || s.locked.server_url || (r.value === 'local' && !s.local_available)
-    r.closest('.mode')!.classList.toggle('on', r.checked)
-    lock(r.closest('.mode')!, s.locked.server_url)
+    wrap(r, '.mode').classList.toggle('on', r.checked)
+    lock(wrap(r, '.mode'), s.locked.server_url)
   })
   url.disabled = s.locked.server_url
-  show($('managed'), s.managed)
-  $('log-dir').textContent = s.log_dir
-  show($('no-local'), !s.local_available)
-  show($('server-form'), server)
-  $('server-error').textContent = s.server_error
-  show($('server-error'), !!s.server_error)
-  show($('retry-row'), !!s.server_error && !s.connecting)
-  show($('connecting'), s.connecting)
-  $<HTMLButtonElement>('connect').disabled = s.connecting || s.locked.server_url
-  show($('no-key'), !s.updates_supported && !s.locked.updates)
-  const managedUpdates = $('update-managed')
-  managedUpdates.textContent = s.update_mode === 'off' && s.locked.updates
-    ? t('Автоматические обновления выключены администратором компании.')
-    : s.update_mode === 'notify'
-      ? t('Программа установлена администратором на этот компьютер: она сообщит о новой версии, а установит её администратор.')
-      : ''
-  show(managedUpdates, !!managedUpdates.textContent)
-  const notifyOnly = s.update_mode !== 'auto'
+  show(byId('no-local'), !s.local_available)
+  show(byId('server-form'), server)
+  byId('server-error').textContent = s.server_error
+  show(byId('server-error'), Boolean(s.server_error))
+  show(byId('retry-row'), Boolean(s.server_error) && !s.connecting)
+  show(byId('connecting'), s.connecting)
+  byId<HTMLButtonElement>('connect').disabled = s.connecting || s.locked.server_url
+}
 
+function managedText(s: State): string {
+  if (s.update_mode === 'off' && s.locked.updates) return t('Автоматические обновления выключены администратором компании.')
+  if (s.update_mode === 'notify') return t('Программа установлена администратором на этот компьютер: она сообщит о новой версии, а установит её администратор.')
+  return ''
+}
+
+/** Канал обновлений и флажки «скачивать» и «устанавливать». */
+function renderUpdateSettings(s: State, notifyOnly: boolean) {
+  show(byId('no-key'), !s.updates_supported && !s.locked.updates)
+  const managed = byId('update-managed')
+  managed.textContent = managedText(s)
+  show(managed, Boolean(managed.textContent))
   const updatesOn = s.updates_supported && !busy
   document.querySelectorAll<HTMLInputElement>('input[name=channel]').forEach((r) => {
     r.checked = r.value === s.settings.channel
     r.disabled = !updatesOn || s.locked.channel
-    r.closest('.channel')!.classList.toggle('on', r.checked)
-    lock(r.closest('.channel')!, s.locked.channel)
+    wrap(r, '.channel').classList.toggle('on', r.checked)
+    lock(wrap(r, '.channel'), s.locked.channel)
   })
-  const auto = $<HTMLInputElement>('auto-download')
+  const auto = byId<HTMLInputElement>('auto-download')
   auto.checked = s.settings.auto_download
   auto.disabled = !updatesOn || s.locked.auto_download
-  lock(auto.closest('label')!, s.locked.auto_download)
-  show(auto.closest('label')!, !notifyOnly)
-  const autoInstall = $<HTMLInputElement>('auto-install')
+  lock(wrap(auto, 'label'), s.locked.auto_download)
+  show(wrap(auto, 'label'), !notifyOnly)
+  const autoInstall = byId<HTMLInputElement>('auto-install')
   autoInstall.checked = s.settings.auto_install
   autoInstall.disabled = !updatesOn || !s.settings.auto_download || s.locked.auto_install
-  lock(autoInstall.closest('label')!, s.locked.auto_install)
-  show($('auto-install-row'), !notifyOnly)
+  lock(wrap(autoInstall, 'label'), s.locked.auto_install)
+  show(byId('auto-install-row'), !notifyOnly)
+}
 
-  const a = s.available
-  const ready = s.phase === 'ready' && s.ready_version
-  let text = s.last_check ? t('Установлена последняя версия канала.') : t('Ещё не проверялось')
-  if (s.phase === 'checking') text = t('Проверяем канал…')
-  else if (s.phase === 'downloading') text = t`Скачиваем ${a?.version ?? t('обновление')} и сверяем контрольную сумму…`
-  else if (s.phase === 'installing') text = t('Запускаем установку…')
-  else if (ready) text = s.settings.auto_install
-    ? t`Версия ${s.ready_version} скачана и проверена. Установится, когда вы закроете программу, или установите сейчас.`
-    : t`Версия ${s.ready_version} скачана, контрольная сумма SHA-256 совпала. Установите, когда удобно.`
-  else if (a) text = a.version.includes('-') ? t`Доступна версия ${a.version} (Beta).` : t`Доступна версия ${a.version}.`
-  const status = $('status')
-  status.textContent = text
-  status.classList.toggle('ok', !!ready)
+const isReady = (s: State) => s.phase === 'ready' && Boolean(s.ready_version)
 
-  const progress = $<HTMLProgressElement>('progress')
+function statusText(s: State): string {
+  const available = s.available
+  if (s.phase === 'checking') return t('Проверяем канал…')
+  if (s.phase === 'downloading') return t`Скачиваем ${available?.version ?? t('обновление')} и сверяем контрольную сумму…`
+  if (s.phase === 'installing') return t('Запускаем установку…')
+  if (isReady(s)) {
+    return s.settings.auto_install
+      ? t`Версия ${s.ready_version} скачана и проверена. Установится, когда вы закроете программу, или установите сейчас.`
+      : t`Версия ${s.ready_version} скачана, контрольная сумма SHA-256 совпала. Установите, когда удобно.`
+  }
+  if (available) return available.version.includes('-') ? t`Доступна версия ${available.version} (Beta).` : t`Доступна версия ${available.version}.`
+  return s.last_check ? t('Установлена последняя версия канала.') : t('Ещё не проверялось')
+}
+
+/** Ход обновления: состояние, что нового, ошибка. */
+function renderProgress(s: State) {
+  const status = byId('status')
+  status.textContent = statusText(s)
+  status.classList.toggle('ok', isReady(s))
+  const progress = byId<HTMLProgressElement>('progress')
   show(progress, s.phase === 'downloading')
   if (s.total) { progress.max = s.total; progress.value = s.downloaded } else progress.removeAttribute('value')
+  const notes = byId('notes')
+  const text = s.available?.notes ?? ''
+  notes.textContent = text && `${t('Что нового:')}\n${text.replace(/^#+\s*/gm, '').replace(/\*\*/g, '')}`
+  show(notes, Boolean(text))
+  byId('error').textContent = s.error
+  show(byId('error'), Boolean(s.error))
+}
 
-  const notes = $('notes')
-  notes.textContent = a?.notes ? t('Что нового:') + `\n${a.notes.replace(/^#+\s*/gm, '').replace(/\*\*/g, '')}` : ''
-  show(notes, !!a?.notes)
-  $('error').textContent = s.error
-  show($('error'), !!s.error)
-
+function renderButtons(s: State, notifyOnly: boolean) {
+  const ready = isReady(s)
   const idle = s.phase === 'idle' || s.phase === 'ready'
-  $<HTMLButtonElement>('check').disabled = !s.updates_supported || !idle || busy
-  show($('download'), s.phase === 'idle' && !!a && !ready && !notifyOnly)
-  show($('install'), !!ready && !notifyOnly)
-  $('install').textContent = s.install_label || t('Установить')
-  $('last-check').textContent = s.last_check
+  byId<HTMLButtonElement>('check').disabled = !s.updates_supported || !idle || busy
+  show(byId('download'), s.phase === 'idle' && Boolean(s.available) && !ready && !notifyOnly)
+  show(byId('install'), ready && !notifyOnly)
+  byId('install').textContent = s.install_label || t('Установить')
+  byId('last-check').textContent = s.last_check
     ? t`Последняя проверка: ${new Date(s.last_check * 1000).toLocaleString(locale())}` : ''
+}
+
+function render(s: State) {
+  setLook(s.settings)
+  state = s
+  byId('app-version').textContent = s.app_version
+  show(byId('managed'), s.managed)
+  byId('log-dir').textContent = s.log_dir
+  renderMode(s)
+  const notifyOnly = s.update_mode !== 'auto'
+  renderUpdateSettings(s, notifyOnly)
+  renderProgress(s)
+  renderButtons(s, notifyOnly)
 }
 
 /** Команда программе. Отказ (папка журналов не открылась, установка не началась) виден на странице, а не теряется. */
@@ -144,35 +171,35 @@ document.querySelectorAll<HTMLInputElement>('input[name=channel]').forEach((r) =
   if (!state) return
   if (r.value === 'beta') {
     render(state) // радиокнопка остаётся на текущем канале до подтверждения
-    show($('beta-confirm'), true)
-    $('beta-yes').focus()
+    show(byId('beta-confirm'), true)
+    byId('beta-yes').focus()
     return
   }
-  void save({ channel: 'stable' })
+  inBackground(save({ channel: 'stable' }))
 }))
-$('beta-yes').addEventListener('click', () => { show($('beta-confirm'), false); void save({ channel: 'beta' }) })
-$('beta-no').addEventListener('click', () => show($('beta-confirm'), false))
-$<HTMLInputElement>('auto-download').addEventListener('change', (e) => { void save({ auto_download: (e.target as HTMLInputElement).checked }) })
-$<HTMLInputElement>('auto-install').addEventListener('change', (e) => { void save({ auto_install: (e.target as HTMLInputElement).checked }) })
+byId('beta-yes').addEventListener('click', () => { show(byId('beta-confirm'), false); inBackground(save({ channel: 'beta' })) })
+byId('beta-no').addEventListener('click', () => show(byId('beta-confirm'), false))
+byId<HTMLInputElement>('auto-download').addEventListener('change', (e) => { inBackground(save({ auto_download: (e.target as HTMLInputElement).checked })) })
+byId<HTMLInputElement>('auto-install').addEventListener('change', (e) => { inBackground(save({ auto_install: (e.target as HTMLInputElement).checked })) })
 // Назад к рабочему месту: программа открывает его заново (движок или сервер из настроек).
-$('back').addEventListener('click', () => run('retry_open'))
-$('server-form').addEventListener('submit', (e) => { e.preventDefault(); void save({ server_url: $<HTMLInputElement>('server-url').value }) })
+byId('back').addEventListener('click', () => run('retry_open'))
+byId('server-form').addEventListener('submit', (e) => { e.preventDefault(); inBackground(save({ server_url: byId<HTMLInputElement>('server-url').value })) })
 document.querySelectorAll<HTMLInputElement>('input[name=mode]').forEach((r) => r.addEventListener('change', () => {
   if (!state) return
   if (r.value === 'server') {
     wantServer = true
     render(state)
-    $('server-url').focus()
+    byId('server-url').focus()
     return
   }
   wantServer = false
-  void save({ server_url: '' })
+  inBackground(save({ server_url: '' }))
 }))
-$('retry').addEventListener('click', () => run('retry_open'))
-$('logs').addEventListener('click', () => run('open_log_folder'))
-$('check').addEventListener('click', () => run('check_now', { download: false }))
-$('download').addEventListener('click', () => run('check_now', { download: true }))
-$('install').addEventListener('click', () => run('install_update'))
+byId('retry').addEventListener('click', () => run('retry_open'))
+byId('logs').addEventListener('click', () => run('open_log_folder'))
+byId('check').addEventListener('click', () => run('check_now', { download: false }))
+byId('download').addEventListener('click', () => run('check_now', { download: true }))
+byId('install').addEventListener('click', () => run('install_update'))
 
-void listen<State>('update-state', (e) => render(e.payload))
-void invoke<State>('get_state').then(render)
+inBackground(listen<State>('update-state', (e) => render(e.payload)))
+inBackground(invoke<State>('get_state').then(render))
