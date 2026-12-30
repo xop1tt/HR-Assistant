@@ -3,7 +3,7 @@ updates:
   - package-ecosystem: pip
     # Версии и SHA-256 во всех списках обновляются одним PR: общие пакеты не расходятся.
     # /.github/requirements: прямые зависимости в .in, списки .txt из них собирает pip-compile, поэтому
-    # зависимости Semgrep не уходят за пределы, которые он разрешает.
+    # зависимости Semgrep не уходят за пределы, которые он разрешает (исключения: semgrep.overrides).
     directories: [/backend, /backend/fuzz, /desktop/engine, /.github/requirements]
     target-branch: beta
     schedule: { interval: weekly }
