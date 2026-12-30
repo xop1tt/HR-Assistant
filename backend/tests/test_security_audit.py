@@ -395,7 +395,7 @@ def test_h1_dns_answers_are_checked(monkeypatch):
     asked = []
 
     def answers(*addrs):
-        def getaddrinfo(host, port, type):  # noqa: A002
+        def getaddrinfo(host, port, **_):
             asked.append((host, port))
             return [(0, 0, 0, "", (a, port)) for a in addrs]
 
