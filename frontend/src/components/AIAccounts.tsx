@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { api } from '../api'
 import type { AICatalog, AIProvider, AIProviderIn, AITemplate } from '../types'
 import { ConnectFlow } from './AIConnect'
+import { ScopePick } from './ScopePick'
 import { Sheet, SheetMode, useConfirm } from './Overlay'
 
 const STATUS: Record<AIProvider['status'], { label: string; cls: string }> = {
@@ -42,8 +43,8 @@ export function AccountsSection({ providers, catalog, secretReady, onChanged, on
              json_mode: p.json_mode, kind: p.kind, template: p.template, options: p.options ?? {} },
   })
   const another = (p: AIProvider) => {
-    const t = templateOf(catalog, p)
-    if (t) setDialog({ id: null, template: t, draft: { ...draftFrom(t, names), base_url: p.base_url, region: p.region } })
+    const template = templateOf(catalog, p)
+    if (template) setDialog({ id: null, template, draft: { ...draftFrom(template, names), base_url: p.base_url, region: p.region } })
   }
   const remove = async (p: AIProvider) => {
     if (!await ask({ title: tr`Отключить «${p.name}»?`, text: tr('Ключ удалится из программы. Если этот провайдер сейчас анализирует резюме, сначала выберите другого в разделе «Какие модели что делают».'), ok: tr('Отключить'), danger: true })) return
@@ -62,12 +63,12 @@ export function AccountsSection({ providers, catalog, secretReady, onChanged, on
         : <table className="users ai-accounts">
           <thead><tr><th>{tr('Провайдер')}</th><th>{tr('Адрес')}</th><th>{tr('Ключ')}</th><th>{tr('Где обрабатываются данные')}</th><th>{tr('Связь')}</th><th /></tr></thead>
           <tbody>{providers.map((p) => {
-            const t = templateOf(catalog, p)
+            const template = templateOf(catalog, p)
             return (
               <tr key={p.id}>
-                <td><div className="b">{p.name}</div><div className="muted small">{t ? [t.title, t.vendor].filter(Boolean).join(' · ') : tr('OpenAI-совместимый')}</div></td>
+                <td><div className="b">{p.name}</div><div className="muted small">{template ? [template.title, template.vendor].filter(Boolean).join(' · ') : tr('OpenAI-совместимый')}</div></td>
                 <td className="small"><div className="mono">{p.base_url}</div>
-                  {p.kind === 'gigachat' && p.options?.scope && <div className="muted">{t?.options.scope?.choices.find((c) => c.value === p.options.scope)?.label ?? p.options.scope}</div>}
+                  {p.kind === 'gigachat' && p.options?.scope && <div className="muted">{template?.options.scope?.choices.find((c) => c.value === p.options.scope)?.label ?? p.options.scope}</div>}
                   {p.options?.folder_id && <div className="muted">{tr`каталог ${p.options.folder_id}`}</div>}</td>
                 <td className="small">{p.has_key ? (p.key_hint ? `••••${p.key_hint}` : tr('есть')) : <span className="muted">{tr('без ключа')}</span>}</td>
                 <td className="small">{p.region === 'ru' ? tr('в России') : tr('за рубежом')}</td>
@@ -77,7 +78,7 @@ export function AccountsSection({ providers, catalog, secretReady, onChanged, on
                 </td>
                 <td className="act"><div className="acts">
                   <button className="btn-link" onClick={() => edit(p)}>{tr('Изменить')}</button>
-                  {t && <button className="btn-link" onClick={() => another(p)} title={tr('Добавить ещё один ключ этого же провайдера, например для другого отдела')}>{tr('Ещё ключ')}</button>}
+                  {template && <button className="btn-link" onClick={() => another(p)} title={tr('Добавить ещё один ключ этого же провайдера, например для другого отдела')}>{tr('Ещё ключ')}</button>}
                   <button className="btn-link tag-bad-fg" onClick={() => remove(p)}>{tr('Отключить')}</button>
                 </div></td>
               </tr>
@@ -124,8 +125,8 @@ function AccountDialog({ catalog, id, draft: initial, template, onClose, onSaved
   const [d, setD] = useState<AIProviderIn>(initial)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [more, setMore] = useState(!template || template.id === 'custom' || !!template.sample_url)
-  const t = template
+  const [more, setMore] = useState(!template || template.id === 'custom' || Boolean(template.sample_url))
+  const tpl = template
   const set = (patch: Partial<AIProviderIn>) => setD({ ...d, ...patch })
 
   const submit = async (e: React.FormEvent) => {
@@ -138,7 +139,7 @@ function AccountDialog({ catalog, id, draft: initial, template, onClose, onSaved
     } catch (err) { setError((err as Error).message) } finally { setBusy(false) }
   }
 
-  const title = id ? tr`Провайдер «${initial.name}»` : tr`Новый провайдер${t && t.id !== 'custom' ? `: ${t.title}` : ''}`
+  const title = id ? tr`Провайдер «${initial.name}»` : tr`Новый провайдер${tpl && tpl.id !== 'custom' ? `: ${tpl.title}` : ''}`
   return (
     <Sheet title={title} onClose={onClose} foot={<>
       <button type="button" className="btn" onClick={onClose}>{tr('Отмена')}</button>
@@ -148,54 +149,67 @@ function AccountDialog({ catalog, id, draft: initial, template, onClose, onSaved
         <label className="field">{tr('Название в списке')}
           <input required maxLength={64} value={d.name} onChange={(e) => set({ name: e.target.value })} data-autofocus="" />
         </label>
-        <label className="field">{t?.key_label || tr('Ключ')}
+        <label className="field">{tpl?.key_label || tr('Ключ')}
           <input type="password" autoComplete="off" value={d.api_key} placeholder={id ? tr('оставьте пустым, чтобы не менять') : ''}
             onChange={(e) => set({ api_key: e.target.value })} />
-          {t?.key_help && <span className="muted small">{t.key_help}</span>}
+          {tpl?.key_help && <span className="muted small">{tpl.key_help}</span>}
         </label>
-        {t?.options.scope && <fieldset className="field">
-          <legend>{t.options.scope.label}</legend>
-          <div className="seg-pick" role="radiogroup" aria-label={t.options.scope.label}>
-            {t.options.scope.choices.map((c) => (
-              <button type="button" key={c.value} role="radio" aria-checked={d.options.scope === c.value}
-                className={d.options.scope === c.value ? 'on' : ''} onClick={() => set({ options: { ...d.options, scope: c.value } })}>
-                <span className="b">{c.label}</span><span className="small muted mono">{c.value}</span>
-              </button>
-            ))}
-          </div>
-        </fieldset>}
-        {t?.options.folder_id && <label className="field">{t.options.folder_id.label}
-          <input value={d.options.folder_id ?? ''} placeholder={t.options.folder_id.placeholder} pattern="[a-z0-9]{1,64}"
-            onChange={(e) => set({ options: { ...d.options, folder_id: e.target.value.trim() } })} />
-          <span className="muted small">{t.options.folder_id.help || tr('Код каталога Яндекс Облака, начинается с b1g.')}</span>
-        </label>}
-        {t?.note && <div className="notice n-info small">{t.note}</div>}
-        {t?.private && !catalog.private_hosts && <div className="notice n-warn small">{tr('Сервер программы пока не разрешает адреса внутри сети компании и адреса на http. Попросите администратора включить HRA_AI_ALLOW_PRIVATE_HOSTS.')}</div>}
+        {tpl?.options.scope && <ScopePick scope={tpl.options.scope} value={d.options.scope} codes onChange={(scope) => set({ options: { ...d.options, scope } })} />}
+        {tpl?.options.folder_id && <FolderField field={tpl.options.folder_id} value={d.options.folder_id ?? ''} onChange={(folder_id) => set({ options: { ...d.options, folder_id } })} />}
+        {tpl && <TemplateNotes tpl={tpl} privateHosts={catalog.private_hosts} />}
         <button type="button" className="btn-link" aria-expanded={more} onClick={() => setMore(!more)}>{more ? tr('Скрыть настройки для опытных') : tr('Для опытных')}</button>
-        {more && <div className="stack-s">
-          <label className="field">{tr('Адрес API (куда программа отправляет запросы)')}
-            <input required value={d.base_url} onChange={(e) => set({ base_url: e.target.value })} className="mono" placeholder={t?.sample_url ?? 'https://…/v1'} />
-          </label>
-          <div className="ai-prov-more">
-            <label className="small">{tr('Где провайдер обрабатывает данные')}
-              <select value={d.region} onChange={(e) => set({ region: e.target.value as AIProviderIn['region'] })}>
-                <option value="">{tr('понять по адресу')}</option>
-                <option value="ru">{tr('в России')}</option>
-                <option value="foreign">{tr('за рубежом')}</option>
-              </select>
-            </label>
-            <label className="small">{tr('Сколько резюме разбирать одновременно')}
-              <input type="number" min={1} max={64} value={d.max_concurrency} style={{ width: 80 }}
-                onChange={(e) => set({ max_concurrency: Math.min(64, Math.max(1, Number(e.target.value) || 1)) })} />
-            </label>
-            {t?.id !== 'gigachat' && <label className="small check">
-              <input type="checkbox" checked={d.json_mode} onChange={(e) => set({ json_mode: e.target.checked })} />
-              {tr('Просить ответ в формате JSON (выключите, если провайдер выдаёт ошибку)')}
-            </label>}
-          </div>
-        </div>}
+        {more && <Advanced draft={d} tpl={tpl} onChange={set} />}
         {error && <p className="error-box" role="alert">{error}</p>}
       </form>
     </Sheet>
   )
+}
+
+function Advanced({ draft, tpl, onChange }: { draft: AIProviderIn; tpl?: AITemplate; onChange: (patch: Partial<AIProviderIn>) => void }) {
+  const region = (
+    <label className="small">{tr('Где провайдер обрабатывает данные')}
+      <select value={draft.region} onChange={(e) => onChange({ region: e.target.value as AIProviderIn['region'] })}>
+        <option value="">{tr('понять по адресу')}</option>
+        <option value="ru">{tr('в России')}</option>
+        <option value="foreign">{tr('за рубежом')}</option>
+      </select>
+    </label>
+  )
+  return (
+    <div className="stack-s">
+      <label className="field">{tr('Адрес API (куда программа отправляет запросы)')}
+        <input required value={draft.base_url} onChange={(e) => onChange({ base_url: e.target.value })} className="mono" placeholder={tpl?.sample_url ?? 'https://…/v1'} />
+      </label>
+      <div className="ai-prov-more">
+        {region}
+        <label className="small">{tr('Сколько резюме разбирать одновременно')}
+          <input type="number" min={1} max={64} value={draft.max_concurrency} style={{ width: 80 }}
+            onChange={(e) => onChange({ max_concurrency: Math.min(64, Math.max(1, Number(e.target.value) || 1)) })} />
+        </label>
+        {tpl?.id !== 'gigachat' && <label className="small check">
+          <input type="checkbox" checked={draft.json_mode} onChange={(e) => onChange({ json_mode: e.target.checked })} />
+          {tr('Просить ответ в формате JSON (выключите, если провайдер выдаёт ошибку)')}
+        </label>}
+      </div>
+    </div>
+  )
+}
+
+function FolderField({ field, value, onChange }: {
+  field: NonNullable<AITemplate['options']['folder_id']>; value: string; onChange: (v: string) => void
+}) {
+  return (
+    <label className="field">{field.label}
+      <input value={value} placeholder={field.placeholder} pattern="[a-z0-9]{1,64}"
+        onChange={(e) => onChange(e.target.value.trim())} />
+      <span className="muted small">{field.help || tr('Код каталога Яндекс Облака, начинается с b1g.')}</span>
+    </label>
+  )
+}
+
+function TemplateNotes({ tpl, privateHosts }: { tpl: AITemplate; privateHosts: boolean }) {
+  return <>
+    {tpl.note && <div className="notice n-info small">{tpl.note}</div>}
+    {tpl.private && !privateHosts && <div className="notice n-warn small">{tr('Сервер программы пока не разрешает адреса внутри сети компании и адреса на http. Попросите администратора включить HRA_AI_ALLOW_PRIVATE_HOSTS.')}</div>}
+  </>
 }

@@ -21,9 +21,6 @@ ignore = [
 
 [lint.per-file-ignores]
 "backend/tests/**" = ["S", "ARG", "PT018", "PLR", "N", "C901"]
-# Проверка собранного движка: assert — её способ сообщить об ошибке.
-"desktop/engine/smoke.py" = ["S101", "PT018"]
-"backend/fuzz/**" = ["S101"]
 
 # Пределы сложности функций. Старые функции, которые их превышают, помечены в коде (noqa).
 [lint.isort]

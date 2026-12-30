@@ -1,3 +1,6 @@
+from tests.conftest import first
+
+
 def _create_vacancy(client, fixture_text):
     desc = fixture_text("vacancy.txt")
     extracted = client.post("/api/vacancies/extract-requirements", json={"description": desc})
@@ -64,7 +67,7 @@ def test_full_flow(client, fixture_text, fixture_bytes):
     f = client.get(f"/api/candidates/{best['id']}/file")
     assert f.status_code == 200 and f.content == fixture_bytes("resume_good.txt")
 
-    summary = next(x for x in client.get("/api/vacancies").json() if x["id"] == v["id"])
+    summary = first(x for x in client.get("/api/vacancies").json() if x["id"] == v["id"])
     assert summary["candidates_total"] == 2 and summary["candidates_good"] == 1
 
 

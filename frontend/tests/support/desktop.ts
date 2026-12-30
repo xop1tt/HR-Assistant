@@ -27,10 +27,10 @@ export function startDesktop(patch: Partial<DesktopState> = {}) {
   window.__HRA_DESKTOP__ = true
   window.__HRA_TITLEBAR__ = true
   page.onAssign = (url) => {
-    const u = new URL(url, 'http://localhost')
-    if (!u.pathname.startsWith('/__desktop/')) return
-    const { id = '', ...params } = Object.fromEntries(u.searchParams)
-    const cmd = u.pathname.slice('/__desktop/'.length)
+    const address = new URL(url, 'http://localhost')
+    if (!address.pathname.startsWith('/__desktop/')) return
+    const { id = '', ...params } = Object.fromEntries(address.searchParams)
+    const cmd = address.pathname.slice('/__desktop/'.length)
     program.commands.push({ cmd, params })
     if (program.silent) return
     queueMicrotask(() => window.__hraDesktopState?.({ type: 'state', state: program.state, reply: { id, error: program.errors[cmd] ?? '' } }))

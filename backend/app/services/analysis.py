@@ -170,11 +170,11 @@ def score_result(vacancy, result: dict) -> tuple[int, str]:
 def rescore_vacancy(vacancy) -> int:
     """Пересчитать балл последних анализов после смены важности требований. Анализы по старым
     формулировкам не трогаются: они устарели и пересчитываются моделью."""
-    current = requirements_hash(vacancy.requirements)
+    expected = requirements_hash(vacancy.requirements)
     n = 0
     for cand in vacancy.candidates:
         a = cand.latest_analysis
-        if a is None or a.requirements_hash != current:
+        if a is None or a.requirements_hash != expected:
             continue
         value, rec = score_result(vacancy, a.result)
         if (value, rec) != (a.score, a.recommendation):
@@ -253,10 +253,10 @@ def analyze_candidate(db: Session, candidate: Candidate, router: AIRouter | None
 SUMMARY_MAX = 40  # кандидатов в одном запросе: лучшие по баллу
 
 
-def _pool(vacancy) -> list[tuple[Candidate, Analysis]]:
-    current = requirements_hash(vacancy.requirements)
+def summary_pool(vacancy) -> list[tuple[Candidate, Analysis]]:
+    expected = requirements_hash(vacancy.requirements)
     pool = [(c, c.latest_analysis) for c in vacancy.candidates
-            if c.status == "done" and c.latest_analysis is not None and c.latest_analysis.requirements_hash == current]
+            if c.status == "done" and c.latest_analysis is not None and c.latest_analysis.requirements_hash == expected]
     pool.sort(key=lambda x: -x[1].score)
     return pool[:SUMMARY_MAX]
 
@@ -265,7 +265,7 @@ def summary_basis(vacancy) -> str:
     """Отпечаток того, по чему писалась сводка: требования и анализы кандидатов. Изменился — сводка устарела."""
     import hashlib
 
-    data = requirements_hash(vacancy.requirements) + "|" + ",".join(sorted(a.id for _, a in _pool(vacancy)))
+    data = requirements_hash(vacancy.requirements) + "|" + ",".join(sorted(a.id for _, a in summary_pool(vacancy)))
     data += "|" + ",".join(f"{r.id}:{r.weight or 1}" for r in vacancy.requirements)
     return hashlib.sha256(data.encode()).hexdigest()
 
@@ -277,7 +277,7 @@ class SummaryError(Exception):
 def summarize_vacancy(db: Session, vacancy, user_id: str | None = None) -> dict:
     """Короткая сводка ИИ по пулу. В модель уходят только метки К1…, баллы, статусы и сводки анализов
     (они уже написаны по обезличенным резюме), без имён и файлов."""
-    pool = _pool(vacancy)
+    pool = summary_pool(vacancy)
     if len(pool) < 2:
         raise SummaryError("Для сводки нужно хотя бы два проанализированных кандидата по текущим требованиям")
     prefix = "C" if current() == "en" else "К"

@@ -1,3 +1,4 @@
+import { inBackground } from '../inBackground'
 import { tr } from '../i18n'
 import { HELP } from '../help'
 import { Info } from './Info'
@@ -19,15 +20,15 @@ import { canLeave } from '../router'
 
 const PW_HINT = tr('Не короче 10 символов, буквы и цифры.')
 const LOGIN_HINT = tr('От 3 до 64 символов: буквы, цифры, точка, дефис, подчёркивание или @.')
-const rulesText = (rules?: string) => rules ? rules.charAt(0).toUpperCase() + rules.slice(1) + '.' : PW_HINT
+const rulesText = (rules?: string) => rules ? `${rules.charAt(0).toUpperCase() + rules.slice(1)}.` : PW_HINT
 
 export function Avatar({ user, big }: { user: User; big?: boolean }) {
   const who = user.name || user.email
-  const v = user.avatar_version ?? 0
+  const version = user.avatar_version ?? 0
   // Помним, какое именно фото не загрузилось: новое покажется само, без сброса в эффекте.
   const [broken, setBroken] = useState(0)
   const cls = big ? 'avatar big' : 'avatar'
-  if (v > 0 && broken !== v) return <img className={cls} src={api.avatarUrl(v)} alt="" aria-hidden="true" onError={() => setBroken(v)} />
+  if (version > 0 && broken !== version) return <img className={cls} src={api.avatarUrl(version)} alt="" aria-hidden="true" onError={() => setBroken(version)} />
   return <span className={cls} aria-hidden="true">{initials(who)}</span>
 }
 
@@ -48,10 +49,10 @@ export function RecoveryCode({ code, login, doneLabel, onDone, onSaved }: {
       + tr('Код нужен, если вы забудете пароль: на экране входа нажмите «Забыли пароль?».\r\n')
       + tr('После использования код меняется на новый.\r\n')
     const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
-    const a = document.createElement('a')
-    a.href = url
-    a.download = tr('Код восстановления HR Assistant.txt')
-    a.click()
+    const link = document.createElement('a')
+    link.href = url
+    link.download = tr('Код восстановления HR Assistant.txt')
+    link.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
   return (
@@ -89,8 +90,8 @@ export function LocalAuth({ notice, onSignedIn }: { notice?: string; onSignedIn:
     try {
       if (mode === 'login') onSignedIn(await api.login(login.trim(), password, remember))
       else {
-        const r = await api.recover({ login: login.trim(), recovery_code: code.trim(), new_password: password })
-        setDone({ code: r.recovery_code, user: r.user })
+        const result = await api.recover({ login: login.trim(), recovery_code: code.trim(), new_password: password })
+        setDone({ code: result.recovery_code, user: result.user })
       }
     } catch (err) {
       setError(err instanceof ApiError && err.status === 401 && mode === 'recover'
@@ -159,8 +160,8 @@ function AvatarPicker({ user, onUser, buttonsOnly }: { user: User; onUser: (u: U
     if (!f) return
     setBusy(true); setError('')
     try {
-      const r = await api.uploadAvatar(f)
-      onUser({ ...user, avatar_version: r.avatar_version })
+      const result = await api.uploadAvatar(f)
+      onUser({ ...user, avatar_version: result.avatar_version })
     } catch (e) { setError((e as Error).message) } finally {
       setBusy(false)
       if (file.current) file.current.value = ''
@@ -173,7 +174,7 @@ function AvatarPicker({ user, onUser, buttonsOnly }: { user: User; onUser: (u: U
   if (buttonsOnly) return <>
     <button type="button" className="btn" disabled={busy} onClick={() => file.current?.click()}>
       <Icon name="upload" />{busy ? tr('Загружаю…') : user.avatar_version ? tr('Заменить фото') : tr('Выбрать фото')}</button>
-    {!!user.avatar_version && <button type="button" className="btn" disabled={busy} onClick={remove}><Icon name="trash" />{tr('Убрать')}</button>}
+    {Boolean(user.avatar_version) && <button type="button" className="btn" disabled={busy} onClick={remove}><Icon name="trash" />{tr('Убрать')}</button>}
     <input ref={file} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => pick(e.target.files?.[0])} />
     {error && <p className="error-box" role="alert" style={{ flexBasis: '100%' }}>{error}</p>}
   </>
@@ -184,7 +185,7 @@ function AvatarPicker({ user, onUser, buttonsOnly }: { user: User; onUser: (u: U
         <div className="row">
           <button type="button" className="btn" disabled={busy} onClick={() => file.current?.click()}>
             <Icon name="upload" />{busy ? tr('Загружаю…') : user.avatar_version ? tr('Заменить фото') : tr('Выбрать фото')}</button>
-          {!!user.avatar_version && <button type="button" className="btn" disabled={busy} onClick={remove}><Icon name="trash" />{tr('Убрать')}</button>}
+          {Boolean(user.avatar_version) && <button type="button" className="btn" disabled={busy} onClick={remove}><Icon name="trash" />{tr('Убрать')}</button>}
         </div>
         <input ref={file} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => pick(e.target.files?.[0])} />
       </div>
@@ -222,8 +223,8 @@ export function FirstRun({ user, onDone }: { user: User; onDone: (u: User, openA
     if (password !== repeat) { setError(tr('Пароли не совпадают')); return }
     setBusy(true); setError('')
     try {
-      const r = await api.localSetup({ login: login.trim(), name: name.trim(), password })
-      setMe(r.user); setCode(r.recovery_code); setPassword(''); setRepeat(''); setStep(2)
+      const result = await api.localSetup({ login: login.trim(), name: name.trim(), password })
+      setMe(result.user); setCode(result.recovery_code); setPassword(''); setRepeat(''); setStep(2)
     } catch (err) { setError((err as Error).message) } finally { setBusy(false) }
   }
   // До создания учётной записи можно вернуться назад; после — нет: код уже выдан.
@@ -323,7 +324,7 @@ export function AccountSettings({ user, onUser, onChangePassword, onSignedOut }:
   user: User; onUser: (u: User) => void; onChangePassword: () => void; onSignedOut: () => void
 }) {
   const ask = useConfirm()
-  const local = !!user.local_mode
+  const local = Boolean(user.local_mode)
   const [name, setName] = useState(user.name)
   const [login, setLogin] = useState(user.email)
   const [pw, setPw] = useState('')
@@ -336,13 +337,13 @@ export function AccountSettings({ user, onUser, onChangePassword, onSignedOut }:
 
   const saveAll = useUnsaved(dirty, async () => {
     if (loginChanged && !pw) throw new Error(tr('Чтобы сменить логин, введите текущий пароль.'))
-    const u = await api.updateMe({ name: name.trim(), ...(loginChanged ? { login: login.trim(), current_password: pw } : {}) })
-    onUser(u); setName(u.name); setLogin(u.email); setPw('')
+    const updated = await api.updateMe({ name: name.trim(), ...(loginChanged ? { login: login.trim(), current_password: pw } : {}) })
+    onUser(updated); setName(updated.name); setLogin(updated.email); setPw('')
   }, () => { setName(user.name); setLogin(user.email); setPw('') })
   const regenerate = async (e: React.FormEvent) => {
     e.preventDefault()
     setBusy(true); setError('')
-    try { const r = await api.newRecoveryCode(codePw); setNewCode(r.recovery_code); setCodePw('') } catch (err) { setError((err as Error).message) } finally { setBusy(false) }
+    try { const result = await api.newRecoveryCode(codePw); setNewCode(result.recovery_code); setCodePw('') } catch (err) { setError((err as Error).message) } finally { setBusy(false) }
   }
   const everywhere = async () => {
     if (!canLeave()) return
@@ -361,7 +362,7 @@ export function AccountSettings({ user, onUser, onChangePassword, onSignedOut }:
       {local && <button className="btn danger" onClick={() => { if (canLeave()) onSignedOut() }}><Icon name="logout" />{tr('Выйти')}</button>}
     </div>
 
-    <form onSubmit={(e) => { e.preventDefault(); void saveAll() }}>
+    <form onSubmit={(e) => { e.preventDefault(); inBackground(saveAll()) }}>
       <SetGroup title={tr('Профиль')}>
         <SetRow anchor="photo" title={tr('Фото')} hint={tr('JPG, PNG или WebP. Обрежется до квадрата.')}>
           <AvatarPicker user={user} onUser={onUser} buttonsOnly />

@@ -32,7 +32,7 @@ describe('английский интерфейс', () => {
     expect(toRequirements(fromRequirements([ru]))).toEqual([ru])
   })
   it.each(['#/', '#/vacancies', '#/reports', '#/settings/appearance', '#/settings/ai', '#/settings/ai-limits', '#/settings/sources', '#/settings/users', '#/settings/security', '#/settings/data',
-    '#/settings/help', '#/settings/help/ai-budget', '#/settings/about', '#/settings/account'])('%s не содержит русских подписей', async (hash) => {
+    '#/settings/help', '#/settings/help/ai-budget', '#/settings/support', '#/settings/account'])('%s не содержит русских подписей', async (hash) => {
     await openApp(hash)
     await screen.findAllByRole('heading', { level: 1 })
     await waitFor(() => expect(screen.queryByText('Loading…')).toBeNull())

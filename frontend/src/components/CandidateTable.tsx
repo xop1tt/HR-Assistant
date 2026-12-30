@@ -1,4 +1,6 @@
+import { inBackground } from '../inBackground'
 import { LOCALE, tr } from '../i18n'
+import { ActionsHead, TableHead } from './TableHead'
 import { HELP } from '../help'
 import { Info } from './Info'
 import { useState } from 'react'
@@ -18,7 +20,7 @@ const SEGS: { id: Seg; label: string }[] = [
   { id: 'all', label: tr('Все') }, { id: 'good', label: tr('Сильные') }, { id: 'mid', label: tr('Под вопросом') },
   { id: 'bad', label: tr('Не проходят') }, { id: 'decided', label: tr('С решением') }, { id: 'pending', label: tr('Идёт анализ') }, { id: 'error', label: tr('Ошибка') },
 ]
-export const inSeg = (c: Candidate, s: Seg) => s === 'all' ? true : s === 'decided' ? !!c.decision : groupOf(c) === s
+export const inSeg = (c: Candidate, s: Seg) => s === 'all' ? true : s === 'decided' ? Boolean(c.decision) : groupOf(c) === s
 
 export const COLUMN_LABEL: Record<Column, string> = {
   score: tr('Совпадение с требованиями'), coverage: tr('Покрытие требований'), recommendation: tr('Вывод ИИ'),
@@ -150,12 +152,12 @@ export function CandidateTable({ candidates, requirements, matrix, filters, onFi
       {rows.length === 0 ? <div className="panel-card panel-empty">{tr('Никто не подходит под выбранные условия.')}</div> : (
         <div className="dtable-wrap">
           <table className="dtable">
-            <thead><tr>
+            <TableHead>
               <th className="chk-cell"><input type="checkbox" checked={allOn} onChange={flipAll} aria-label={tr('Отметить всех в списке')} /></th>
               <th>{tr('Кандидат')}</th>
               {cols.map((c) => <th key={c} className={c === 'uploaded' ? 'nowrap' : ''}>{c === 'score' ? tr('Совпадение') : c === 'consent' ? tr('Согласие') : COLUMN_LABEL[c]}</th>)}
-              <th className="act"><span className="sr-only">{tr('Действия')}</span></th>
-            </tr></thead>
+              <ActionsHead />
+            </TableHead>
             <tbody>
               {rows.map((c) => {
                 const on = selected.includes(c.id)
@@ -180,10 +182,10 @@ export function CandidateTable({ candidates, requirements, matrix, filters, onFi
                           <a className="menu-item" role="menuitem" href={api.fileUrl(c.id)} onClick={close}><Icon name="download" />{tr('Скачать резюме')}</a>
                           {c.status === 'done' && <>
                             <div className="menu-sep" />
-                            <button className="menu-item" role="menuitem" disabled={c.decision === 'invite'} onClick={() => { close(); void one(c, 'invite') }}>{tr('Пригласить на интервью')}</button>
-                            <button className="menu-item" role="menuitem" disabled={c.decision === 'reserve'} onClick={() => { close(); void one(c, 'reserve') }}>{tr('В резерв')}</button>
+                            <button className="menu-item" role="menuitem" disabled={c.decision === 'invite'} onClick={() => { close(); inBackground(one(c, 'invite')) }}>{tr('Пригласить на интервью')}</button>
+                            <button className="menu-item" role="menuitem" disabled={c.decision === 'reserve'} onClick={() => { close(); inBackground(one(c, 'reserve')) }}>{tr('В резерв')}</button>
                             <button className="menu-item" role="menuitem" disabled={c.decision === 'reject'} onClick={() => { close(); onSelected([c.id]); setRejecting(true) }}>{tr('Отказать…')}</button>
-                            {c.decision && <button className="menu-item" role="menuitem" onClick={() => { close(); void one(c, null) }}>{tr('Снять решение')}</button>}
+                            {c.decision && <button className="menu-item" role="menuitem" onClick={() => { close(); inBackground(one(c, null)) }}>{tr('Снять решение')}</button>}
                           </>}
                         </>}
                       </MenuButton>
@@ -219,7 +221,7 @@ export function CandidateTable({ candidates, requirements, matrix, filters, onFi
         </div>
       )}
       {rejecting && <RejectDialog name={ready.length === 1 && ready[0] ? candName(ready[0]) : `${ready.length} ${plural(ready.length, 'кандидат', 'кандидата', 'кандидатов')}`}
-        onCancel={() => setRejecting(false)} onConfirm={(reason, comment) => { setRejecting(false); void decide('reject', { reason, comment }) }} />}
+        onCancel={() => setRejecting(false)} onConfirm={(reason, comment) => { setRejecting(false); inBackground(decide('reject', { reason, comment })) }} />}
     </div>
   )
 }

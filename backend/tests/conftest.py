@@ -21,11 +21,18 @@ FIXTURES = Path(__file__).parent / "fixtures"
 PASSWORD = f"Aa1-{uuid.uuid4().hex[:12]}"
 
 
-@pytest.fixture(scope="session")
-def app():
+@pytest.fixture(scope="session", name="app")
+def _app():
     from app.main import app as fastapi_app
 
     return fastapi_app
+
+
+def first(items):
+    """Первый подходящий элемент; если его нет, тест падает с понятной причиной, а не со StopIteration."""
+    for item in items:
+        return item
+    raise AssertionError("подходящего элемента нет")
 
 
 def make_client(app, register: bool = True, org: str = "Org"):
@@ -36,7 +43,8 @@ def make_client(app, register: bool = True, org: str = "Org"):
     if register:
         email = f"admin-{uuid.uuid4().hex[:8]}@hra.dev"
         r = c.post("/api/auth/register", json={"organization": org, "email": email, "password": PASSWORD})
-        assert r.status_code == 201, r.text
+        if r.status_code != 201:
+            raise AssertionError(r.text)
         c.email = email
     return c
 
@@ -76,7 +84,7 @@ def fixture_bytes():
 def _reset_login_limiter():
     from app.security import login_limiter
 
-    login_limiter._fails.clear()
+    login_limiter.clear()
 
 
 @pytest.fixture(autouse=True)
@@ -85,8 +93,7 @@ def _fast_router(monkeypatch):
     from app.ai import router
 
     monkeypatch.setattr(router.AIRouter, "retry_delays", (0.0, 0.0))
-    router.breaker._fails.clear()
-    router.breaker._until.clear()
+    router.breaker.clear()
 
 
 @pytest.fixture(autouse=True)

@@ -10,6 +10,7 @@ import logging
 import re
 import threading
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Any
 
 log = logging.getLogger(__name__)
@@ -21,7 +22,29 @@ log = logging.getLogger(__name__)
 EMAIL = re.compile(r"[\w.+-]{1,254}+@[\w-]{1,254}+(?:\.[\w-]{1,254}+){1,127}+")
 URL = re.compile(r"(?:https?://|www\.)\S+|\b(?:t\.me|vk\.com|github\.com|linkedin\.com|hh\.ru)/\S+", re.IGNORECASE)
 TELEGRAM = re.compile(r"(?<![\w.])@[A-Za-z][\w]{3,}")
-PHONE = re.compile(r"(?:\+7|\b8)[\s\-()]*\d{3}[\s\-()]*\d{3}[\s\-]*\d{2}[\s\-]*\d{2}\b|\+\d{1,3}[\s\-()]*\d[\d\s\-()]{7,}\d")
+PHONE = re.compile(r"(?:\+7|\b8)[\s\-().]*\d{3}[\s\-().]*\d{3}[\s\-.]*\d{2}[\s\-.]*\d{2}\b|\+\d{1,3}[\s\-().]*\d[\d\s\-().]{7,}\d")
+# Почта, записанная «через слова», чтобы её не узнали: ivan[собака]mail.ru, ivan (at) mail (dot) ru.
+# Замена «@» обязана стоять в скобках — иначе обычный текст «data at rest» принимали бы за адрес.
+# Повторы possessive и с верхней границей: длинное резюме не заставит выражение перебирать варианты.
+OBFUSCATED_EMAIL = re.compile(
+    r"[\w.+-]{1,64}+\s*+[\[({<]\s*+(?:собак\w*|dog|at)\s*+[\])}>]\s*+"
+    r"[\w-]{1,64}+(?:\s*+(?:\.|[\[({<]\s*+(?:точк\w*|dot)\s*+[\])}>])\s*+[\w-]{1,24}+){1,4}+",
+    re.IGNORECASE,
+)
+# Номера документов. У паспорта и ИНН обязательна метка рядом: иначе любые 10 цифр (телефон, номер заказа,
+# год с цифрами) принимались бы за документ. СНИЛС узнаём и по характерной группировке 3-3-3-2 через дефис.
+# Разделитель после метки — один класс [\s:№]*+ (possessive): ловит и «№ …», и не даёт regex перебирать
+# варианты на мусорном вводе из одних пробелов (ReDoS).
+PASSPORT = re.compile(
+    r"паспорт[\s:№]*+(?:рф\s*+)?\d{2}\s?+\d{2}\s?+\d{6}\b"
+    r"|сери[ия][\s:№]*+\d{4}[\s,]*+(?:№|номер)[\s:]*+\d{6}\b",
+    re.IGNORECASE,
+)
+SNILS = re.compile(
+    r"снилс[\s:№]*+\d{3}[\s-]?+\d{3}[\s-]?+\d{3}[\s-]?+\d{2}\b|\b\d{3}-\d{3}-\d{3}[\s-]\d{2}\b",
+    re.IGNORECASE,
+)
+INN = re.compile(r"инн[\s:№]*+\d{10}(?:\d{2})?\b", re.IGNORECASE)
 _MONTH = (
     r"(?:\d{1,2}|янв\w*|фев\w*|мар\w*|апр\w*|ма[йя]|июн\w*|июл\w*|авг\w*|сен\w*|окт\w*|ноя\w*|дек\w*|"
     r"jan\w*|feb\w*|mar\w*|apr\w*|may|jun\w*|jul\w*|aug\w*|sep\w*|oct\w*|nov\w*|dec\w*)"
@@ -61,7 +84,8 @@ NAME_LINE = re.compile(r"^\s*([А-ЯЁA-Z][а-яёa-z\-]+(?:\s+[А-ЯЁA-Z][а-�
 NAME_LABEL = re.compile(r"^[^\S\n]*(?:ФИО|Имя|Name)\s*:\s*(\S.*)$", re.IGNORECASE | re.MULTILINE)
 
 WORD = re.compile(r"\w+")
-MARKS = ("[ФИО]", "[EMAIL]", "[ССЫЛКА]", "[КОНТАКТ]", "[ТЕЛЕФОН]", "[ДАТА РОЖДЕНИЯ]", "[ЛИЧНЫЕ ДАННЫЕ СКРЫТЫ]", "[ВОЗРАСТ]", "[АДРЕС]")
+MARKS = ("[ФИО]", "[EMAIL]", "[ССЫЛКА]", "[КОНТАКТ]", "[ТЕЛЕФОН]", "[ДАТА РОЖДЕНИЯ]", "[ЛИЧНЫЕ ДАННЫЕ СКРЫТЫ]", "[ВОЗРАСТ]",
+         "[АДРЕС]", "[ДОКУМЕНТ]")
 WORD_OR_MARK = re.compile("|".join(map(re.escape, MARKS)) + r"|\w+")
 # Полное имя ищется целиком и без учёта регистра; длинная строка «ФИО:» не должна раздувать это выражение.
 MAX_NAME_PARTS = 10
@@ -135,9 +159,13 @@ def anonymize(text: str) -> AnonymizedText:
     out = text
     out = sub(NAME_LABEL, "[ФИО]", out, "name")
     out = sub(EMAIL, "[EMAIL]", out, "email")
+    out = sub(OBFUSCATED_EMAIL, "[EMAIL]", out, "email")
     out = sub(URL, "[ССЫЛКА]", out, "url")
     out = sub(TELEGRAM, "[КОНТАКТ]", out, "contact")
     out = sub(PHONE, "[ТЕЛЕФОН]", out, "phone")
+    out = sub(PASSPORT, "[ДОКУМЕНТ]", out, "doc")
+    out = sub(SNILS, "[ДОКУМЕНТ]", out, "doc")
+    out = sub(INN, "[ДОКУМЕНТ]", out, "doc")
     out = sub(BIRTH, "[ДАТА РОЖДЕНИЯ]", out, "birth_date")
     out = sub(SENSITIVE_LINE, "[ЛИЧНЫЕ ДАННЫЕ СКРЫТЫ]", out, "personal")
     out = sub(GENDER_LINE, "[ЛИЧНЫЕ ДАННЫЕ СКРЫТЫ]", out, "personal")
@@ -153,27 +181,28 @@ def anonymize(text: str) -> AnonymizedText:
     return AnonymizedText(text=out, name=name, removed=removed)
 
 
-_ner: Any = None  # None — ещё не загружали, False — недоступна
 _ner_lock = threading.Lock()
+
+
+@lru_cache(maxsize=1)
+def _load_ner() -> tuple[Any, Any] | None:
+    try:
+        from natasha import NewsEmbedding, NewsNERTagger, Segmenter
+
+        return Segmenter(), NewsNERTagger(NewsEmbedding())
+    except Exception as exc:  # noqa: BLE001 — не установлен или не загрузился — остаются регулярные выражения
+        log.info("NER Natasha недоступна: %s", exc)
+        return None
 
 
 def _ner_models():
     """NER Natasha, если пакет установлен и не выключен (HRA_NER_ENABLED=false). Загружается один раз."""
-    global _ner  # noqa: PLW0603
     from ..config import get_settings
 
     if not get_settings().ner_enabled:
         return None
-    with _ner_lock:
-        if _ner is None:
-            try:
-                from natasha import NewsEmbedding, NewsNERTagger, Segmenter
-
-                _ner = (Segmenter(), NewsNERTagger(NewsEmbedding()))
-            except Exception as exc:  # noqa: BLE001 — не установлен или не загрузился — остаются регулярные выражения
-                log.info("NER Natasha недоступна: %s", exc)
-                _ner = False
-    return _ner or None
+    with _ner_lock:  # lru_cache сам не мешает двум потокам загрузить модель одновременно
+        return _load_ner()
 
 
 def ner_available() -> bool:

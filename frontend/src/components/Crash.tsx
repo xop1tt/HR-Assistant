@@ -1,3 +1,4 @@
+import { inBackground } from '../inBackground'
 import { tr } from '../i18n'
 import { HELP } from '../help'
 import { Component, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
@@ -15,16 +16,16 @@ export function CrashPrompt() {
   const { prefs, ready } = usePrefs()
   const queue = useSyncExternalStore(onCrash, crashQueue)
   const ask = prefs.ui.crash_reports
-  useEffect(() => { if (ready) void loadSaved() }, [ready])
+  useEffect(() => { if (ready) inBackground(loadSaved()) }, [ready])
   useEffect(() => { if (ready && !ask && queue.length) dropAll() }, [ready, ask, queue])
-  const r = queue[0]
-  if (!ready || !ask || !r) return null
+  const report = queue[0]
+  if (!ready || !ask || !report) return null
   return (
-    <Sheet key={crashText(r)} title={tr('Произошёл сбой')} onClose={dropCrash}
-      foot={<><button className="btn" onClick={dropCrash}>{tr('Не отправлять')}</button><SendLink report={r} onSent={dropCrash} /></>}>
+    <Sheet key={crashText(report)} title={tr('Произошёл сбой')} onClose={dropCrash}
+      foot={<><button className="btn" onClick={dropCrash}>{tr('Не отправлять')}</button><SendLink report={report} onSent={dropCrash} /></>}>
       <p style={{ margin: 0 }}>{tr('Отправьте отчёт разработчику, чтобы ошибку исправили. Откроется GitHub с готовым обращением: проверьте его и нажмите «Create» (нужна учётная запись GitHub). Обращение увидят все.')}</p>
-      <CrashText report={r} />
-      <p className="muted small" style={{ margin: 0 }}>{tr`${WHAT} Больше не спрашивать: «Настройки → О программе → Отчёты о сбоях».`}</p>
+      <CrashText report={report} />
+      <p className="muted small" style={{ margin: 0 }}>{tr`${WHAT} Больше не спрашивать: «Настройки → Поддержка → Отчёты о сбоях».`}</p>
     </Sheet>
   )
 }
@@ -40,7 +41,7 @@ function SendLink({ report, onSent }: { report: CrashReport; onSent?: () => void
   return <a className="btn primary" href={crashIssueUrl(report)} target="_blank" rel="noreferrer" onClick={() => setTimeout(() => onSent?.())}>{tr('Отправить через GitHub')}</a>
 }
 
-/** «О программе → Отчёты о сбоях». */
+/** «Поддержка → Отчёты о сбоях». */
 export function CrashSettings() {
   const { prefs, saveUI } = usePrefs()
   const [draft, setDraft] = useState<boolean | null>(null)
@@ -63,16 +64,20 @@ export class CrashBoundary extends Component<{ children: ReactNode }, { failed: 
   override render() {
     const { failed, report } = this.state
     if (!failed) return this.props.children
-    return (
-      <AppFrame><div className="empty" role="alert" style={{ minHeight: '100%' }}>
-        <div className="stack" style={{ maxWidth: 620, padding: 24, textAlign: 'left' }}>
-          <h1>{tr('Интерфейс не смог открыться')}</h1>
-          <p style={{ margin: 0 }}>{tr('Сохранённые данные не изменились. Откройте программу заново; если ошибка повторится, отправьте отчёт разработчику через GitHub.')}</p>
-          {report && <><CrashText report={report} />
-            <p className="muted small" style={{ margin: 0 }}>{WHAT}</p></>}
-          <div className="row"><button className="btn" onClick={() => location.reload()}>{tr('Открыть заново')}</button>{report && <SendLink report={report} />}</div>
-        </div>
-      </div></AppFrame>
-    )
+    return <AppFrame><CrashScreen report={report} /></AppFrame>
   }
+}
+
+function CrashScreen({ report }: { report: CrashReport | null }) {
+  return (
+    <div className="empty" role="alert" style={{ minHeight: '100%' }}>
+      <div className="stack" style={{ maxWidth: 620, padding: 24, textAlign: 'left' }}>
+        <h1>{tr('Интерфейс не смог открыться')}</h1>
+        <p style={{ margin: 0 }}>{tr('Сохранённые данные не изменились. Откройте программу заново; если ошибка повторится, отправьте отчёт разработчику через GitHub.')}</p>
+        {report && <><CrashText report={report} />
+          <p className="muted small" style={{ margin: 0 }}>{WHAT}</p></>}
+        <div className="row"><button className="btn" onClick={() => location.reload()}>{tr('Открыть заново')}</button>{report && <SendLink report={report} />}</div>
+      </div>
+    </div>
+  )
 }

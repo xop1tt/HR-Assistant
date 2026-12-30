@@ -47,10 +47,15 @@ pub struct Asset {
     pub size: u64,
 }
 
+#[cfg(debug_assertions)]
+const DEBUG_DOWNLOAD_PREFIX: &str = "HRA_DEBUG_DOWNLOAD_PREFIX";
+#[cfg(debug_assertions)]
+const DEBUG_MANIFEST_URL: &str = "HRA_DEBUG_MANIFEST_URL";
+
 fn download_prefix() -> String {
     // Отладочная сборка: адрес манифеста и источник установщиков можно подменить для проверки.
     #[cfg(debug_assertions)]
-    if let Ok(p) = std::env::var("HRA_DEBUG_DOWNLOAD_PREFIX") {
+    if let Ok(p) = std::env::var(DEBUG_DOWNLOAD_PREFIX) {
         return p;
     }
     DOWNLOAD_PREFIX.to_string()
@@ -58,7 +63,7 @@ fn download_prefix() -> String {
 
 fn manifest_url(channel: Channel) -> String {
     #[cfg(debug_assertions)]
-    if let Ok(u) = std::env::var("HRA_DEBUG_MANIFEST_URL") {
+    if let Ok(u) = std::env::var(DEBUG_MANIFEST_URL) {
         return u.replace("{channel}", channel.as_str());
     }
     MANIFEST_URL.replace("{channel}", channel.as_str())

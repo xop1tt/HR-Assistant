@@ -1,7 +1,7 @@
 import { tr } from '../i18n'
 import { HELP } from '../help'
 import { Info } from './Info'
-import type { Candidate, Vacancy } from '../types'
+import type { Candidate, Requirement, Vacancy } from '../types'
 import { Icon } from './Icon'
 import { Coverage, PoolSummaryCard, ProcessingQueue } from './VacancyInsights'
 
@@ -54,12 +54,17 @@ export function VacancyOverview({ vacancy, candidates, uploading, onUpload, onEd
           <button className="btn-link small" onClick={onEdit}>{tr('Изменить')}</button>
         </div>
         <div className="req-cols">
-          <div className="stack-s"><span className="muted small">{tr('Обязательные')}</span>
-            {must.length ? <ul>{must.map((r) => <li key={r.id}>{r.text}{(r.weight ?? 1) > 1 && <span className="muted small"> · {r.weight === 3 ? tr('ключевое') : tr('важное')} ×{r.weight}</span>}</li>)}</ul> : <span className="muted">{tr('Нет')}</span>}</div>
-          <div className="stack-s"><span className="muted small">{tr('Желательные')}</span>
-            {nice.length ? <ul>{nice.map((r) => <li key={r.id}>{r.text}{(r.weight ?? 1) > 1 && <span className="muted small"> · {r.weight === 3 ? tr('ключевое') : tr('важное')} ×{r.weight}</span>}</li>)}</ul> : <span className="muted">{tr('Нет')}</span>}</div>
+          <ReqColumn title={tr('Обязательные')} reqs={must} />
+          <ReqColumn title={tr('Желательные')} reqs={nice} />
         </div>
       </section>
     </div>
+  )
+}
+
+function ReqColumn({ title, reqs }: { title: string; reqs: Requirement[] }) {
+  return (
+    <div className="stack-s"><span className="muted small">{title}</span>
+      {reqs.length ? <ul>{reqs.map((r) => <li key={r.id}>{r.text}{(r.weight ?? 1) > 1 && <span className="muted small"> · {r.weight === 3 ? tr('ключевое') : tr('важное')} ×{r.weight}</span>}</li>)}</ul> : <span className="muted">{tr('Нет')}</span>}</div>
   )
 }

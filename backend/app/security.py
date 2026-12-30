@@ -150,5 +150,9 @@ class LoginLimiter:
             for k in keys:
                 self._fails.pop(k, None)
 
+    def clear(self) -> None:
+        with self._lock:
+            self._fails.clear()
+
 
 login_limiter = LoginLimiter()

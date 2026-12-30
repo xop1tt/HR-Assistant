@@ -3,10 +3,13 @@ import type { ReactNode } from 'react'
 import { desktopCommand, hasOwnTitleBar, useDesktop } from '../desktop'
 import { Icon } from './Icon'
 
-// Заголовок окна, как в Customers: слева кнопка левой панели, по центру поиск, справа кнопки окна.
+// Заголовок окна, как в Customers: слева кнопка левой панели, по центру поиск,
+// справа уведомления (end) и кнопки окна.
 // В настольной программе системной рамки нет: окно тянут за пустое место заголовка (app-region в styles.css).
 // В обычном браузере (сервер компании) заголовок тот же, но без кнопок окна.
-export function TitleBar({ rail, children }: { rail?: { hidden: boolean; toggle: () => void }; children?: ReactNode }) {
+export function TitleBar({ rail, end, children }: {
+  rail?: { hidden: boolean; toggle: () => void }; end?: ReactNode; children?: ReactNode
+}) {
   const label = rail?.hidden ? tr('Развернуть левое меню') : tr('Свернуть левое меню')
   return (
     <div className="titlebar no-print">
@@ -14,7 +17,7 @@ export function TitleBar({ rail, children }: { rail?: { hidden: boolean; toggle:
         {rail && <button className="icon-btn" aria-label={label} title={label} aria-pressed={!rail.hidden} onClick={rail.toggle}><Icon name="sidebar" /></button>}
       </div>
       <div className="tb-center">{children}</div>
-      <div className="tb-side end">{hasOwnTitleBar() && <WinControls />}</div>
+      <div className="tb-side end">{end}{hasOwnTitleBar() && <WinControls />}</div>
     </div>
   )
 }
@@ -25,7 +28,7 @@ const WIN = {
 const Glyph = ({ d }: { d: string }) => <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d={d} fill="none" stroke="currentColor" /></svg>
 
 function WinControls() {
-  const max = !!useDesktop()?.maximized
+  const max = Boolean(useDesktop()?.maximized)
   return (
     <div className="win-controls">
       <button aria-label={tr('Свернуть окно')} title={tr('Свернуть окно')} onClick={() => desktopCommand('win', { op: 'minimize' })}><Glyph d={WIN.min} /></button>

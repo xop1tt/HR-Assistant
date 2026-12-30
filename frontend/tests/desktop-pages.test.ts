@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import { media } from './support/setup'
 import { openPage, pageMarkup, tauri } from './support/tauri'
+import { noop } from '../src/noop'
 
 // Страницы самой программы до рабочего места: стартовая и настройки (desktop/ui).
 afterEach(() => { document.body.replaceChildren(); document.title = ''; delete document.documentElement.dataset.theme })
@@ -272,7 +273,7 @@ describe('настройки программы', () => {
     expect(await screen.findByText('Папка журналов не найдена')).toBeVisible()
   })
   it('пока состояние не пришло, ничего не сохраняется', async () => {
-    await openPage('settings', new Promise(() => {}))
+    await openPage('settings', new Promise(noop))
     for (const r of document.querySelectorAll('input')) fireEvent.change(r)
     refuse('open_log_folder', 'ошибка')
     await userEvent.click(button('Открыть папку журналов'))

@@ -4,10 +4,11 @@ import { answer, at, button, choose, openApp, press, toast } from './support/app
 import { source } from './support/data'
 import { page } from './support/setup'
 import { reply, server } from './support/server'
+import { must } from './support/must'
 
 type User = Awaited<ReturnType<typeof openApp>>['user']
 const box = async (name: string | RegExp) => within(await screen.findByRole('dialog', { name }))
-const row = async (name: string) => within((await screen.findByText(name, { selector: '.ai-accounts .b' })).closest('tr')!)
+const row = async (name: string) => within(must((await screen.findByText(name, { selector: '.ai-accounts .b' })).closest('tr')))
 const act = async (user: User, name: string, action: string) => user.click((await row(name)).getByRole('button', { name: action }))
 
 describe('настройки площадок', () => {
@@ -73,7 +74,7 @@ describe('настройки площадок', () => {
     const { user } = await openApp('#/settings/sources')
     await act(user, 'hh.ru', 'Проверить')
     await toast('Вход действует, доступ проверен')
-    server.on('POST /sources/:id/check', () => ({ ...server.db.sources[0]!, status: 'error', status_error: 'Доступ к базе закончился' }))
+    server.on('POST /sources/:id/check', () => ({ ...must(server.db.sources[0]), status: 'error', status_error: 'Доступ к базе закончился' }))
     await act(user, 'hh.ru', 'Проверить')
     await toast('Доступ к базе закончился')
     expect((await row('hh.ru')).getByText('нужно внимание')).toBeVisible()
@@ -116,7 +117,7 @@ describe('настройки площадок', () => {
 })
 
 describe('возврат с площадки после входа', () => {
-  const back = async (query: string) => {
+  const back = (query: string) => {
     window.history.replaceState(null, '', `/${query}`)
     sessionStorage.setItem('hra.sources.return', '#/v/v1')
     return openApp('#/')
@@ -161,7 +162,7 @@ describe('поиск на площадках', () => {
     const found = within(await dialog.findByRole('region', { name: 'Найденные резюме' }))
     expect(server.sent('POST /vacancies/:id/sources/:sid/search')).toEqual({ text: 'Менеджер по продажам', area: '113', experience: 'between3And6', salary_from: 90000, salary_to: 150000,
       period_days: 7, order_by: 'publication_time', page: 0, per_page: 20 })
-    expect(found.getByText(/Казань · опыт 5 лет 2 мес\. · обновлено 15\.06\.2026/)).toBeVisible()
+    expect(found.getByText(/Казань · опыт 5 лет 2 мес\. · обновлено 15\.06\.2026/u)).toBeVisible()
     expect(found.getByText('опыт меньше месяца')).toBeVisible()
     expect(found.getByRole('link', { name: 'На hh.ru' })).toHaveAttribute('href', 'https://hh.ru/resume/h1')
     expect(found.getByRole('checkbox', { name: 'Выбрать: Старший менеджер' })).toBeDisabled()
@@ -204,11 +205,11 @@ describe('поиск на площадках', () => {
     expect(await dialog.findByRole('alert')).toHaveTextContent('Слишком много запросов')
   })
   it('площадка без входа: искать нельзя, объясняет что делать', async () => {
-    server.db.sources[1]!.enabled = true
+    must(server.db.sources[1]).enabled = true
     const { user, dialog } = await find()
     await user.selectOptions(await dialog.findByLabelText('Площадка'), 'SuperJob — не подключена')
     expect(dialog.getByRole('button', { name: 'Найти' })).toBeDisabled()
-    expect(dialog.getByText(/Площадка «SuperJob» не подключена/)).toBeVisible()
+    expect(dialog.getByText(/Площадка «SuperJob» не подключена/u)).toBeVisible()
   })
   it('у вакансии нет требований — добавлять не с чем сравнивать', async () => {
     const { dialog } = await find('#/v/v2')

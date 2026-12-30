@@ -137,7 +137,7 @@ def test_router_from_example_config(tmp_path):
 def test_no_model_is_reported_plainly(client, monkeypatch):
     """Без подключённой модели (HRA_AI_DEMO выключен) резюме не получает выдуманный анализ:
     кандидат в статусе ошибки с прямой причиной, выделение требований отвечает 409 с той же причиной."""
-    from app.ai.router import NO_MODEL, AIRouter
+    from app.ai.router import NO_MODEL
     from app.services import analysis
 
     monkeypatch.setattr(analysis, "get_router", lambda: AIRouter({}))
@@ -159,7 +159,6 @@ def test_no_model_is_reported_plainly(client, monkeypatch):
 
 def test_chat_about_resume(client, monkeypatch):
     """Вопрос модели по одному резюме: ответ сохраняется у кандидата, в модель уходит обезличенный текст."""
-    from app.ai.router import AIRouter
     from app.services import analysis
 
     seen = []

@@ -37,6 +37,7 @@ export const STATUS_LABEL: Record<Status, string> = {
 
 export const KIND_LABEL = { must: tr('Обязательное'), nice: tr('Желательное') } as const
 
+export const NO_NAME = tr('Имя не указано')
 /** Имя для показа. Если имя в резюме не распозналось, сервер подставляет имя файла: его показываем, только когда
  *  оно само похоже на имя человека («Иванов Иван.pdf»), иначе — понятную заглушку. */
 export function candName(c: { display_name: string; file_name: string }): string {
@@ -44,7 +45,6 @@ export function candName(c: { display_name: string; file_name: string }): string
   if (name && name !== c.file_name.replace(/\.[^.]*$/, '').trim()) return name
   return /^\p{Lu}[\p{L}'’-]+(\s+\p{Lu}[\p{L}.'’-]*){1,3}$/u.test(name) ? name : NO_NAME
 }
-export const NO_NAME = tr('Имя не указано')
 
 export function StatusIcon({ status }: { status: Status }) {
   const common = { width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true } as const

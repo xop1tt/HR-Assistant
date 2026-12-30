@@ -1,4 +1,5 @@
 import { LOCALE, tr } from '../i18n'
+import { TableHead } from './TableHead'
 import { HELP } from '../help'
 import { Info } from './Info'
 import { useEffect, useState } from 'react'
@@ -13,7 +14,7 @@ const ROLE = { admin: tr('Владелец'), recruiter: tr('Рекрутер') 
 
 function tempPassword(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(9))
-  return 'Hr-' + Array.from(bytes, (b) => b.toString(36).padStart(2, '0')).join('').slice(0, 14)
+  return `Hr-${Array.from(bytes, (b) => b.toString(36).padStart(2, '0')).join('').slice(0, 14)}`
 }
 
 export function Users({ me, onClose }: { me: User; onClose: () => void }) {
@@ -113,10 +114,7 @@ export function Users({ me, onClose }: { me: User; onClose: () => void }) {
                 <tr key={u.id}>
                   <td><div className="b">{u.name || u.email}</div><div className="muted small">{tr`${u.email} · зарегистрировался сам`}</div></td>
                   <td>
-                    <select aria-label={tr`Роль ${u.email}`} value={roles[u.id] ?? u.role} onChange={(e) => pickRole(u, e.target.value as Role)}>
-                      <option value="recruiter">{ROLE.recruiter}</option>
-                      <option value="admin">{ROLE.admin}</option>
-                    </select>
+                    <RoleSelect label={tr`Роль ${u.email}`} value={roles[u.id] ?? u.role} onChange={(r) => pickRole(u, r)} />
                   </td>
                   <td><div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
                     <button className="btn sm primary" onClick={() => approve(u)}>{tr('Одобрить')}</button>
@@ -127,17 +125,13 @@ export function Users({ me, onClose }: { me: User; onClose: () => void }) {
             </table>
           </section>}
           <table className="users" data-set="members">
-            <thead><tr><th>{tr('Пользователь')}</th><th>{tr('Роль')}</th><th>{tr('Статус')}</th></tr></thead>
+            <TableHead><th>{tr('Пользователь')}</th><th>{tr('Роль')}</th><th>{tr('Статус')}</th></TableHead>
             <tbody>
               {members.map((u) => (
                 <tr key={u.id}>
                   <td><div className="b">{u.name || u.email}</div><div className="muted small">{u.email}</div></td>
                   <td>
-                    <select aria-label={tr`Роль ${u.email}`} value={roles[u.id] ?? u.role} disabled={u.id === me.id}
-                      onChange={(e) => pickRole(u, e.target.value as Role)}>
-                      <option value="recruiter">{ROLE.recruiter}</option>
-                      <option value="admin">{ROLE.admin}</option>
-                    </select>
+                    <RoleSelect label={tr`Роль ${u.email}`} value={roles[u.id] ?? u.role} disabled={u.id === me.id} onChange={(r) => pickRole(u, r)} />
                   </td>
                   <td>
                     {u.id === me.id ? <span className="muted">{tr('это вы')}</span> : (
@@ -146,10 +140,7 @@ export function Users({ me, onClose }: { me: User; onClose: () => void }) {
                       </button>
                     )}
                     {u.must_change_password && u.is_active && <div className="muted small">{u.password_expired ? tr('истёк срок пароля') : tr('ещё не сменил временный пароль')}</div>}
-                    {u.id !== me.id && !!u.active_sessions && <div className="small">
-                      <span className="muted">{u.active_sessions} {plural(u.active_sessions, 'сеанс', 'сеанса', 'сеансов')} · </span>
-                      <button className="btn-link" onClick={() => endSessions(u)}>{tr('Завершить')}</button>
-                    </div>}
+                    {u.id !== me.id && Boolean(u.active_sessions) && <Sessions count={u.active_sessions ?? 0} onEnd={() => endSessions(u)} />}
                     {!u.is_active && <div className="small tag-bad-fg">{tr('отключён')}</div>}
                   </td>
                 </tr>
@@ -162,10 +153,7 @@ export function Users({ me, onClose }: { me: User; onClose: () => void }) {
             <p className="muted small" style={{ margin: 0 }}>{tr('Ссылка одноразовая и действует 7 дней.')}</p>
             <div className="req-edit">
               <input type="email" aria-label={tr('Email приглашённого')} placeholder={tr('email (необязательно)')} title={tr('Если указать email, ссылкой сможет воспользоваться только он')} value={invEmail} onChange={(e) => setInvEmail(e.target.value)} />
-              <select aria-label={tr('Роль приглашённого')} value={invRole} onChange={(e) => setInvRole(e.target.value as Role)}>
-                <option value="recruiter">{ROLE.recruiter}</option>
-                <option value="admin">{ROLE.admin}</option>
-              </select>
+              <RoleSelect label={tr('Роль приглашённого')} value={invRole} onChange={setInvRole} />
               <button type="submit" className="btn primary">{tr('Создать ссылку')}</button>
             </div>
           </form>
@@ -180,7 +168,7 @@ export function Users({ me, onClose }: { me: User; onClose: () => void }) {
           )}
           {invites.length > 0 && (
             <table className="users">
-              <thead><tr><th>{tr('Действующие приглашения')}</th><th>{tr('Роль')}</th><th>{tr('До')}</th><th /></tr></thead>
+              <TableHead><th>{tr('Действующие приглашения')}</th><th>{tr('Роль')}</th><th>{tr('До')}</th><th /></TableHead>
               <tbody>{invites.map((i) => (
                 <tr key={i.id}>
                   <td className="small">{i.email || <span className="muted">{tr('любой email')}</span>}</td>
@@ -196,10 +184,7 @@ export function Users({ me, onClose }: { me: User; onClose: () => void }) {
             <h2>{tr('Добавить с временным паролем')}</h2>
             <div className="req-edit">
               <input type="email" required aria-label="Email" placeholder="email@company.ru" value={email} onChange={(e) => setEmail(e.target.value)} />
-              <select aria-label={tr('Роль')} value={role} onChange={(e) => setRole(e.target.value as Role)}>
-                <option value="recruiter">{ROLE.recruiter}</option>
-                <option value="admin">{ROLE.admin}</option>
-              </select>
+              <RoleSelect label={tr('Роль')} value={role} onChange={setRole} />
               <button type="submit" className="btn primary">{tr('Добавить')}</button>
             </div>
             <input aria-label={tr('Имя')} placeholder={tr('Имя (необязательно)')} value={name} onChange={(e) => setName(e.target.value)} />
@@ -211,5 +196,23 @@ export function Users({ me, onClose }: { me: User; onClose: () => void }) {
           )}
           {error && <p className="error-box" role="alert">{error}</p>}
     </Sheet>
+  )
+}
+
+function RoleSelect({ label, value, disabled, onChange }: { label: string; value: Role; disabled?: boolean; onChange: (r: Role) => void }) {
+  return (
+    <select aria-label={label} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value as Role)}>
+      <option value="recruiter">{ROLE.recruiter}</option>
+      <option value="admin">{ROLE.admin}</option>
+    </select>
+  )
+}
+
+function Sessions({ count, onEnd }: { count: number; onEnd: () => void }) {
+  return (
+    <div className="small">
+      <span className="muted">{count} {plural(count, 'сеанс', 'сеанса', 'сеансов')} · </span>
+      <button className="btn-link" onClick={onEnd}>{tr('Завершить')}</button>
+    </div>
   )
 }

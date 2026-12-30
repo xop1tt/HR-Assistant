@@ -161,7 +161,7 @@ def _cookie_secure(request: Request | None) -> bool:
     исключения даже для localhost. Тогда вход «проходит», но следующий же запрос возвращает на
     экран входа. Поэтому по http cookie выдаётся без Secure, а по https — как задано в
     HRA_COOKIE_SECURE. Пароль в этом случае и так уходил по http: администратор видит
-    предупреждение в «О программе».
+    предупреждение в «Поддержке».
     """
     if not get_settings().cookie_secure:
         return False
@@ -230,14 +230,14 @@ LOGIN_RULES = "Логин: от 3 до 64 символов — буквы, ци�
 
 
 def _norm_login(value: str) -> str:
-    login = value.strip().lower()
-    if not LOGIN_RE.fullmatch(login):
+    name = value.strip().lower()
+    if not LOGIN_RE.fullmatch(name):
         raise HTTPException(422, LOGIN_RULES)
-    return login
+    return name
 
 
-def _check_login_free(db: Session, login: str, user_id: str) -> None:
-    other = db.scalar(select(User).where(func.lower(User.email) == login))
+def _check_login_free(db: Session, new_login: str, user_id: str) -> None:
+    other = db.scalar(select(User).where(func.lower(User.email) == new_login))
     if other is not None and other.id != user_id:
         raise HTTPException(409, "Такой логин уже занят")
 
@@ -468,11 +468,11 @@ def update_me(body: ProfileIn, c: Annotated[Ctx, Depends(ctx)]):
     if body.login is not None:
         if not get_settings().local_mode:
             raise HTTPException(403, "Email учётной записи меняет администратор организации")
-        login = _norm_login(body.login)
-        if login != user.email.lower():
+        new_login = _norm_login(body.login)
+        if new_login != user.email.lower():
             _check_own_password(c, body.current_password, "Чтобы сменить логин, введите текущий пароль")
-            _check_login_free(c.db, login, user.id)
-            user.email = login
+            _check_login_free(c.db, new_login, user.id)
+            user.email = new_login
             changed.append("login")
     if changed:
         audit(c.db, c.org, user.id, "user.profile", "user", user.id, fields=changed)
@@ -488,10 +488,10 @@ def local_setup(body: LocalSetupIn, c: Annotated[Ctx, Depends(ctx)]):
     user = c.db.get_one(User, c.user.id)
     if user.recovery_hash is not None:
         raise HTTPException(409, "Учётная запись уже настроена. Изменить её можно в «Настройки → Учётная запись».")
-    login = _norm_login(body.login)
-    _check_login_free(c.db, login, user.id)
+    new_login = _norm_login(body.login)
+    _check_login_free(c.db, new_login, user.id)
     _check_password(body.password, _policy(c.db, c.org))
-    user.email = login
+    user.email = new_login
     user.name = body.name.strip()
     user.password_hash = hash_password(body.password)
     user.password_changed_at = datetime.now(UTC)
@@ -508,11 +508,11 @@ def recover(body: RecoverIn, request: Request, response: Response, db: Annotated
     На сервере пароль восстанавливает администратор организации."""
     _server_only()
     s = get_settings()
-    login = body.login.strip().lower()
-    keys = [f"recover:{login}", f"recover-ip:{request.client.host if request.client else '-'}"]
+    user_login = body.login.strip().lower()
+    keys = [f"recover:{user_login}", f"recover-ip:{request.client.host if request.client else '-'}"]
     if login_limiter.blocked(keys, s.login_max_attempts, s.login_window_seconds):
         raise HTTPException(429, "Слишком много попыток. Подождите 15 минут.")
-    user = db.scalar(select(User).where(func.lower(User.email) == login))
+    user = db.scalar(select(User).where(func.lower(User.email) == user_login))
     ok = verify_password(user.recovery_hash if user else None, _rc_norm(body.recovery_code))
     if not ok or user is None or not user.is_active:
         login_limiter.fail(keys)

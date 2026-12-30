@@ -8,7 +8,7 @@
 //!
 //! Отдельного окна настроек нет. Настройки программы (режим работы, канал обновлений, автоскачивание
 //! и автоустановка) показывает сам интерфейс в окне настроек поверх рабочего места: «Настройки →
-//! Программа» и «О программе». Интерфейс открыт с адреса движка или сервера и команд Tauri
+//! Программа» и «Обновления». Интерфейс открыт с адреса движка или сервера и команд Tauri
 //! не получает; вместо этого он переходит на служебные адреса /__desktop/<команда>, программа
 //! перехватывает переход (страница не уходит) и отвечает вызовом window.__hraDesktopState(...)
 //! (см. bridge). Настройки открываются только в запущенной программе: пока идёт запуск или он не удался,
@@ -152,7 +152,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         upd: Mutex::new(UpdState {
             phase: Phase::Idle,
             available: None,
-            error: String::new(),
+            error: String::default(),
             last_check: None,
             downloaded: 0,
             total: None,
@@ -162,7 +162,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         checking: AtomicBool::new(false),
         install_item: Mutex::new(None),
         settings_items: Mutex::new(vec![]),
-        server_error: Mutex::new(String::new()),
+        server_error: Mutex::new(String::default()),
         connecting: AtomicBool::new(false),
         maximized: AtomicBool::new(false),
         engine: Mutex::new(None),
@@ -265,7 +265,7 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while running HR Assistant")
         .run(|app, event| {
-            if let tauri::RunEvent::Exit = event {
+            if matches!(event, tauri::RunEvent::Exit) {
                 // Движок закрывается вместе с программой (иначе установщик обновления не заменит его файлы).
                 stop_local(&app.state::<AppState>());
                 install_at_exit(app);

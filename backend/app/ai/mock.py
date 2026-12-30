@@ -5,6 +5,7 @@
 """
 import json
 import re
+from itertools import combinations
 
 from .base import LLMRequest, LLMResponse, ProviderError
 
@@ -126,14 +127,12 @@ def _contradictions(text: str) -> list[dict]:
         if end < start:
             out.append({"title": "Дата окончания раньше даты начала", "quote": raw,
                         "explanation": "Возможна опечатка в датах. Уточните период работы."})
-    for i in range(len(ranges)):
-        for j in range(i + 1, len(ranges)):
-            a, b = ranges[i], ranges[j]
-            overlap = min(a[1], b[1]) - max(a[0], b[0])
-            if overlap >= 1 and a[2] != b[2]:
-                out.append({"title": "Периоды работы пересекаются", "quote": f"{a[2]}; {b[2]}",
-                            "explanation": "Работа в двух местах одновременно возможна (совмещение, фриланс), "
-                                           "но стоит уточнить формат занятости и загрузку."})
+    for a, b in combinations(ranges, 2):
+        overlap = min(a[1], b[1]) - max(a[0], b[0])
+        if overlap >= 1 and a[2] != b[2]:
+            out.append({"title": "Периоды работы пересекаются", "quote": f"{a[2]}; {b[2]}",
+                        "explanation": "Работа в двух местах одновременно возможна (совмещение, фриланс), "
+                                       "но стоит уточнить формат занятости и загрузку."})
     return out[:5]
 
 

@@ -1,4 +1,6 @@
+import { inBackground } from '../inBackground'
 import { LOCALE, tr } from '../i18n'
+import { TableHead } from './TableHead'
 import { HELP } from '../help'
 import { Info } from './Info'
 import { useEffect, useState } from 'react'
@@ -10,6 +12,7 @@ import { plural, useLocal } from '../ui'
 import { rub } from './AISettings'
 import { REJECT_REASONS } from './RejectDialog'
 import { Icon } from './Icon'
+import { noop } from '../noop'
 
 const REASON_LABEL: Record<string, string> = Object.fromEntries(REJECT_REASONS.map((r) => [r.id, r.label.toLowerCase()]))
 
@@ -41,7 +44,7 @@ const AGREE: Record<Recommendation, Decision> = { good: 'invite', mid: 'reserve'
 
 const pct = (x: number | null) => (x === null ? '—' : `${Math.round(x * 100)}%`)
 const hours = (h: number | null) => h === null ? '—' : h < 48 ? tr`${h.toLocaleString(LOCALE)} ч` : tr`${Math.round(h / 24)} дн.`
-const monthLabel = (m: string) => new Date(m + '-01').toLocaleString(LOCALE, { month: 'short' }).replace('.', '')
+const monthLabel = (m: string) => new Date(`${m}-01`).toLocaleString(LOCALE, { month: 'short' }).replace('.', '')
 
 // Раздел «Отчёты»: аналитика найма. Журнал действий и срок хранения — в «Настройки → Журнал и хранение».
 export function Reports({ me, vacancies, onOpenData }: { me: User; vacancies: { id: string; title: string }[]; onOpenData: () => void }) {
@@ -108,7 +111,7 @@ function AnalyticsView({ admin, vacancies }: { admin: boolean; vacancies: { id: 
         <h2>{tr('Расход на ИИ по месяцам')}</h2>
         <MonthChart rows={data.spend.by_month} />
         {data.spend.by_model.length > 0 && <table className="users ai-usage">
-          <thead><tr><th>{tr('Модель за период')}</th><th className="num">{tr('Вызовов')}</th><th className="num">{tr('Токенов')}</th><th className="num">{tr('Стоимость')}</th></tr></thead>
+          <TableHead><th>{tr('Модель за период')}</th><th className="num">{tr('Вызовов')}</th><th className="num">{tr('Токенов')}</th><th className="num">{tr('Стоимость')}</th></TableHead>
           <tbody>{data.spend.by_model.map((m) => <tr key={m.model}><td>{m.model}</td><td className="num">{m.calls}</td>
             <td className="num">{m.tokens.toLocaleString(LOCALE)}</td><td className="num">{rub(m.cost)}</td></tr>)}</tbody>
         </table>}
@@ -117,7 +120,7 @@ function AnalyticsView({ admin, vacancies }: { admin: boolean; vacancies: { id: 
       {data.recruiters.length > 0 && <section className="stack-s">
         <h2>{admin ? tr('Рекрутеры') : tr('Ваши решения')}</h2>
         <table className="users ai-usage">
-          <thead><tr><th>{tr('Рекрутер')}</th><th className="num">{tr('Решений')}</th><th className="num">{tr('Совпало с ИИ')}</th><th className="num">{tr('До решения')}</th></tr></thead>
+          <TableHead><th>{tr('Рекрутер')}</th><th className="num">{tr('Решений')}</th><th className="num">{tr('Совпало с ИИ')}</th><th className="num">{tr('До решения')}</th></TableHead>
           <tbody>{data.recruiters.map((r) => <tr key={r.name}><td>{r.name}</td><td className="num">{r.decided}</td>
             <td className="num">{pct(r.agreement_rate)}</td><td className="num">{hours(r.median_hours)}</td></tr>)}</tbody>
         </table>
@@ -126,8 +129,8 @@ function AnalyticsView({ admin, vacancies }: { admin: boolean; vacancies: { id: 
       {data.vacancies.length > 1 && <section className="stack-s">
         <h2>{tr('По вакансиям')}</h2>
         <table className="users">
-          <thead><tr><th>{tr('Вакансия')}</th><th className="num">{tr('Загружено')}</th><th className="num">{tr('Решений')}</th><th className="num">{tr('Интервью')}</th>
-            <th className="num">{tr('Совпало с ИИ')}</th><th className="num">{tr('До решения')}</th></tr></thead>
+          <TableHead><th>{tr('Вакансия')}</th><th className="num">{tr('Загружено')}</th><th className="num">{tr('Решений')}</th><th className="num">{tr('Интервью')}</th>
+            <th className="num">{tr('Совпало с ИИ')}</th><th className="num">{tr('До решения')}</th></TableHead>
           <tbody>{data.vacancies.map((v) => <tr key={v.id}><td>{v.title}</td><td className="num">{v.uploaded}</td><td className="num">{v.decided}</td>
             <td className="num">{v.invited}</td><td className="num">{pct(v.agreement_rate)}</td><td className="num">{hours(v.median_hours)}</td></tr>)}</tbody>
         </table>
@@ -168,13 +171,13 @@ function AgreementMatrix({ m }: { m: Analytics['agreement']['matrix'] }) {
   const max = Math.max(1, ...RECS.flatMap((r) => DECS.map((d) => m[r.id][d.id])))
   return (
     <table className="agree">
-      <thead><tr><th />{DECS.map((d) => <th key={d.id}>{d.label}</th>)}</tr></thead>
+      <TableHead><th />{DECS.map((d) => <th key={d.id}>{d.label}</th>)}</TableHead>
       <tbody>{RECS.map((r) => (
         <tr key={r.id}><th scope="row">{r.label}</th>
           {DECS.map((d) => {
-            const n = m[r.id][d.id]
-            return <td key={d.id} className={AGREE[r.id] === d.id ? 'on' : ''} title={tr`${r.label}, решение «${d.label}»: ${n}`}
-              style={{ background: n ? `rgba(51, 140, 237, ${0.12 + 0.6 * (n / max)})` : undefined }}>{n}</td>
+            const count = m[r.id][d.id]
+            return <td key={d.id} className={AGREE[r.id] === d.id ? 'on' : ''} title={tr`${r.label}, решение «${d.label}»: ${count}`}
+              style={{ background: count ? `rgba(51, 140, 237, ${0.12 + 0.6 * (count / max)})` : undefined }}>{count}</td>
           })}
         </tr>
       ))}</tbody>
@@ -200,6 +203,21 @@ function MonthChart({ rows }: { rows: { month: string; cost: number }[] }) {
   )
 }
 
+function AuditTable({ audit, local }: { audit: AuditEvent[]; local: boolean }) {
+  return (
+    <table className="users">
+      <TableHead><th>{tr('Когда')}</th>{!local && <th>{tr('Кто')}</th>}<th>{tr('Действие')}</th></TableHead>
+      <tbody>{audit.map((a) => (
+        <tr key={a.id}>
+          <td className="small">{new Date(a.created_at).toLocaleString(LOCALE)}</td>
+          {!local && <td className="small">{a.user_email}</td>}
+          <td className="small">{ACTIONS[a.action] ?? a.action}{typeof a.details.reason === 'string' ? ` (${REASON_LABEL[a.details.reason] ?? a.details.reason}${typeof a.details.comment === 'string' ? `: ${a.details.comment}` : ''})` : ''}</td>
+        </tr>
+      ))}</tbody>
+    </table>
+  )
+}
+
 export function OrgView() {
   const [retention, setRetention] = useState<number | ''>('')
   const [due, setDue] = useState<number | null>(null)
@@ -211,7 +229,7 @@ export function OrgView() {
   const [error, setError] = useState('')
   const [from, setFrom] = useState(() => new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10))
   const [to, setTo] = useState(() => new Date().toISOString().slice(0, 10))
-  const badRange = !!from && !!to && from > to
+  const badRange = Boolean(from) && Boolean(to) && from > to
   const load = () => {
     const fail = (e: Error) => setError(e.message)
     api.organization().then((o) => { setRetention(o.retention_days); setStored(o.retention_days) }).catch(fail)
@@ -224,7 +242,7 @@ export function OrgView() {
     if (retention === '') throw new Error(tr('Укажите срок хранения в днях; 0 — не удалять.'))
     await api.updateOrganization({ retention_days: retention })
     setStored(retention)
-    api.analytics(0).then((a) => setDue(a.retention?.due_7d ?? null)).catch(() => {})
+    api.analytics(0).then((a) => setDue(a.retention?.due_7d ?? null)).catch(noop)
   }, () => setRetention(stored))
 
   return <>
@@ -233,7 +251,7 @@ export function OrgView() {
       <p className="muted small">{tr('Потом резюме и данные кандидата удалятся сами. 0 — не удалять.')}</p>
       <div className="row">
         <input type="number" min={0} max={3650} aria-label={tr('Срок хранения, дней')} value={retention}
-          onChange={(e) => { setRetention(e.target.value === '' ? '' : Number(e.target.value)) }} onKeyDown={(e) => { if (e.key === 'Enter') void saveAll() }} style={{ width: 120 }} />
+          onChange={(e) => { setRetention(e.target.value === '' ? '' : Number(e.target.value)) }} onKeyDown={(e) => { if (e.key === 'Enter') inBackground(saveAll()) }} style={{ width: 120 }} />
         <span>{tr('дней')}</span>
       </div>
       {due !== null && due > 0 && <div className="notice n-warn">{tr`В ближайшие 7 дней будут удалены ${due} ${plural(due, 'кандидат', 'кандидата', 'кандидатов')}. Выгрузите нужные данные заранее.`}</div>}
@@ -246,19 +264,10 @@ export function OrgView() {
         <label className="row small" style={{ gap: 6 }}>{tr('по')}<input type="date" aria-label={tr('Конец периода')} value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></label>
         {badRange
           ? <span className="small tag-bad-fg">{tr('Начало позже конца')}</span>
-          : <a className="btn" href={api.auditExportUrl(from, to)} download onClick={() => later(() => { api.audit().then(setAudit).catch(() => {}) }, 1500)}><Icon name="download" />{tr('Скачать CSV')}</a>}
+          : <a className="btn" href={api.auditExportUrl(from, to)} download onClick={() => later(() => { api.audit().then(setAudit).catch(noop) }, 1500)}><Icon name="download" />{tr('Скачать CSV')}</a>}
       </div>
       <div className="audit">
-        <table className="users">
-          <thead><tr><th>{tr('Когда')}</th>{!local && <th>{tr('Кто')}</th>}<th>{tr('Действие')}</th></tr></thead>
-          <tbody>{audit.map((a) => (
-            <tr key={a.id}>
-              <td className="small">{new Date(a.created_at).toLocaleString(LOCALE)}</td>
-              {!local && <td className="small">{a.user_email}</td>}
-              <td className="small">{ACTIONS[a.action] ?? a.action}{typeof a.details.reason === 'string' ? ` (${REASON_LABEL[a.details.reason] ?? a.details.reason}${typeof a.details.comment === 'string' ? `: ${a.details.comment}` : ''})` : ''}</td>
-            </tr>
-          ))}</tbody>
-        </table>
+        <AuditTable audit={audit} local={local} />
       </div>
     </section>
     {error && <p className="error-box" role="alert">{error}</p>}

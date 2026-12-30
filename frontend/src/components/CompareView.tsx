@@ -1,4 +1,5 @@
 import { tr } from '../i18n'
+import { keyed } from '../keys'
 import { HELP } from '../help'
 import { Info } from './Info'
 import { useEffect, useState } from 'react'
@@ -61,15 +62,15 @@ export function CompareView({ ids, requirements, vacancyTitle, xlsxUrl, onOpen, 
         <div className="cmp-row cmp-head" role="row" style={grid}>
           <div role="columnheader" className="muted small">{tr('Требование')}</div>
           {cands.map((c) => {
-            const a = c.analysis
+            const analysis = c.analysis
             return (
               <div key={c.id} role="columnheader" className="cmp-cand">
                 <div className="row between" style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
                   <button className="btn-link b" style={{ padding: 0 }} onClick={() => onOpen(c.id)}>{candName(c)}</button>
                   <button className="icon-btn sm no-print" aria-label={tr`Убрать из сравнения: ${candName(c)}`} title={tr('Убрать из сравнения')} onClick={() => onRemove(c.id)}>×</button>
                 </div>
-                <div className="cmp-score">{a ? a.score : '…'}</div>
-                {a && <div className={`small b ${REC[a.recommendation].cls}-fg`}>{tr`ИИ: ${REC[a.recommendation].label}`}</div>}
+                <div className="cmp-score">{analysis ? analysis.score : '…'}</div>
+                {analysis && <div className={`small b ${REC[analysis.recommendation].cls}-fg`}>{tr`ИИ: ${REC[analysis.recommendation].label}`}</div>}
                 <div className="small muted">{c.decision ? tr`Решение: ${DECISION[c.decision]}` : tr('Решение не принято')}</div>
                 {c.stale && <div className="small tag-mid-fg">{tr('Анализ устарел')}</div>}
               </div>
@@ -111,7 +112,7 @@ export function CompareView({ ids, requirements, vacancyTitle, xlsxUrl, onOpen, 
             const list = c.analysis?.result.contradictions ?? []
             return (
               <div key={c.id} role="cell" className="cmp-cell small">
-                {list.length ? <ul className="plain">{list.map((x, i) => <li key={i}><Icon name="alert" /> {x.title}</li>)}</ul> : <span className="muted">{tr('Не найдено')}</span>}
+                {list.length ? <ul className="plain">{keyed(list, (x) => x.title).map((x) => <li key={x.key}><Icon name="alert" /> {x.item.title}</li>)}</ul> : <span className="muted">{tr('Не найдено')}</span>}
               </div>
             )
           })}

@@ -76,7 +76,7 @@ async fn start_local(app: &AppHandle) -> Result<(), String> {
         let log = engine::log_path(app);
         let tail = engine::log_tail(&log);
         let detail = if tail.is_empty() {
-            String::new()
+            String::default()
         } else {
             format!("\n\n{tail}")
         };

@@ -85,8 +85,6 @@ def test_rtf_cp1251_and_unicode():
 
 
 def make_odt(paragraphs: list[str]) -> bytes:
-    import zipfile
-
     t = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"
     tb = "urn:oasis:names:tc:opendocument:xmlns:table:1.0"
     body = "".join(f"<text:p>{p}</text:p>" for p in paragraphs)
@@ -209,8 +207,6 @@ def test_rtf_details(source, text):
 
 
 def test_odt_limits_and_damage(monkeypatch):
-    import zipfile
-
     from app.services import docformats
 
     data = make_odt(["Иван"])
@@ -265,8 +261,6 @@ def test_doc_conversion_result(monkeypatch):
 
 
 def test_zip_skips_what_is_not_a_resume(monkeypatch):
-    import zipfile
-
     from app.config import get_settings
     from app.services import zipupload
 

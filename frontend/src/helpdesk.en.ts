@@ -19,7 +19,7 @@ The decision is always yours. The app never sends anything to candidates by itse
     k: 'home main start page daily summary attention bell notifications',
     a: `[[page:today|Today]] is a to-do list across all jobs: how many candidates are waiting for a decision, how many resumes arrived in 24 hours, and what is still being processed.
 @attention
-The bell at the top right collects the same things as notifications. A dot on it means there is something new; it disappears when you open the list.`,
+The bell in the title bar, at the top right, collects the same things as notifications. A dot on it means there is something new; it disappears when you open the list.`,
   },
   find: {
     q: 'How to find a job or a candidate quickly',
@@ -452,6 +452,7 @@ This keeps changes from being lost by accident. Action buttons such as “Check 
     q: 'How to update the app',
     k: 'new version beta stable channel download install upgrade',
     a: `Open [[updates|App updates]] and click “Check now”. If there is a new version, buttons to download and install it appear.
+Once the new version is downloaded, a blue “Restart to update” button appears at the bottom left, above your account. Click it: the app will close, update and open again.
 To avoid doing this by hand, turn on [[auto-download|Check for and download updates automatically]] and [[auto-install|Install updates automatically]].
 **Which versions to get: “Stable” or “Beta”**
 @channel
@@ -491,6 +492,7 @@ If the app cannot open the server when it starts, the start page has “Work on 
 - [[wiki:Модели-ИИ|AI models]]
 - [[wiki:Площадки-с-резюме|Job boards]]
 For administrators: [[wiki:Установка-в-компании|installing in a company]] and [[wiki:Установка-на-сервер|installing on a server]].
-The terms of use are in the [[license|AGPL-3.0 license]] row.`,
+The [[source|source code and AGPL-3.0 license]] are on GitHub too.
+@license`,
   },
 }

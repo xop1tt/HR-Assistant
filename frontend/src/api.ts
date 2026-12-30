@@ -1,12 +1,13 @@
 import { tr } from './i18n'
 import type { AuthConfig, SecurityPolicy, AIBudget, AICatalog, AIModels, AIQuickConnectIn, AIQuickConnectOut, Analytics, AIProvider, AIProviderIn, AISettings, AIUsage, AnalysisVersion, AuditEvent, Candidate, CandidateDetail, ChatMessage, CandidateListItem, Decision, HistoryEvent, Invite, InviteInfo, Matrix, Metrics, Prefs, QueueItem, RecoveryResult, RejectReason, RequirementIn, Today, TransferProgress, VacancyPoolSummary, UploadResult, User, Vacancy, VacancySummary, ResumeSource, ResumeSourceIn, SourceBrief, SourceCatalog, SourceContact, SourceSearchIn, SourceSearchPage } from './types'
 import { addCrash } from './crash'
+import { noop } from './noop'
 
 export class ApiError extends Error {
   constructor(message: string, public status: number) { super(message) }
 }
 
-let onUnauthorized: (message: string) => void = () => {}
+let onUnauthorized: (message: string) => void = noop
 export const setUnauthorizedHandler = (fn: (message: string) => void) => { onUnauthorized = fn }
 
 // Когда человек последний раз что-то делал в интерфейсе. Сервер завершает сессию после простоя
@@ -21,18 +22,18 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
   headers.set('X-Requested-With', 'hra') // защита от CSRF, сервер отклоняет запросы без него
   headers.set('X-HRA-Idle', String(Math.max(0, Math.floor((Date.now() - lastActivity) / 1000))))
-  const r = await fetch(`/api${path}`, { ...init, headers, credentials: 'same-origin' })
-  let msg = tr`Ошибка ${r.status}`
-  if (!r.ok) {
+  const res = await fetch(`/api${path}`, { ...init, headers, credentials: 'same-origin' })
+  let msg = tr`Ошибка ${res.status}`
+  if (!res.ok) {
     try {
-      const body = await r.json()
+      const body = await res.json()
       if (typeof body.detail === 'string') msg = body.detail
       if (body.crash) addCrash(body.crash)
     } catch { /* ответ без JSON */ }
   }
-  if (r.status === 401 && !path.startsWith('/auth/')) onUnauthorized(msg)
-  if (!r.ok) throw new ApiError(msg, r.status)
-  return r.status === 204 ? (undefined as T) : r.json()
+  if (res.status === 401 && !path.startsWith('/auth/')) onUnauthorized(msg)
+  if (!res.ok) throw new ApiError(msg, res.status)
+  return res.status === 204 ? (undefined as T) : res.json()
 }
 
 const json = (method: string, body: unknown): RequestInit => ({
@@ -60,16 +61,16 @@ export const api = {
   join: (body: { name: string; email: string; password: string }) =>
     req<{ pending: boolean; organization_name: string; user: User | null }>('/auth/join', json('POST', body)),
   approveSignup: (id: string) => req<User>(`/users/${id}/approve`, { method: 'POST' }),
-  rejectSignup: (id: string) => req<void>(`/users/${id}/signup`, { method: 'DELETE' }),
-  logout: () => req<void>('/auth/logout', { method: 'POST' }),
-  changePassword: (current_password: string, new_password: string) => req<void>('/auth/password', json('POST', { current_password, new_password })),
+  rejectSignup: (id: string) => req<undefined>(`/users/${id}/signup`, { method: 'DELETE' }),
+  logout: () => req<undefined>('/auth/logout', { method: 'POST' }),
+  changePassword: (current_password: string, new_password: string) => req<undefined>('/auth/password', json('POST', { current_password, new_password })),
   users: () => req<User[]>('/users'),
   createUser: (body: { email: string; name: string; role: 'admin' | 'recruiter'; temporary_password: string }) => req<User>('/users', json('POST', body)),
   transferStatus: () => req<TransferProgress>('/transfer'),
   startTransfer: (body: { server_url: string; email: string; password: string }) => req<TransferProgress>('/transfer', json('POST', body)),
   invites: () => req<Invite[]>('/users/invites'),
   createInvite: (body: { role: 'admin' | 'recruiter'; email?: string }) => req<Invite>('/users/invites', json('POST', body)),
-  revokeInvite: (id: string) => req<void>(`/users/invites/${id}`, { method: 'DELETE' }),
+  revokeInvite: (id: string) => req<undefined>(`/users/invites/${id}`, { method: 'DELETE' }),
   // Токен приглашения — в теле запроса: адреса запросов попадают в журналы сервера.
   inviteInfo: (token: string) => req<InviteInfo>('/auth/invite-info', json('POST', { token })),
   acceptInvite: (token: string, body: { name: string; email: string; password: string }) => req<User>('/auth/invite-accept', json('POST', { ...body, token })),
@@ -79,7 +80,7 @@ export const api = {
   extract: (description: string) => req<{ requirements: RequirementIn[] }>('/vacancies/extract-requirements', json('POST', { description })),
   createVacancy: (body: { title: string; description: string; requirements: RequirementIn[] }) => req<Vacancy>('/vacancies', json('POST', body)),
   updateVacancy: (id: string, body: Partial<{ title: string; description: string; requirements: RequirementIn[] }>) => req<Vacancy>(`/vacancies/${id}`, json('PATCH', body)),
-  deleteVacancy: (id: string) => req<void>(`/vacancies/${id}`, { method: 'DELETE' }),
+  deleteVacancy: (id: string) => req<undefined>(`/vacancies/${id}`, { method: 'DELETE' }),
   candidates: (vacancyId: string) => req<Candidate[]>(`/vacancies/${vacancyId}/candidates`),
   upload: (vacancyId: string, files: File[]) => {
     const fd = new FormData()
@@ -89,7 +90,7 @@ export const api = {
   candidate: (id: string) => req<CandidateDetail>(`/candidates/${id}`),
   chat: (id: string) => req<ChatMessage[]>(`/candidates/${id}/chat`),
   askChat: (id: string, message: string) => req<ChatMessage[]>(`/candidates/${id}/chat`, json('POST', { message })),
-  clearChat: (id: string) => req<void>(`/candidates/${id}/chat`, { method: 'DELETE' }),
+  clearChat: (id: string) => req<undefined>(`/candidates/${id}/chat`, { method: 'DELETE' }),
   allCandidates: () => req<CandidateListItem[]>('/candidates'),
   prefs: () => req<Prefs>('/me/prefs'),
   savePrefs: (body: Pick<Prefs, 'appearance' | 'ui'>) => req<Prefs>('/me/prefs', json('PUT', body)),
@@ -125,7 +126,7 @@ export const api = {
   security: () => req<SecurityPolicy>('/organization/security'),
   updateSecurity: (body: Partial<Pick<SecurityPolicy, 'idle_minutes' | 'password_min_length' | 'password_classes' | 'password_max_age_days' | 'signup_mode' | 'signup_domains'>>) =>
     req<SecurityPolicy>('/organization/security', json('PATCH', body)),
-  logoutAll: () => req<void>('/auth/logout-all', { method: 'POST' }),
+  logoutAll: () => req<undefined>('/auth/logout-all', { method: 'POST' }),
   endSessions: (id: string) => req<User>(`/users/${id}/sessions/end`, { method: 'POST' }),
   aiUsage: () => req<{ month: string; provider: string; model: string; analyses: number }[]>('/reports/ai-usage'),
   metrics: () => req<Metrics>('/reports/metrics'),
@@ -136,7 +137,7 @@ export const api = {
     req<AISettings>('/ai/settings', json('PUT', body)),
   addAiProvider: (body: AIProviderIn) => req<AIProvider>('/ai/providers', json('POST', body)),
   updateAiProvider: (id: string, body: AIProviderIn) => req<AIProvider>(`/ai/providers/${id}`, json('PUT', body)),
-  deleteAiProvider: (id: string) => req<void>(`/ai/providers/${id}`, { method: 'DELETE' }),
+  deleteAiProvider: (id: string) => req<undefined>(`/ai/providers/${id}`, { method: 'DELETE' }),
   aiCatalog: () => req<AICatalog>('/ai/catalog'),
   aiModels: (id: string) => req<AIModels>(`/ai/providers/${id}/models`),
   aiQuickConnect: (body: AIQuickConnectIn) => req<AIQuickConnectOut>('/ai/quick-connect', json('POST', body)),
@@ -149,7 +150,7 @@ export const api = {
   enabledSources: () => req<SourceBrief[]>('/sources/enabled'),
   addSource: (body: ResumeSourceIn) => req<ResumeSource>('/sources', json('POST', body)),
   updateSource: (id: string, body: ResumeSourceIn) => req<ResumeSource>(`/sources/${id}`, json('PUT', body)),
-  deleteSource: (id: string) => req<void>(`/sources/${id}`, { method: 'DELETE' }),
+  deleteSource: (id: string) => req<undefined>(`/sources/${id}`, { method: 'DELETE' }),
   connectSource: (id: string) => req<{ url: string }>(`/sources/${id}/connect`, { method: 'POST' }),
   completeSourceLogin: (body: { code?: string; state?: string; redirect_url?: string }) => req<ResumeSource>('/sources/oauth/complete', json('POST', body)),
   checkSource: (id: string) => req<ResumeSource>(`/sources/${id}/check`, { method: 'POST' }),

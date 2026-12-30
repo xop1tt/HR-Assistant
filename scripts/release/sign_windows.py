@@ -33,6 +33,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+from collections.abc import Mapping
 from pathlib import Path
 
 SIGNABLE = {".exe", ".dll", ".pyd"}
@@ -40,7 +41,8 @@ DLIB_PACKAGE = "Microsoft.ArtifactSigning.Client"
 WORK = Path(os.environ.get("RUNNER_TEMP") or tempfile.gettempdir()) / "hra-signing"
 
 
-def mode(env=os.environ) -> str | None:
+def mode(env: Mapping[str, str] | None = None) -> str | None:
+    env = os.environ if env is None else env
     if all(env.get(k) for k in ("AZURE_ARTIFACT_SIGNING_ENDPOINT", "AZURE_ARTIFACT_SIGNING_ACCOUNT",
                                 "AZURE_ARTIFACT_SIGNING_PROFILE", "AZURE_TENANT_ID", "AZURE_CLIENT_ID",
                                 "AZURE_CLIENT_SECRET")):

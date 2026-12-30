@@ -12,20 +12,19 @@ import logging
 from .config import get_settings
 
 log = logging.getLogger(__name__)
-_applied = False
+_state = {"applied": False}
 
 
 def use_system_certificates() -> bool:
     """Включить проверку сертификатов по системному хранилищу, если это задано настройкой. Идемпотентно."""
-    global _applied  # noqa: PLW0603
-    if _applied or not get_settings().system_certificates:
-        return _applied
+    if _state["applied"] or not get_settings().system_certificates:
+        return _state["applied"]
     try:
         import truststore
     except ImportError:  # pragma: no cover — пакет есть в requirements.txt
         log.warning("truststore не установлен: используются сертификаты certifi")
         return False
     truststore.inject_into_ssl()
-    _applied = True
+    _state["applied"] = True
     log.info("Проверка HTTPS по системному хранилищу сертификатов")
     return True

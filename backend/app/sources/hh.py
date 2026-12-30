@@ -157,6 +157,36 @@ def render(r: dict) -> str:
     return "\n".join(out).strip()
 
 
+def _search_params(query: SearchQuery) -> list[tuple[str, str]]:
+    optional = [
+        ("area", query.area),
+        ("experience", query.experience if query.experience in EXPERIENCE else ""),
+        ("currency", "RUR" if query.salary_from or query.salary_to else ""),
+        ("salary_from", query.salary_from),
+        ("salary_to", query.salary_to),
+        ("period", query.period_days),
+        ("order_by", query.order_by if query.order_by in ORDER else ""),
+    ]
+    return [("text", query.text), ("page", str(max(0, query.page))), ("per_page", str(min(50, max(1, query.per_page)))),
+            *((name, str(value)) for name, value in optional if value)]
+
+
+def _dict(value) -> dict:
+    """Поле ответа, которое должно быть объектом; всё остальное считаем пустым."""
+    return value if isinstance(value, dict) else {}
+
+
+def _search_item(r: dict) -> SearchItem:
+    exp = [e for e in r.get("experience") or [] if isinstance(e, dict)]
+    jobs = [" — ".join(x for x in (clean(e.get("position")), clean(e.get("company"))) if x) for e in exp[:2]]
+    return SearchItem(
+        id=str(r["id"]), title=clean(r.get("title")) or tr("Без названия"), url=str(r.get("alternate_url") or ""),
+        area=str(_dict(r.get("area")).get("name") or ""), salary=_salary(r.get("salary")),
+        experience_months=_dict(r.get("total_experience")).get("months"),
+        recent_jobs=[j for j in jobs if j], updated_at=str(r.get("updated_at") or ""),
+    )
+
+
 class HHConnector(Connector):
     kind = "hh"
     title = TITLE
@@ -259,36 +289,8 @@ class HHConnector(Connector):
 
     # Поиск и просмотр
     def search(self, token: str, query: SearchQuery) -> SearchPage:
-        params: list[tuple[str, str]] = [("text", query.text), ("page", str(max(0, query.page))),
-                                         ("per_page", str(min(50, max(1, query.per_page))))]
-        if query.area:
-            params.append(("area", query.area))
-        if query.experience in EXPERIENCE:
-            params.append(("experience", query.experience))
-        if query.salary_from or query.salary_to:
-            params.append(("currency", "RUR"))
-            if query.salary_from:
-                params.append(("salary_from", str(query.salary_from)))
-            if query.salary_to:
-                params.append(("salary_to", str(query.salary_to)))
-        if query.period_days:
-            params.append(("period", str(query.period_days)))
-        if query.order_by in ORDER:
-            params.append(("order_by", query.order_by))
-        body = self._call("GET", "/resumes", token, params=params).json()
-        items = []
-        for r in body.get("items") or []:
-            if not isinstance(r, dict) or not r.get("id"):
-                continue
-            exp = [e for e in r.get("experience") or [] if isinstance(e, dict)]
-            jobs = [" — ".join(x for x in (clean(e.get("position")), clean(e.get("company"))) if x) for e in exp[:2]]
-            items.append(SearchItem(
-                id=str(r["id"]), title=clean(r.get("title")) or tr("Без названия"), url=str(r.get("alternate_url") or ""),
-                area=str((r.get("area") or {}).get("name") or "") if isinstance(r.get("area"), dict) else "",
-                salary=_salary(r.get("salary")),
-                experience_months=(r.get("total_experience") or {}).get("months") if isinstance(r.get("total_experience"), dict) else None,
-                recent_jobs=[j for j in jobs if j], updated_at=str(r.get("updated_at") or ""),
-            ))
+        body = self._call("GET", "/resumes", token, params=_search_params(query)).json()
+        items = [_search_item(r) for r in body.get("items") or [] if isinstance(r, dict) and r.get("id")]
         return SearchPage(items=items, found=int(body.get("found") or 0), page=int(body.get("page") or 0),
                           pages=int(body.get("pages") or 0))
 

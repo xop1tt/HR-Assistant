@@ -1,3 +1,4 @@
+import { inBackground } from './inBackground'
 import { tr } from './i18n'
 import { desktopCommand, desktopState, isDesktop } from './desktop'
 
@@ -26,13 +27,14 @@ const change = (next: CrashReport[]) => { queue = next; listeners.forEach((f) =>
 
 /** Добавить отчёт из любого источника. Лишние поля и всё, что не похоже на имя в коде, отбрасываются. */
 export function addCrash(raw: unknown) {
-  const r = clean(raw)
-  if (!r) return
-  const key = crashTitle(r)
+  const report = clean(raw)
+  if (!report) return
+  const key = crashTitle(report)
   if (seen.has(key) || seen.size >= MAX_PER_SESSION) return
   seen.add(key)
-  change([...queue, r])
+  change([...queue, report])
 }
+const forgetSaved = () => { if (desktopState()?.crashes?.length) inBackground(desktopCommand('crashes-clear')) }
 export function dropCrash() {
   change(queue.slice(1))
   if (!queue.length) forgetSaved()
@@ -48,16 +50,14 @@ export async function loadSaved() {
   desktopState()?.crashes?.forEach(addCrash)
   if (!queue.length) forgetSaved()
 }
-const forgetSaved = () => { if (desktopState()?.crashes?.length) void desktopCommand('crashes-clear') }
-
 const CODE = /^[\w .,:;<>()[\]'`/#&+-]{1,160}$/
 function clean(raw: unknown): CrashReport | null {
-  const r = raw as Partial<CrashReport> | null
-  if (!r || typeof r !== 'object' || !Array.isArray(r.frames)) return null
-  const s = (v: unknown) => (typeof v === 'string' && CODE.test(v) ? v : '')
+  const report = raw as Partial<CrashReport> | null
+  if (!report || typeof report !== 'object' || !Array.isArray(report.frames)) return null
+  const safe = (v: unknown) => (typeof v === 'string' && CODE.test(v) ? v : '')
   return {
-    kind: r.kind && r.kind in KINDS ? r.kind : 'ui', version: s(r.version), os: s(r.os), type: s(r.type) || 'Error',
-    frames: r.frames.map(s).filter(Boolean).slice(0, 60),
+    kind: report.kind && report.kind in KINDS ? report.kind : 'ui', version: safe(report.version), os: safe(report.os), type: safe(report.type) || 'Error',
+    frames: report.frames.map(safe).filter(Boolean).slice(0, 60),
   }
 }
 

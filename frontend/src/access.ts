@@ -8,6 +8,7 @@ export type Need = 'owner' | 'server' | 'local' | 'desktop'
 
 const SECTION_NEEDS: Partial<Record<SettingsSection, Need[]>> = {
   app: ['desktop'],
+  updates: ['desktop'],
   users: ['server', 'owner'],
   security: ['server', 'owner'],
   ai: ['owner'],
@@ -20,7 +21,7 @@ const SECTION_NEEDS: Partial<Record<SettingsSection, Need[]>> = {
 /** Чего не хватает, чтобы открыть раздел (и настройку в нём со своими условиями). undefined — доступно. */
 export function missing(user: User, section: SettingsSection, needs: Need[] = []): Need | undefined {
   const have: Record<Need, boolean> = {
-    owner: user.role === 'admin', local: !!user.local_mode, server: !user.local_mode, desktop: isDesktop(),
+    owner: user.role === 'admin', local: Boolean(user.local_mode), server: !user.local_mode, desktop: isDesktop(),
   }
   return [...(SECTION_NEEDS[section] ?? []), ...needs].find((n) => !have[n])
 }
