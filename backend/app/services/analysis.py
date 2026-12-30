@@ -15,6 +15,10 @@ from ..config import get_settings
 from ..i18n import current, tr
 from ..models import Analysis, Candidate
 
+# Максимум символов обезличенного резюме в запросе к модели: длинные резюме
+# иначе раздувают число входных токенов и стоимость. ~8 тыс. токенов — обычному резюме хватает с запасом.
+RESUME_MODEL_CHARS = 24000
+
 log = logging.getLogger(__name__)
 
 WEIGHTS = {"must": 2.0, "nice": 1.0}
@@ -150,11 +154,12 @@ class Report:
 def _request(candidate: Candidate) -> tuple[list[dict], LLMRequest]:
     vacancy = candidate.vacancy
     requirements = [{"id": r.id, "text": r.text, "kind": r.kind} for r in vacancy.requirements]
+    resume = candidate.anonymized_text[:RESUME_MODEL_CHARS]
     return requirements, LLMRequest(
         task="analyze_candidate",
         system=prompts.localized(prompts.ANALYZE_SYSTEM),
-        user=prompts.analyze_user(vacancy.title, requirements, candidate.anonymized_text),
-        payload={"requirements": requirements, "resume_text": candidate.anonymized_text},
+        user=prompts.analyze_user(vacancy.title, requirements, resume),
+        payload={"requirements": requirements, "resume_text": resume},
     )
 
 
@@ -324,10 +329,11 @@ def chat_candidate(db: Session, candidate: Candidate, question: str, user) -> li
         analysis = {"score": a.score, "recommendation": a.recommendation, "summary": res.get("summary", ""),
                     "statuses": {x["requirement_id"]: x["status"] for x in res.get("requirements", [])}}
     history = [{"role": m["role"], "text": m["text"]} for m in (candidate.chat or [])][-CHAT_HISTORY:]
+    resume = candidate.anonymized_text[:RESUME_MODEL_CHARS]
     request = LLMRequest(task="chat_candidate", system=prompts.localized(prompts.CHAT_SYSTEM),
-                         user=prompts.chat_user(vacancy.title, requirements, analysis, candidate.anonymized_text,
+                         user=prompts.chat_user(vacancy.title, requirements, analysis, resume,
                                                 history, question),
-                         payload={"question": question, "resume_text": candidate.anonymized_text},
+                         payload={"question": question, "resume_text": resume},
                          temperature=0.3, max_tokens=1500)
     router = router_for(db, candidate.organization_id)
     res = _run(db, candidate.organization_id, router, "strong", request, ChatAnswer,
