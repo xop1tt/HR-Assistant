@@ -9,18 +9,18 @@ import { desktopCommand, useDesktop } from '../desktop'
 // Обновление скачано и проверено: нажатие закрывает программу, ставит новую версию и открывает её снова.
 // Цвет постоянный (--update), от акцентного не зависит. Пока программа перепроверяет канал, ставить нельзя.
 function UpdateButton() {
-  const s = useDesktop()
+  const program = useDesktop()
   const toast = useToast()
-  const installing = s?.phase === 'installing'
-  if (!s || (s.update_mode ?? 'auto') !== 'auto' || !(installing || s.ready_version)) return null
+  const installing = program?.phase === 'installing'
+  if (!program || (program.update_mode ?? 'auto') !== 'auto' || !(installing || program.ready_version)) return null
   const label = installing ? tr('Перезапускаю…') : tr('Перезапустить для обновления')
   const restart = async () => {
     const err = await desktopCommand('install')
     if (err) toast(err, 'error')
   }
   return (
-    <button className="rail-update" aria-label={label} title={installing ? label : tr`${label}: версия ${s.ready_version} скачана`}
-      disabled={s.phase !== 'ready'} onClick={restart}>
+    <button className="rail-update" aria-label={label} title={installing ? label : tr`${label}: версия ${program.ready_version} скачана`}
+      disabled={program.phase !== 'ready'} onClick={restart}>
       <Icon name="refresh" /><span className="label">{label}</span>
     </button>
   )
