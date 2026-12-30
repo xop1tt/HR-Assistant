@@ -26,6 +26,11 @@ def _no_ner(monkeypatch):
         ("Мой 112-233-445 95, звоните", ["112-233-445"]),
         ("ИНН 771234567890 в реквизитах", ["771234567890"]),
         ("ИНН: 7712345678", ["7712345678"]),
+        # Формат с «№» рядом с меткой (часто встречается в резюме).
+        ("Паспорт № 4509 123456", ["4509", "123456"]),
+        ("Паспорт №4509 123456", ["4509", "123456"]),
+        ("ИНН № 7712345678", ["7712345678"]),
+        ("Серия № 4509 № 123456", ["4509", "123456"]),
     ],
 )
 def test_document_numbers_are_removed(text, gone):
@@ -70,3 +75,14 @@ def test_phone_with_dots_is_removed():
 )
 def test_ordinary_numbers_and_words_survive(text):
     assert anonymize(text).text == text
+
+
+@pytest.mark.parametrize("name", ["PASSPORT", "SNILS", "INN", "OBFUSCATED_EMAIL"])
+def test_document_patterns_have_no_catastrophic_backtracking(name):
+    """Мусорный ввод из одних пробелов после метки не должен заставлять regex перебирать варианты."""
+    import time
+    pattern = getattr(rules, name)
+    hostile = "паспорт снилс инн " + " " * 20000 + "["
+    start = time.perf_counter()
+    list(pattern.finditer(hostile))
+    assert time.perf_counter() - start < 0.1, f"{name}: слишком долго на мусорном вводе"
