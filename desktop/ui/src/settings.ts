@@ -121,6 +121,11 @@ function render(s: State) {
     ? t`Последняя проверка: ${new Date(s.last_check * 1000).toLocaleString(locale())}` : ''
 }
 
+/** Команда программе. Отказ (папка журналов не открылась, установка не началась) виден на странице, а не теряется. */
+function run(cmd: string, args?: Record<string, unknown>) {
+  invoke(cmd, args).catch((e: unknown) => { if (state) render({ ...state, error: String(e) }) })
+}
+
 async function save(patch: Partial<Settings>) {
   if (!state) return
   busy = true
@@ -147,10 +152,10 @@ document.querySelectorAll<HTMLInputElement>('input[name=channel]').forEach((r) =
 }))
 $('beta-yes').addEventListener('click', () => { show($('beta-confirm'), false); void save({ channel: 'beta' }) })
 $('beta-no').addEventListener('click', () => show($('beta-confirm'), false))
-$<HTMLInputElement>('auto-download').addEventListener('change', (e) => save({ auto_download: (e.target as HTMLInputElement).checked }))
-$<HTMLInputElement>('auto-install').addEventListener('change', (e) => save({ auto_install: (e.target as HTMLInputElement).checked }))
+$<HTMLInputElement>('auto-download').addEventListener('change', (e) => { void save({ auto_download: (e.target as HTMLInputElement).checked }) })
+$<HTMLInputElement>('auto-install').addEventListener('change', (e) => { void save({ auto_install: (e.target as HTMLInputElement).checked }) })
 // Назад к рабочему месту: программа открывает его заново (движок или сервер из настроек).
-$('back').addEventListener('click', () => invoke('retry_open'))
+$('back').addEventListener('click', () => run('retry_open'))
 $('server-form').addEventListener('submit', (e) => { e.preventDefault(); void save({ server_url: $<HTMLInputElement>('server-url').value }) })
 document.querySelectorAll<HTMLInputElement>('input[name=mode]').forEach((r) => r.addEventListener('change', () => {
   if (!state) return
@@ -163,11 +168,11 @@ document.querySelectorAll<HTMLInputElement>('input[name=mode]').forEach((r) => r
   wantServer = false
   void save({ server_url: '' })
 }))
-$('retry').addEventListener('click', () => invoke('retry_open'))
-$('logs').addEventListener('click', () => invoke('open_log_folder'))
-$('check').addEventListener('click', () => invoke('check_now', { download: false }))
-$('download').addEventListener('click', () => invoke('check_now', { download: true }))
-$('install').addEventListener('click', () => invoke('install_update').catch((e) => state && render({ ...state, error: String(e) })))
+$('retry').addEventListener('click', () => run('retry_open'))
+$('logs').addEventListener('click', () => run('open_log_folder'))
+$('check').addEventListener('click', () => run('check_now', { download: false }))
+$('download').addEventListener('click', () => run('check_now', { download: true }))
+$('install').addEventListener('click', () => run('install_update'))
 
 void listen<State>('update-state', (e) => render(e.payload))
 void invoke<State>('get_state').then(render)
