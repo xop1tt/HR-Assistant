@@ -1,11 +1,14 @@
 import { tr } from './i18n'
-import type { AuthConfig, SecurityPolicy, AIBudget, AICatalog, AIModels, AIQuickConnectIn, AIQuickConnectOut, Analytics, AIProvider, AIProviderIn, AISettings, AIUsage, AIPricing, AnalysisVersion, AuditEvent, Candidate, CandidateDetail, ChatMessage, CandidateListItem, Decision, HistoryEvent, Invite, InviteInfo, Matrix, Metrics, Prefs, QueueItem, RecoveryResult, RejectReason, RequirementIn, Today, TransferProgress, VacancyPoolSummary, UploadResult, User, Vacancy, VacancySummary, ResumeSource, ResumeSourceIn, SourceBrief, SourceCatalog, SourceContact, SourceSearchIn, SourceSearchPage } from './types'
+import type { AuthConfig, SecurityPolicy, AIBudget, AICatalog, AIModels, AIQuickConnectIn, AIQuickConnectOut, Analytics, AIProvider, AIProviderIn, AISettings, AIUsage, AIPricing, AnalysisVersion, AuditEvent, Candidate, CandidateDetail, ChatMessage, CandidateListItem, Decision, HistoryEvent, Invite, InviteInfo, Matrix, Metrics, Prefs, QueueItem, RecoveryResult, RejectReason, RequirementIn, Today, TransferProgress, VacancyPoolSummary, UploadResult, User, Vacancy, VacancySummary, ResumeSource, ResumeSourceIn, SourceBrief, SourceCatalog, SourceContact, SourceSearchIn, SourceSearchPage, TwoFactorSetup, TwoFactorStatus } from './types'
 import { addCrash } from './crash'
 import { noop } from './noop'
 
 export class ApiError extends Error {
   constructor(message: string, public status: number) { super(message) }
 }
+
+/** Пароль верный, но включён двухфакторный вход: нужен код (backend/app/api/second_factor.py). */
+export const CODE_REQUIRED = 428
 
 let onUnauthorized: (message: string) => void = noop
 export const setUnauthorizedHandler = (fn: (message: string) => void) => { onUnauthorized = fn }
@@ -43,10 +46,18 @@ const json = (method: string, body: unknown): RequestInit => ({
 export const api = {
   authConfig: () => req<AuthConfig>('/auth/config'),
   me: () => req<User>('/auth/me'),
-  login: (email: string, password: string, remember = false) => req<User>('/auth/login', json('POST', { email, password, remember })),
+  login: (email: string, password: string, remember = false, code = '') =>
+    req<User>('/auth/login', json('POST', { email, password, remember, ...(code && { code }) })),
+  // Двухфакторный вход: изменения подтверждаются паролем, а если он уже включён — ещё и кодом.
+  twoFactor: () => req<TwoFactorStatus>('/auth/2fa'),
+  setupTwoFactor: (password: string, code: string) => req<TwoFactorSetup>('/auth/2fa/setup', json('POST', { password, code })),
+  enableTwoFactor: (code: string) => req<{ backup_codes: string[] }>('/auth/2fa/enable', json('POST', { code })),
+  disableTwoFactor: (password: string, code: string) => req<TwoFactorStatus>('/auth/2fa/disable', json('POST', { password, code })),
+  newBackupCodes: (password: string, code: string) => req<{ backup_codes: string[] }>('/auth/2fa/backup-codes', json('POST', { password, code })),
+  resetTwoFactor: (id: string) => req<User>(`/users/${id}/2fa/reset`, { method: 'POST' }),
   // Режим «на этом компьютере»: мастер первого запуска, код восстановления, забытый пароль.
   localSetup: (body: { login: string; name: string; password: string }) => req<RecoveryResult>('/auth/local/setup', json('POST', body)),
-  recover: (body: { login: string; recovery_code: string; new_password: string }) => req<RecoveryResult>('/auth/recover', json('POST', body)),
+  recover: (body: { login: string; recovery_code: string; new_password: string; code?: string }) => req<RecoveryResult>('/auth/recover', json('POST', body)),
   newRecoveryCode: (password: string) => req<RecoveryResult>('/auth/recovery-code', json('POST', { password })),
   updateMe: (body: { name?: string; login?: string; current_password?: string }) => req<User>('/auth/me', json('PATCH', body)),
   uploadAvatar: (file: File) => {
@@ -67,7 +78,7 @@ export const api = {
   users: () => req<User[]>('/users'),
   createUser: (body: { email: string; name: string; role: 'admin' | 'recruiter'; temporary_password: string }) => req<User>('/users', json('POST', body)),
   transferStatus: () => req<TransferProgress>('/transfer'),
-  startTransfer: (body: { server_url: string; email: string; password: string }) => req<TransferProgress>('/transfer', json('POST', body)),
+  startTransfer: (body: { server_url: string; email: string; password: string; code?: string }) => req<TransferProgress>('/transfer', json('POST', body)),
   invites: () => req<Invite[]>('/users/invites'),
   createInvite: (body: { role: 'admin' | 'recruiter'; email?: string }) => req<Invite>('/users/invites', json('POST', body)),
   revokeInvite: (id: string) => req<undefined>(`/users/invites/${id}`, { method: 'DELETE' }),

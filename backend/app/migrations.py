@@ -1,9 +1,8 @@
 """Миграции схемы (Alembic). Запуск вручную: python -m app.migrations"""
 from pathlib import Path
 
-from alembic.config import Config
-
 from alembic import command
+from alembic.config import Config
 
 from .config import get_settings
 

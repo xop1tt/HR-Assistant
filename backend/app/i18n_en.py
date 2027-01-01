@@ -501,4 +501,25 @@ EN: dict[str, str] = {
     "строчные, прописные буквы, цифры, прочие символы":
         "at least {} characters, letters and numbers or symbols; at least {} groups out of four: "
         "lowercase letters, uppercase letters, numbers, other symbols",
+    # ---------- Двухфакторный вход ----------
+    "Введите код из приложения-аутентификатора": "Enter the code from your authenticator app",
+    "Код не подошёл. Дождитесь в приложении следующего кода и проверьте, что время на телефоне и компьютере точное.":
+        "That code didn’t work. Wait for the next code in the app and check that the time on your phone "
+        "and computer is correct.",
+    "Слишком много неверных кодов. Подождите 15 минут.": "Too many wrong codes. Wait 15 minutes.",
+    "Слишком много неверных кодов за сутки. Попробуйте завтра.": "Too many wrong codes today. Try again tomorrow.",
+    "Код из приложения проверить нельзя: сменился ключ шифрования программы. Введите резервный код.":
+        "The app code can’t be checked: the encryption key has changed. Enter a backup code.",
+    "Двухфакторный вход не включить: на сервере не задан HRA_SECRET_KEY. Его задаёт тот, кто устанавливал сервер.":
+        "Two-factor sign-in can’t be turned on: HRA_SECRET_KEY is not set on the server. It is set by whoever "
+        "installed the server.",
+    "Сначала получите QR-код": "Get the QR code first",
+    "QR-код устарел. Начните настройку заново.": "The QR code is out of date. Start the setup again.",
+    "Двухфакторный вход не включён": "Two-factor sign-in is not turned on",
+    "Свой двухфакторный вход выключают в «Настройки → Учётная запись»":
+        "Turn off your own two-factor sign-in in Settings → Account",
+    "У этого пользователя двухфакторный вход не включён": "This user doesn’t have two-factor sign-in turned on",
+    "На сервере включён двухфакторный вход: впишите код из приложения-аутентификатора":
+        "Two-factor sign-in is on for this account: enter the code from your authenticator app",
+    "Сервер не принял код из приложения: впишите свежий": "The server didn’t accept the app code: enter a fresh one",
 }

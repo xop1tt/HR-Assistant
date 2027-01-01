@@ -17,6 +17,8 @@ class TransferIn(BaseModel):
     server_url: str = Field(min_length=8, max_length=512)
     email: str = Field(min_length=3, max_length=255)
     password: str = Field(min_length=1, max_length=256)
+    # Код второго шага, если на сервере он включён у этого владельца.
+    code: str = Field(default="", max_length=32)
 
 
 @router.post("/transfer")
@@ -25,7 +27,7 @@ def start_transfer(body: TransferIn, c: Annotated[Ctx, Depends(admin_ctx)]):
     if not get_settings().local_mode:
         raise HTTPException(403, "Перенос запускается из программы, работающей на компьютере")
     try:
-        transfer.start(c.org, body.server_url, body.email, body.password)
+        transfer.start(c.org, body.server_url, body.email, body.password, body.code)
     except transfer.TransferError as exc:
         raise HTTPException(422, str(exc)) from exc
     audit(c.db, c.org, c.user.id, "org.transfer", "organization", c.org, server=transfer.progress.server)

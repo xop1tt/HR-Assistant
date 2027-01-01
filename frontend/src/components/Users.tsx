@@ -74,6 +74,13 @@ export function Users({ me, onClose }: { me: User; onClose: () => void }) {
     try { await api.endSessions(u.id); load() } catch (err) { setError((err as Error).message) }
   }
 
+  const resetTwoFactor = async (u: User) => {
+    if (!await ask({ title: tr`Выключить двухфакторный вход у ${u.name || u.email}?`, ok: tr('Выключить'), danger: true,
+      text: tr('Нужно, если сотрудник потерял и телефон, и резервные коды. Сначала убедитесь, что просит именно он: позвоните или подойдите лично. Он выйдет на всех устройствах и сможет войти по одному паролю, а потом включит защиту снова.') })) return
+    setError('')
+    try { await api.resetTwoFactor(u.id); load() } catch (err) { setError((err as Error).message) }
+  }
+
   const approve = async (u: User) => {
     setError('')
     try {
@@ -141,6 +148,8 @@ export function Users({ me, onClose }: { me: User; onClose: () => void }) {
                     )}
                     {u.must_change_password && u.is_active && <div className="muted small">{u.password_expired ? tr('истёк срок пароля') : tr('ещё не сменил временный пароль')}</div>}
                     {u.id !== me.id && Boolean(u.active_sessions) && <Sessions count={u.active_sessions ?? 0} onEnd={() => endSessions(u)} />}
+                    {u.two_factor && <div className="small"><span className="muted">{tr('двухфакторный вход')}{u.id !== me.id && ' · '}</span>
+                      {u.id !== me.id && <button className="btn-link" onClick={() => resetTwoFactor(u)}>{tr('Сбросить')}</button>}</div>}
                     {!u.is_active && <div className="small tag-bad-fg">{tr('отключён')}</div>}
                   </td>
                 </tr>

@@ -23,7 +23,7 @@ const TOPICS: Topic[] = [
   { id: 'scoring', title: tr('Оценка ИИ'), icon: 'pulse', items: ['score', 'verdict', 'statuses', 'wrong', 'no-analysis', 'chat', 'report'] },
   { id: 'decisions', title: tr('Решения и сравнение'), icon: 'triage', items: ['decide', 'triage', 'matrix', 'list', 'excel', 'reports'] },
   { id: 'neural', title: tr('Подключение ИИ и расходы'), icon: 'chip', items: ['ai-connect', 'ai-models', 'ai-down', 'ai-budget', 'ai-tokens'] },
-  { id: 'entry', title: tr('Учётная запись и вход'), icon: 'user', items: ['password-change', 'password-lost', 'recovery', 'sign-out'] },
+  { id: 'entry', title: tr('Учётная запись и вход'), icon: 'user', items: ['password-change', 'password-lost', 'two-factor', 'recovery', 'sign-out'] },
   { id: 'team', title: tr('Сотрудники и доступ'), icon: 'org', items: ['invite', 'roles', 'user-off', 'team-security'] },
   { id: 'records', title: tr('Данные и закон'), icon: 'shield', items: ['privacy', 'storage', 'retention', 'consent', 'audit', 'transfer'] },
   { id: 'program', title: tr('Программа и внешний вид'), icon: 'monitor', items: ['look', 'readable', 'language', 'unsaved', 'updates', 'tray', 'crash', 'server-fail', 'more'] },

@@ -309,16 +309,29 @@ On a company server you sign in with your work email. It cannot be changed in th
   'password-lost': {
     q: 'I forgot my password. How do I sign in',
     k: 'restore access cannot sign in reset recovery code lost',
-    a: `**If you work on a single computer.** On the sign-in screen click “Forgot password?”, enter your login, the recovery code and a new password. The app gives you a new code right away: save it, the old one will not work again.
+    a: `**If you work on a single computer.** On the sign-in screen click “Forgot password?”, enter your login, the recovery code and a new password. The app gives you a new code right away: save it, the old one will not work again. If two-factor sign-in is on, you will also need a code from your authenticator app.
 **If you work with a company server.** Contact the owner. Someone else’s password cannot be reset in the app, so the owner can only add you again with a different email. Your jobs stay where they are: they are shared.
 Also check the keyboard layout and Caps Lock. After five wrong attempts, sign-in is closed for 15 minutes.`,
+  },
+  'two-factor': {
+    q: 'How to turn on sign-in with a code from your phone',
+    k: 'two-factor authentication 2fa authenticator apple passwords 1password qr lost phone backup code',
+    a: `@twoFactor
+1. Open [[two-factor|Two-factor sign-in]], click “Turn on” and enter your password.
+2. Point the camera of your authenticator app at the QR code and type the 6 digits it shows.
+3. Save the backup codes and tick that you have done it.
+**New phone.** While you still have the old one, click “Change phone” in the same row and scan with the new one.
+**Lost phone.** At the second sign-in step click “No phone? Use a backup code” and enter one of the codes you saved. Then link a new phone.
+**No phone and no codes.** On a company server, ask the owner: there is a “Reset” button in the [[members|Users]] list.
+The code doesn’t work? Check that your phone sets the time automatically. After five wrong codes, sign-in is closed for 15 minutes.`,
   },
   recovery: {
     q: 'What the recovery code is for',
     k: 'spare key new code lost issue',
     a: `@recovery
 If you lost the code but remember the password, get a new one: [[recovery|Recovery code]] → enter your password → “Get a new code”.
-If you lost both the code and the password, you will not be able to sign in: this is how the data is protected from strangers too.`,
+If you lost both the code and the password, you will not be able to sign in: this is how the data is protected from strangers too.
+The recovery code only replaces the password. To sign in without your phone you need backup codes: [[?two-factor|how they work]].`,
   },
   'sign-out': {
     q: 'Why the app asks me to sign in again and how to sign out everywhere',

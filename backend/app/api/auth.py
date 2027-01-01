@@ -28,6 +28,8 @@ from ..security import (
     verify_password,
 )
 from .deps import COOKIE, Ctx, admin_ctx, ctx, current_session, get_db
+from .second_factor import enabled as two_factor_on
+from .second_factor import ensure_checked, require_code, turn_off
 
 router = APIRouter(prefix="/api")
 
@@ -55,6 +57,8 @@ class UserOut(BaseModel):
     setup_required: bool = False
     # Номер версии своего фото (0 — фото нет): меняется при каждой загрузке.
     avatar_version: int = 0
+    # Включён ли двухфакторный вход: после пароля нужен код из приложения.
+    two_factor: bool = False
 
 
 class LoginIn(BaseModel):
@@ -63,6 +67,8 @@ class LoginIn(BaseModel):
     password: str = Field(min_length=1, max_length=256)
     # Только на этом компьютере: не спрашивать пароль при следующих запусках программы (30 дней).
     remember: bool = False
+    # Второй шаг: код из приложения или резервный. Без него, если второй шаг включён, ответ — 428.
+    code: str = Field(default="", max_length=32)
 
 
 class LocalSetupIn(BaseModel):
@@ -75,6 +81,8 @@ class RecoverIn(BaseModel):
     login: str = Field(min_length=1, max_length=64)
     recovery_code: str = Field(min_length=1, max_length=64)
     new_password: str = Field(min_length=1, max_length=256)
+    # Код восстановления заменяет пароль, но не второй шаг: если он включён, нужен и код из приложения.
+    code: str = Field(default="", max_length=32)
 
 
 class PasswordOnlyIn(BaseModel):
@@ -150,7 +158,8 @@ def user_out(db: Session, u: User, sessions: int | None = None) -> UserOut:
                    password_rules=password_rules(policy), password_expired=expired, active_sessions=sessions,
                    signup_pending=u.signup_pending,
                    setup_required=get_settings().local_mode and u.recovery_hash is None,
-                   avatar_version=int((u.prefs or {}).get("avatar_version", 0) or 0))
+                   avatar_version=int((u.prefs or {}).get("avatar_version", 0) or 0),
+                   two_factor=two_factor_on(u))
 
 
 def _cookie_secure(request: Request | None) -> bool:
@@ -174,7 +183,9 @@ REMEMBER_DAYS = 30
 
 
 def _start_session(db: Session, response: Response, user: User, request: Request | None = None,
-                   remember: bool = False) -> None:
+                   remember: bool = False, second_step: bool = False) -> None:
+    """Единственное место, где появляется сеанс. second_step: код второго шага проверен (require_code).
+    Новый способ войти, в котором про второй шаг забыли, упрётся в отказ, а не обойдёт его."""
     s = get_settings()
     token, digest = new_token()
     now = datetime.now(UTC)
@@ -185,6 +196,8 @@ def _start_session(db: Session, response: Response, user: User, request: Request
         ttl, max_age = (timedelta(days=REMEMBER_DAYS), REMEMBER_DAYS * 86400) if remember else (ttl, None)
     db.add(AuthSession(id=digest, user_id=user.id, organization_id=user.organization_id, last_seen_at=now,
                        expires_at=now + ttl))
+    db.flush()
+    ensure_checked(db, user, second_step)
     response.set_cookie(COOKIE, token, max_age=max_age, httponly=True,
                         secure=_cookie_secure(request), samesite="strict", path="/api")
 
@@ -419,7 +432,8 @@ def login(body: LoginIn, request: Request, response: Response, db: Annotated[Ses
     if user.signup_pending:
         # Пароль верный, так что сообщить о заявке можно, не раскрывая чужих адресов.
         raise HTTPException(403, "Заявка на доступ ждёт одобрения администратора вашей компании")
-    _start_session(db, response, user, request, remember=body.remember)
+    checked = require_code(db, user, body.code)
+    _start_session(db, response, user, request, remember=body.remember, second_step=checked)
     set_org(db, user.organization_id)
     audit(db, user.organization_id, user.id, "auth.login", "user", user.id)
     max_age = _policy(db, user.organization_id)["password_max_age_days"]
@@ -519,6 +533,7 @@ def recover(body: RecoverIn, request: Request, response: Response, db: Annotated
         raise HTTPException(401, "Неверный логин или код восстановления")
     login_limiter.reset(keys)
     _check_password(body.new_password, _policy(db, user.organization_id))
+    checked = require_code(db, user, body.code)
     user.password_hash = hash_password(body.new_password)
     user.password_changed_at = datetime.now(UTC)
     user.must_change_password = False
@@ -526,7 +541,7 @@ def recover(body: RecoverIn, request: Request, response: Response, db: Annotated
     db.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
     set_org(db, user.organization_id)
     audit(db, user.organization_id, user.id, "auth.password_recover", "user", user.id)
-    _start_session(db, response, user, request)
+    _start_session(db, response, user, request, second_step=checked)
     db.commit()
     return RecoveryOut(recovery_code=code, user=user_out(db, user))
 
@@ -617,6 +632,24 @@ def end_user_sessions(user_id: str, c: Annotated[Ctx, Depends(admin_ctx)]):
         raise HTTPException(400, "Свои сеансы завершите кнопкой «Выйти на всех устройствах»")
     n = cast(CursorResult, c.db.execute(delete(AuthSession).where(AuthSession.user_id == u.id))).rowcount
     audit(c.db, c.org, c.user.id, "user.sessions_end", "user", u.id, sessions=n)
+    c.db.commit()
+    return user_out(c.db, u, 0)
+
+
+@router.post("/users/{user_id}/2fa/reset", response_model=UserOut)
+def reset_two_factor(user_id: str, c: Annotated[Ctx, Depends(admin_ctx)]):
+    """Сотрудник потерял и телефон, и резервные коды: выключить ему второй шаг. Пароль остаётся прежним,
+    открытые сеансы завершаются."""
+    u = c.db.get(User, user_id)
+    if u is None or u.organization_id != c.org:
+        raise HTTPException(404, "Пользователь не найден")
+    if u.id == c.user.id:
+        raise HTTPException(400, "Свой двухфакторный вход выключают в «Настройки → Учётная запись»")
+    if not two_factor_on(u):
+        raise HTTPException(409, "У этого пользователя двухфакторный вход не включён")
+    turn_off(u)
+    c.db.execute(delete(AuthSession).where(AuthSession.user_id == u.id))
+    audit(c.db, c.org, c.user.id, "user.2fa_reset", "user", u.id)
     c.db.commit()
     return user_out(c.db, u, 0)
 

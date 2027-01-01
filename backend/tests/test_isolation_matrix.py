@@ -30,6 +30,7 @@ PUBLIC = {
 # Только владелец (роль admin): сотрудник получает 403.
 OWNER_ONLY = {
     "GET /api/users", "POST /api/users", "PATCH /api/users/{user_id}", "POST /api/users/{user_id}/sessions/end",
+    "POST /api/users/{user_id}/2fa/reset",
     "POST /api/users/{user_id}/approve", "DELETE /api/users/{user_id}/signup", "GET /api/users/invites",
     "POST /api/users/invites", "DELETE /api/users/invites/{invite_id}", "DELETE /api/vacancies/{vacancy_id}",
     "GET /api/candidates/{candidate_id}/export", "PATCH /api/organization", "GET /api/organization/security",

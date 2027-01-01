@@ -145,6 +145,22 @@ class LoginLimiter:
             for k in keys:
                 self._fails[k].append(time.monotonic())
 
+    def attempt(self, limits: list[tuple[str, int, int]]) -> bool:
+        """Занять попытку до проверки: (ключ, предел, окно). False — предел исчерпан, проверять нельзя.
+        Проверка и учёт под одной блокировкой, поэтому пачка одновременных запросов предел не превысит."""
+        with self._lock:
+            if any(len(self._trim(k, window)) >= limit for k, limit, window in limits):
+                return False
+            for k, _, _ in limits:
+                self._fails[k].append(time.monotonic())
+            return True
+
+    def forgive(self, key: str) -> None:
+        """Попытка оказалась удачной: убрать её из счётчика, не трогая прежние ошибки."""
+        with self._lock:
+            if self._fails.get(key):
+                self._fails[key].pop()
+
     def reset(self, keys: list[str]) -> None:
         with self._lock:
             for k in keys:
