@@ -185,7 +185,8 @@ class ResetLink(Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True)  # sha256(token)
     organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    # Откуда ссылка: email — письмо самому человеку, owner — выдал владелец, console — команда на сервере.
+    # Откуда ссылка: email — письмо самому человеку, owner — выдал владелец, console — команда на сервере,
+    # hello — Windows Hello в программе на этом компьютере.
     kind: Mapped[str] = mapped_column(String(16))
     # Вместе с паролем снять второй шаг входа. Письмо этого не умеет: взломанный ящик не должен отключать защиту.
     reset_second_step: Mapped[bool] = mapped_column(Boolean, default=False)

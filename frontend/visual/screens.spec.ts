@@ -18,6 +18,8 @@ type Screen = {
   twoFactor?: 'in' | 'out'
   /** Сотрудник просит вернуть доступ. */
   access?: boolean
+  /** Программа на своём компьютере, в которой есть Windows Hello; на экране входа. */
+  hello?: boolean
   /** Что нажать, чтобы попасть на экран. */
   act?: (page: Page) => Promise<void>
 }
@@ -61,6 +63,15 @@ const SCREENS: Screen[] = [
     await page.getByLabel('Рабочий email').fill('petr@romashka.test')
   } },
   { name: 'reset-password', hash: '#/reset/tok-456', ready: 'Ваш логин', twoFactor: 'out' },
+  { name: 'hello', hash: '#/', ready: 'Забыли пароль?', hello: true, act: async (page) => {
+    await page.getByRole('button', { name: 'Забыли пароль?' }).click()
+    await expect(page.getByRole('button', { name: 'Подтвердить через Windows Hello' })).toBeVisible()
+  } },
+  { name: 'hello-reset', hash: '#/', ready: 'Забыли пароль?', twoFactor: 'out', hello: true, act: async (page) => {
+    await page.getByRole('button', { name: 'Забыли пароль?' }).click()
+    await page.getByRole('button', { name: 'Подтвердить через Windows Hello' }).click()
+    await page.getByText('Телефон с кодами и резервные коды').click()
+  } },
   { name: 'access-request', hash: '#/settings/users', ready: 'Просят вернуть доступ', access: true, act: async (page) => {
     await page.getByRole('button', { name: 'Выдать ссылку' }).click()
   } },
@@ -98,6 +109,8 @@ const KNOWN: Record<string, string[]> = {
   'two-factor-login-dark': ['color-contrast: .btn'],
   'forgot-dark': ['color-contrast: .btn'],
   'reset-password-dark': ['color-contrast: .btn'],
+  'hello-dark': ['color-contrast: .btn.primary', 'color-contrast: .primary'],
+  'hello-reset-dark': ['color-contrast: .btn'],
   'access-request-dark': [ME],
   'settings-ai-dark': ['color-contrast: .row > .primary.btn'],
   'settings-users-dark': ['color-contrast: form[data-set="invite"] > .req-edit > .primary.btn[type="submit"]',
@@ -110,11 +123,26 @@ async function violations(page: Page, screen: string, theme: string): Promise<st
   return found.violations.flatMap((v) => v.nodes.map((n) => `${v.id}: ${n.target.join(' ')}`)).filter((x) => !known.has(x))
 }
 
-async function open(page: Page, { hash, twoFactor, access }: Screen, theme: 'dark' | 'light') {
+// Команды программе — переходы на /__desktop/…; страница при этом остаётся на месте (ответ 204), а отвечаем за программу мы.
+async function startProgram(page: Page) {
+  const state = { mode: 'local', hello: true, settings: { server_url: '', channel: 'stable' }, phase: 'idle', crashes: [], updates_supported: true }
+  await page.addInitScript(() => { window.__HRA_DESKTOP__ = true })
+  await page.route('**/__desktop/**', async (route) => {
+    await route.fulfill({ status: 204 })
+    const address = new URL(route.request().url())
+    await page.evaluate(({ state: s, id, hello }) => {
+      window.__hraDesktopState?.({ type: 'state', state: s as never, reply: { id, error: '' } })
+      if (hello) window.__hraDesktopHello?.({ token: 'tok-hello', error: '' })
+    }, { state, id: address.searchParams.get('id') ?? '', hello: address.pathname.endsWith('/hello') })
+  })
+}
+
+async function open(page: Page, { hash, twoFactor, access, hello }: Screen, theme: 'dark' | 'light') {
+  if (hello) await startProgram(page)
   await page.context().addCookies([{ name: 'hra_theme', value: theme, url: 'http://localhost:4173' }])
   await page.clock.setFixedTime(NOW)
   // Сервер работает прямо на странице: Vite отдаёт его модуль, а запросы к /api до сети не доходят.
-  await page.addInitScript(({ t, second, asked }) => {
+  await page.addInitScript(({ t, second, asked, program }) => {
     const real = window.fetch
     const module = '/tests/support/server.ts'
     window.hraServer = import(module).then((m: { server: typeof Server }) => {
@@ -125,11 +153,12 @@ async function open(page: Page, { hash, twoFactor, access }: Screen, theme: 'dar
         db.twoFactor = { enabled: true, enabled_at: '2026-06-01T09:00:00Z', backup_codes_left: 9, available: true }
       }
       if (second === 'out') { db.user = null; db.authConfig.mail_reset = true }
+      if (program) { db.user = null; db.authConfig.local_mode = true }
       if (asked) Object.assign(db.users[1] ?? {}, { two_factor: true, access_requested_at: '2026-06-15T08:40:00Z', access_lost_second_step: true })
       return m.server
     })
     window.fetch = async (input, init) => String(input).startsWith('/api/') ? (await window.hraServer).fetch(input, init) : real(input, init)
-  }, { t: theme, second: twoFactor, asked: access })
+  }, { t: theme, second: twoFactor, asked: access, program: hello })
   await page.goto(`/${hash}`)
 }
 

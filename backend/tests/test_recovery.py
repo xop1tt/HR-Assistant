@@ -1,4 +1,4 @@
-"""«Не могу войти» на сервере: письмо, заявка владельцу, одноразовая ссылка, консоль — и попытки этим злоупотребить."""
+"""«Не могу войти»: письмо, заявка владельцу, одноразовая ссылка, консоль, Windows Hello — и попытки этим злоупотребить."""
 import re
 import socketserver
 import threading
@@ -356,3 +356,93 @@ def test_broken_mail_is_logged_without_address(mailbox, monkeypatch, caplog):
     monkeypatch.setattr(mail, "deliver", fail)
     assert mail.send("anna@hra.dev", "s", "t") is False
     assert "письмо не отправлено: OSError" in caplog.text and "anna" not in caplog.text
+
+
+# ---------- Windows Hello: программа на этом компьютере ----------
+
+START = {"X-Local-Token": "t" * 43}
+
+
+def _owner(c, app_phone=None):
+    """Настроенная учётная запись программы; с вторым шагом, если нужен. Возвращает старый код восстановления."""
+    c.get("/api/auth/local", params={"token": "t" * 43}, follow_redirects=False)
+    r = c.post("/api/auth/local/setup", json={"login": "anna", "name": "Анна", "password": PASSWORD})
+    assert r.status_code == 200, r.text
+    backup = turn_on(c, app_phone) if app_phone else []
+    c.post("/api/auth/logout")
+    return r.json()["recovery_code"], backup
+
+
+def hello(c) -> str:
+    r = c.post("/api/auth/local/hello", headers=START)
+    assert r.status_code == 200, r.text
+    return r.json()["token"]
+
+
+def local_reset(c, token, **extra):
+    return c.post("/api/auth/local/reset", json={"token": token, "new_password": NEW, **extra})
+
+
+def test_hello_shows_login_and_sets_new_password(local):  # noqa: F811
+    old_code, _ = _owner(local)
+    token = hello(local)
+    info = local.post("/api/auth/reset-info", json={"token": token}).json()
+    assert info["email"] == "anna" and info["second_step"] is False
+    assert local_reset(local, token, new_password="short").status_code == 422
+    r = local_reset(local, token)
+    assert r.status_code == 200, r.text
+    assert r.json()["user"]["email"] == "anna" and r.json()["recovery_code"] != old_code
+    assert local.get("/api/auth/me").status_code == 200
+    local.post("/api/auth/logout")
+    assert local.post("/api/auth/login", json={"email": "anna", "password": PASSWORD}).status_code == 401
+    # Прежний код восстановления потерян вместе с паролем и больше не действует.
+    recover = {"login": "anna", "recovery_code": old_code, "new_password": PASSWORD}
+    assert local.post("/api/auth/recover", json=recover).status_code == 401
+    assert local.post("/api/auth/login", json={"email": "anna", "password": NEW}).status_code == 200
+    # Разрешение одноразовое.
+    assert local_reset(local, token).status_code == 404
+
+
+def test_hello_keeps_second_step_unless_asked(local, phone):  # noqa: F811
+    _, backup = _owner(local, phone)
+    token = hello(local)
+    assert local.post("/api/auth/reset-info", json={"token": token}).json()["second_step"] is True
+    assert local_reset(local, token).status_code == 428
+    r = local_reset(local, token, code=backup[0])
+    assert r.status_code == 200 and r.json()["user"]["two_factor"] is True
+    local.post("/api/auth/logout")
+    r = local_reset(local, hello(local), drop_second_step=True)
+    assert r.status_code == 200 and r.json()["user"]["two_factor"] is False
+    local.post("/api/auth/logout")
+    assert local.post("/api/auth/login", json={"email": "anna", "password": NEW}).status_code == 200
+
+
+def test_hello_grant_is_only_for_the_program(local):  # noqa: F811
+    assert local.post("/api/auth/local/hello", headers=START).status_code == 409  # ещё не настроена
+    _owner(local)
+    for headers in ({}, {"X-Local-Token": ""}, {"X-Local-Token": "t" * 42}, {"X-Local-Token": "ы"}):
+        sent = {k: v.encode() for k, v in headers.items()}
+        assert local.post("/api/auth/local/hello", headers=sent).status_code == 404
+    old = hello(local)
+    hello(local)
+    assert local_reset(local, old).status_code == 404  # действует только последнее
+    with SessionLocal() as db:
+        db.execute(update(ResetLink).values(expires_at=datetime.now(UTC) - timedelta(seconds=1)))
+        db.commit()
+    assert local_reset(local, old).status_code == 404
+
+
+def test_hello_and_server_links_do_not_mix(app, client, local, monkeypatch):  # noqa: F811
+    _owner(local)
+    token = hello(local)
+    assert use(app, token)[1].status_code == 404  # серверный адрес в программе закрыт
+    monkeypatch.setattr(get_settings(), "local_mode", False)
+    c = make_client(app, register=False)
+    assert c.post("/api/auth/reset-info", json={"token": token}).status_code == 404
+    assert use(app, token)[1].status_code == 404
+    assert c.post("/api/auth/local/hello", headers=START).status_code == 404
+    assert local_reset(c, token).status_code == 404
+    _, _, email = _staff(app, client)
+    link = issue(client, next(u["id"] for u in client.get("/api/users").json() if u["email"] == email))
+    monkeypatch.setattr(get_settings(), "local_mode", True)
+    assert local_reset(c, link).status_code == 404

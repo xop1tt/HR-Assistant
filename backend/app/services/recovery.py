@@ -1,7 +1,7 @@
-"""Восстановление доступа на сервере: одноразовые ссылки для нового пароля и заявки владельцу.
+"""Восстановление доступа: одноразовые ссылки для нового пароля и заявки владельцу.
 
-Ссылка заменяет пароль, но не второй шаг входа: его снимает только владелец или тот, у кого есть доступ к серверу,
-и только если прямо попросил об этом.
+Ссылка заменяет пароль, но не второй шаг входа: его снимает только владелец, тот, у кого есть доступ к серверу,
+или хозяин компьютера, подтвердивший себя в Windows Hello, и только если прямо попросил об этом.
 """
 from datetime import UTC, datetime, timedelta
 from typing import cast
@@ -17,7 +17,9 @@ from ..models import Organization, ResetLink, User
 from ..security import login_limiter, new_token, token_hash
 
 # Письмо читают сразу; ссылку от владельца передают в мессенджере, поэтому у неё запас больше.
-TTL = {"email": timedelta(minutes=30), "owner": timedelta(hours=3), "console": timedelta(hours=1)}
+TTL = {"email": timedelta(minutes=30), "owner": timedelta(hours=3), "console": timedelta(hours=1),
+       # Разрешение после Windows Hello: человек уже у экрана, остаётся придумать пароль.
+       "hello": timedelta(minutes=10)}
 # Не больше трёх писем или заявок в час на один адрес: чужой ящик нельзя завалить письмами.
 PER_ADDRESS, PER_ADDRESS_WINDOW = 3, 3600
 

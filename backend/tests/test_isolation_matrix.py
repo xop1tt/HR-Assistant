@@ -26,7 +26,7 @@ PUBLIC = {
     "GET /api/health", "GET /api/ready", "GET /api/auth/config", "POST /api/auth/join", "POST /api/auth/register",
     "POST /api/auth/login", "POST /api/auth/recover", "POST /api/auth/invite-info", "POST /api/auth/invite-accept",
     "GET /api/auth/invite/{token}", "POST /api/auth/invite/{token}", "POST /api/auth/forgot", "POST /api/auth/reset-info",
-    "POST /api/auth/reset",
+    "POST /api/auth/reset", "POST /api/auth/local/reset",
 }
 # Только владелец (роль admin): сотрудник получает 403.
 OWNER_ONLY = {

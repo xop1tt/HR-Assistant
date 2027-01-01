@@ -87,6 +87,13 @@ const ROUTES: Record<string, Handler> = {
     if (refused) return refused
     db.user = db.owner; return { recovery_code: 'NEW11-NEW22-NEW33-NEW44', user: db.owner }
   },
+  'POST /auth/local/reset': (c) => {
+    const body = c.body as { code?: string; drop_second_step: boolean }
+    const refused = db.owner.two_factor && !body.drop_second_step && secondStep(body.code)
+    if (refused) return refused
+    db.user = { ...db.owner, two_factor: db.owner.two_factor && !body.drop_second_step }
+    return { recovery_code: 'NEW11-NEW22-NEW33-NEW44', user: db.user }
+  },
   'POST /auth/recovery-code': () => ({ recovery_code: 'EEEEE-FFFFF-GGGGG-HHHHH', user: db.user }),
   'POST /auth/invite-info': () => ({ organization_name: 'Ромашка', role: 'recruiter', email: '', expires_at: NOW }),
   'POST /auth/invite-accept': (c) => { const body = c.body as { email: string }; db.user = { ...db.owner, role: 'recruiter', email: body.email }; return db.user },

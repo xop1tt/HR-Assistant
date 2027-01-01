@@ -1,7 +1,8 @@
-import { screen, waitFor, within } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { answer, at, button, heading, openApp, press } from './support/app'
 import { CODE, NOW, PASSWORD } from './support/data'
+import { startDesktop, stopDesktop } from './support/desktop'
 import { must } from './support/must'
 import { reply, server } from './support/server'
 import { page } from './support/setup'
@@ -151,5 +152,84 @@ describe('владелец возвращает доступ', () => {
     await answer(user, /Отклонить просьбу/, 'Отклонить')
     expect(await screen.findByRole('alert')).toHaveTextContent('Заявка не найдена')
     await button('Выдать ссылку')
+  })
+})
+
+describe('Windows Hello: забыто всё, программа на своём компьютере', () => {
+  beforeEach(() => { server.db.user = null; server.db.authConfig.local_mode = true })
+  afterEach(stopDesktop)
+  const HELLO = 'Подтвердить через Windows Hello'
+  const answers = (token: string, error = '') => act(() => must(window.__hraDesktopHello)({ token, error }))
+  const open = async (hello = true) => {
+    const program = startDesktop({ hello })
+    const { openApp: start } = await import('./support/app')
+    const { user } = await start()
+    await press(user, 'Забыли пароль?')
+    return { user, program }
+  }
+  const fill = async (user: Awaited<ReturnType<typeof openApp>>['user'], repeat: string = PASSWORD) => {
+    await user.type(await field(/^Новый пароль/), PASSWORD)
+    await user.clear(await field('Повторите новый пароль'))
+    await user.type(await field('Повторите новый пароль'), repeat)
+    await press(user, 'Сохранить и войти')
+  }
+
+  it('показывает логин, меняет пароль и выдаёт новый код восстановления', async () => {
+    const { user, program } = await open()
+    await press(user, HELLO)
+    expect(program.names()).toContain('hello')
+    expect(await button('Ответьте в окне Windows…')).toBeDisabled()
+    await answers('tok-hello')
+    await heading('Новый пароль')
+    expect(await screen.findByText('anna@romashka.test')).toBeVisible()
+    await fill(user, 'не то')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Пароли не совпадают')
+    await user.clear(await field(/^Новый пароль/))
+    await fill(user)
+    await heading('Пароль изменён')
+    expect(server.sent('POST /auth/local/reset')).toEqual({ token: 'tok-hello', new_password: PASSWORD, drop_second_step: false })
+    expect(await field('Код восстановления')).toHaveTextContent('NEW11-NEW22-NEW33-NEW44')
+  })
+  it('двухфакторный вход остаётся, пока не сказано, что телефон и коды потеряны', async () => {
+    server.db.owner.two_factor = true
+    const { user } = await open()
+    await press(user, HELLO)
+    await answers('tok-hello')
+    await fill(user)
+    await heading('Подтвердите вход')
+    await press(user, 'Назад')
+    await user.click(await field('Телефон с кодами и резервные коды тоже потеряны'))
+    expect(screen.getByText(/Двухфакторный вход выключится/)).toBeVisible()
+    await press(user, 'Сохранить и войти')
+    await heading('Пароль изменён')
+    expect(server.sent('POST /auth/local/reset')).toMatchObject({ drop_second_step: true })
+  })
+  it('отказ и ошибка Windows не мешают попробовать снова', async () => {
+    const { user, program } = await open()
+    await press(user, HELLO)
+    await answers('')
+    expect(await button(HELLO)).toBeEnabled()
+    expect(screen.queryByRole('alert')).toBeNull()
+    await press(user, HELLO)
+    await answers('', 'На этом компьютере не настроен Windows Hello.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('не настроен Windows Hello')
+    program.errors.hello = 'Неизвестная команда программы'
+    await press(user, HELLO)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Неизвестная команда')
+    expect(await button(HELLO)).toBeEnabled()
+  })
+  it('просроченное разрешение объясняется, со страницы можно вернуться', async () => {
+    server.on('POST /auth/reset-info', () => reply(404, 'Ссылка не найдена'))
+    const { user } = await open()
+    await press(user, HELLO)
+    await answers('tok-old')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Ссылка не найдена')
+    await press(user, 'Ко входу')
+    await heading('Вход')
+  })
+  it('без Windows Hello кнопки нет', async () => {
+    await open(false)
+    await heading('Восстановление пароля')
+    expect(screen.queryByRole('button', { name: HELLO })).toBeNull()
   })
 })

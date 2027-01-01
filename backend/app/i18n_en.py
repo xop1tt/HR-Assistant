@@ -525,6 +525,9 @@ EN: dict[str, str] = {
     # ---------- Восстановление доступа ----------
     "Почта на сервере не настроена. Отправьте заявку владельцу.": "Email is not set up on the server. Send a request to the owner.",
     "Слишком много запросов с этого адреса. Подождите 15 минут.": "Too many requests from this address. Wait 15 minutes.",
+    "Время на смену пароля вышло. Подтвердите себя в Windows Hello ещё раз.":
+        "The time to change the password has run out. Confirm with Windows Hello again.",
+    "Учётная запись ещё не настроена": "The account is not set up yet",
     "Ссылка не найдена, уже использована или истекла. Запросите новую.":
         "This link wasn’t found, has been used or has expired. Request a new one.",
     "Свой пароль меняют в «Настройки → Учётная запись»": "Change your own password in Settings → Account",

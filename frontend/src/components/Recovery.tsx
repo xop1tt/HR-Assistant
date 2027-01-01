@@ -60,6 +60,23 @@ export function Forgot({ mail, email: typed, onBack }: { mail: boolean; email: s
   )
 }
 
+/** Поля нового пароля: общие для ссылки и для Windows Hello. */
+export function NewPassword({ info, password, onPassword, repeat, onRepeat }: {
+  info: ResetInfo | null; password: string; onPassword: (v: string) => void; repeat: string; onRepeat: (v: string) => void
+}) {
+  return <>
+    {/* Скрытое поле логина: менеджер паролей сохранит новый пароль к нужной записи. */}
+    <input type="text" value={info?.email ?? ''} readOnly hidden autoComplete="username" />
+    <label className="field">{tr('Новый пароль')}
+      <input type="password" required minLength={10} value={password} onChange={(e) => onPassword(e.target.value)} autoComplete="new-password" aria-describedby="reset-rules" />
+      <span id="reset-rules" className="muted small">{info ? `${info.password_rules.charAt(0).toUpperCase() + info.password_rules.slice(1)}.` : tr('Загрузка…')}</span>
+    </label>
+    <label className="field">{tr('Повторите новый пароль')}
+      <input type="password" required value={repeat} onChange={(e) => onRepeat(e.target.value)} autoComplete="new-password" />
+    </label>
+  </>
+}
+
 /** Новый пароль по ссылке #/reset/<токен> — и сразу вход. */
 export function ResetScreen({ token, onSignedIn }: { token: string; onSignedIn: (u: User) => void }) {
   const [info, setInfo] = useState<ResetInfo | null>(null)
@@ -104,15 +121,7 @@ export function ResetScreen({ token, onSignedIn }: { token: string; onSignedIn: 
           <h1>{tr('Новый пароль')}</h1>
           {info && <p className="muted" style={{ margin: '6px 0 0' }}>{tr`Ваш логин: ${info.email} · ${info.organization_name}`}</p>}
         </div>
-        {/* Скрытое поле логина: менеджер паролей сохранит новый пароль к нужной записи. */}
-        <input type="email" value={info?.email ?? ''} readOnly hidden autoComplete="username" />
-        <label className="field">{tr('Новый пароль')}
-          <input type="password" required minLength={10} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" aria-describedby="reset-rules" />
-          <span id="reset-rules" className="muted small">{info ? `${info.password_rules.charAt(0).toUpperCase() + info.password_rules.slice(1)}.` : tr('Загрузка…')}</span>
-        </label>
-        <label className="field">{tr('Повторите новый пароль')}
-          <input type="password" required value={repeat} onChange={(e) => setRepeat(e.target.value)} autoComplete="new-password" />
-        </label>
+        <NewPassword info={info} password={password} onPassword={setPassword} repeat={repeat} onRepeat={setRepeat} />
         {info?.second_step && <p className="muted small" style={{ margin: 0 }}>{tr('Дальше понадобится код из приложения или резервный: двухфакторный вход остаётся включённым.')}</p>}
         {error && <p className="error-box" role="alert">{error}</p>}
         <button type="submit" className="btn primary" disabled={busy || !info}>{busy ? tr('Подождите…') : tr('Сохранить и войти')}</button>

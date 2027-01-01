@@ -58,6 +58,7 @@ export const api = {
   forgot: (body: { email: string; way: 'email' | 'owner'; lost_second_step: boolean }) => req<{ ok: boolean }>('/auth/forgot', json('POST', body)),
   resetInfo: (token: string) => req<ResetInfo>('/auth/reset-info', json('POST', { token })),
   resetPassword: (body: { token: string; new_password: string; code?: string }) => req<User>('/auth/reset', json('POST', body)),
+  localReset: (body: { token: string; new_password: string; code?: string; drop_second_step: boolean }) => req<RecoveryResult>('/auth/local/reset', json('POST', body)),
   issueResetLink: (id: string, reset_second_step: boolean) => req<{ token: string; expires_at: string }>(`/users/${id}/reset-link`, json('POST', { reset_second_step })),
   declineAccess: (id: string) => req<undefined>(`/users/${id}/access-request`, { method: 'DELETE' }),
   resetTwoFactor: (id: string) => req<User>(`/users/${id}/2fa/reset`, { method: 'POST' }),
