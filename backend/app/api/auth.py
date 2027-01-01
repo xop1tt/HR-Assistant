@@ -545,6 +545,7 @@ def recover(body: RecoverIn, request: Request, response: Response, db: Annotated
     user.password_changed_at = datetime.now(UTC)
     user.must_change_password = False
     code = _new_recovery_code(user)  # старый код использован: выдаём новый
+    cancel_recovery(db, user)  # и разрешение Windows Hello, если его брали, больше не нужно
     db.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
     set_org(db, user.organization_id)
     audit(db, user.organization_id, user.id, "auth.password_recover", "user", user.id)

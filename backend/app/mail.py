@@ -59,9 +59,9 @@ def send(to: str, subject: str, text: str) -> bool:
     """Отправить письмо из фоновой задачи. Сбой почты виден в журнале сервера, но без адреса и текста письма."""
     if not available():
         return False
-    try:
+    try:  # ошибки smtplib — тоже OSError
         deliver(to, subject, text)
-    except (OSError, smtplib.SMTPException, ValueError) as exc:
+    except (OSError, ValueError) as exc:
         log.warning("письмо не отправлено: %s", type(exc).__name__)
         return False
     return True

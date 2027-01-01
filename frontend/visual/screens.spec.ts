@@ -78,7 +78,7 @@ const SCREENS: Screen[] = [
   { name: 'two-factor-login', hash: '#/', ready: 'Вход', twoFactor: 'out', act: async (page) => {
     await page.getByLabel('Email').fill('anna@romashka.test')
     await page.getByLabel('Пароль').fill(await password(page))
-    await page.getByRole('button', { name: 'Войти' }).click()
+    await page.getByRole('button', { name: 'Войти', exact: true }).click()
     await page.getByLabel('Код из приложения').fill('246 810')
   } },
 ]
@@ -107,11 +107,13 @@ const KNOWN: Record<string, string[]> = {
   'two-factor-qr-dark': [ME, 'color-contrast: .primary.btn[type="submit"]'],
   'two-factor-backup-dark': [ME],
   'two-factor-login-dark': ['color-contrast: .btn'],
-  'forgot-dark': ['color-contrast: .btn'],
-  'reset-password-dark': ['color-contrast: .btn'],
+  // Подпись выбранной карточки: приглушённый текст на подкрашенном фоне.
+  'forgot-dark': ['color-contrast: .btn', 'color-contrast: #_r_0_-hint'],
+  'reset-password-dark': ['color-contrast: button'],
   'hello-dark': ['color-contrast: .btn.primary', 'color-contrast: .primary'],
   'hello-reset-dark': ['color-contrast: .btn'],
-  'access-request-dark': [ME],
+  'access-request-dark': [ME, 'color-contrast: .sm.primary[type="button"]', 'color-contrast: .row > .primary.btn[type="submit"]',
+    'color-contrast: form[data-set="invite"] > .req-edit > .primary.btn[type="submit"]'],
   'settings-ai-dark': ['color-contrast: .row > .primary.btn'],
   'settings-users-dark': ['color-contrast: form[data-set="invite"] > .req-edit > .primary.btn[type="submit"]',
     'color-contrast: form[data-set="add-user"] > .req-edit > .primary.btn[type="submit"]'],

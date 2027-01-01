@@ -88,6 +88,13 @@ describe('новый пароль по ссылке', () => {
     await heading(/Анна/)
     expect(server.sent('POST /auth/reset')).toEqual({ token: 'tok-456', new_password: PASSWORD, code: CODE })
   })
+  it('ссылка открывается и тогда, когда кто-то уже вошёл', async () => {
+    server.db.user = server.db.owner
+    const { user } = await openApp('#/reset/tok-456')
+    await heading('Новый пароль')
+    await fill(user)
+    await heading(/Анна/)
+  })
   it('старая ссылка ведёт ко входу, отказ в пароле виден', async () => {
     server.on('POST /auth/reset', () => reply(422, 'Пароль слишком простой'))
     const first = await openApp('#/reset/tok-456')

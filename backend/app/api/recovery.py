@@ -136,12 +136,13 @@ class HelloOut(BaseModel):
 
 
 @router.post("/auth/local/hello", response_model=HelloOut, include_in_schema=False)  # nosemgrep: hra-endpoint-without-auth
-def hello_passed(db: Annotated[Session, Depends(get_db)], x_local_token: Annotated[str, Header()] = ""):
+def hello_passed(db: Annotated[Session, Depends(get_db)], x_local_token: Annotated[str | None, Header()] = None):
     """Программа подтвердила хозяина компьютера в Windows Hello и просит разрешение задать новый пароль.
     Зовёт её сама программа: токен запуска странице не передаётся. Любая другая программа этого же пользователя
     Windows могла бы его узнать, но ей и так доступны файлы с данными, так что защиты это не убавляет."""
     s = get_settings()
-    if not s.local_mode or not s.local_token or not hmac.compare_digest(x_local_token.encode(), s.local_token.encode()):
+    if not s.local_mode or not s.local_token or not x_local_token \
+            or not hmac.compare_digest(x_local_token.encode(), s.local_token.encode()):
         raise HTTPException(404, "Not Found")
     user = _local_owner(db)
     if user.recovery_hash is None:

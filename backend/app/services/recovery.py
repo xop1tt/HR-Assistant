@@ -37,6 +37,8 @@ def create_link(db: Session, user: User, kind: str, reset_second_step: bool = Fa
 
     Письмо может запросить кто угодно, поэтому оно отменяет только прежние письма: иначе посторонний, зная адрес,
     гасил бы ссылку, которую только что выдал владелец."""
+    # Две заявки сразу: вторая ждёт первую и отменяет её ссылку. Без этого действовали бы обе.
+    db.scalar(select(User.id).where(User.id == user.id).with_for_update())
     old = delete(ResetLink).where(ResetLink.user_id == user.id)
     db.execute(old.where(ResetLink.kind == "email") if kind == "email" else old)
     token, digest = new_token()

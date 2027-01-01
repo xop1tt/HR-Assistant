@@ -54,7 +54,8 @@ export default function App() {
   const inviteToken = /^#\/invite\/([\w-]+)/.exec(location.hash)?.[1]
   if (user === null && inviteToken) return <AppFrame><InviteScreen token={inviteToken} onSignedIn={setUser} /></AppFrame>
   const resetToken = /^#\/reset\/([\w-]+)/.exec(location.hash)?.[1]
-  if (user === null && resetToken) return <AppFrame><ResetScreen token={resetToken} onSignedIn={setUser} /></AppFrame>
+  // Ссылку для нового пароля открыли, не выходя из программы: она важнее открытого входа, иначе её не заметить.
+  if (resetToken) return <AppFrame><ResetScreen token={resetToken} onSignedIn={setUser} /></AppFrame>
   if (user === null) return <AppFrame><AuthScreen notice={notice} onSignedIn={(u) => { setNotice(''); setUser(u) }} /></AppFrame>
   // Первый запуск программы на этом компьютере (или обновление со старой версии без входа).
   if (user.setup_required) {

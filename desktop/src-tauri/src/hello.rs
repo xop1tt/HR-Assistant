@@ -163,7 +163,9 @@ fn verify(
         Win32::{Foundation::HWND, System::WinRT::IUserConsentVerifierInterop},
     };
     let interop = factory::<UserConsentVerifier, IUserConsentVerifierInterop>()?;
-    // SAFETY: дескриптор получен от открытого окна программы; если окно уже закрыто, Windows вернёт ошибку.
+    // SAFETY: interop — живой указатель COM, его тип и вызов описывает пакет windows. Дескриптор Windows
+    // проверяет сама: окно закрыли — вернёт ошибку, память по нему никто не читает. Строка живёт до конца
+    // вызова, а операция считает свои ссылки сама, поэтому ждать её можно уже после него.
     let asked: windows_future::IAsyncOperation<UserConsentVerificationResult> = unsafe {
         interop.RequestVerificationForWindowAsync(
             HWND(window as *mut std::ffi::c_void),

@@ -11,8 +11,9 @@ from sqlalchemy import select, update
 from app import mail, reset_access
 from app.config import get_settings
 from app.db import SessionLocal
-from app.models import ResetLink
+from app.models import ResetLink, User
 from app.security import token_hash
+from app.services import recovery
 from tests.conftest import PASSWORD, first, make_client
 from tests.test_local_mode import local  # noqa: F401  фикстура local
 from tests.test_two_factor import LOGIN, _staff, actions, phone, row, sign_in, turn_on  # noqa: F401  фикстура phone
@@ -331,13 +332,16 @@ def test_mail_password_goes_only_over_encryption(monkeypatch, security):
         def __exit__(self, *_a):
             return None
 
-        def starttls(self, context):
+        @staticmethod
+        def starttls(context):
             steps.append("encrypted" if context.check_hostname else "unchecked")
 
-        def login(self, *_a):
+        @staticmethod
+        def login(*_a):
             steps.append("login")
 
-        def send_message(self, _m):
+        @staticmethod
+        def send_message(_m):
             steps.append("send")
 
     monkeypatch.setattr(mail.smtplib, "SMTP", Fake)
@@ -442,7 +446,34 @@ def test_hello_and_server_links_do_not_mix(app, client, local, monkeypatch):  # 
     assert use(app, token)[1].status_code == 404
     assert c.post("/api/auth/local/hello", headers=START).status_code == 404
     assert local_reset(c, token).status_code == 404
-    _, _, email = _staff(app, client)
-    link = issue(client, next(u["id"] for u in client.get("/api/users").json() if u["email"] == email))
+    link = issue(client, _staff(app, client)[1])
     monkeypatch.setattr(get_settings(), "local_mode", True)
     assert local_reset(c, link).status_code == 404
+
+
+def test_recovery_code_cancels_hello_grant(local):  # noqa: F811
+    code, _ = _owner(local)
+    token = hello(local)
+    r = local.post("/api/auth/recover", json={"login": "anna", "recovery_code": code, "new_password": PASSWORD})
+    assert r.status_code == 200, r.text
+    assert local_reset(local, token).status_code == 404
+
+
+def test_links_made_at_once_leave_one_working(app, client):
+    _, uid, _ = _staff(app, client)
+    barrier, tokens = threading.Barrier(4), []
+
+    def go():
+        with SessionLocal() as db:
+            barrier.wait()
+            token, _ = recovery.create_link(db, db.get(User, uid), "owner")
+            db.commit()
+            tokens.append(token)
+
+    threads = [threading.Thread(target=go) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    with SessionLocal() as db:
+        assert len(tokens) == 4 and sum(recovery.find_link(db, t) is not None for t in tokens) == 1
