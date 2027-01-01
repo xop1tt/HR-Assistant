@@ -80,6 +80,39 @@ const EN: &[(&str, &str)] = &[
         "движок не ответил за 90 секунд",
         "the engine did not respond within 90 seconds",
     ),
+    // Windows Hello
+    (
+        "Подтвердите, что это ваш компьютер: программа покажет логин и даст задать новый пароль.",
+        "Confirm that this is your computer: the app will show your login and let you set a new password.",
+    ),
+    (
+        "Windows Hello помогает только при работе на этом компьютере",
+        "Windows Hello only helps when you work on this computer",
+    ),
+    (
+        "На этом компьютере не настроен Windows Hello. Откройте «Параметры → Учётные записи → Варианты входа», задайте ПИН-код и попробуйте ещё раз.",
+        "Windows Hello is not set up on this computer. Open Settings → Accounts → Sign-in options, set a PIN and try again.",
+    ),
+    (
+        "Windows Hello отключён администратором этого компьютера",
+        "Windows Hello is turned off by this computer's administrator",
+    ),
+    (
+        "Windows Hello сейчас занят. Попробуйте ещё раз.",
+        "Windows Hello is busy. Try again.",
+    ),
+    (
+        "Windows Hello не узнал вас. Подождите немного и попробуйте ещё раз.",
+        "Windows Hello did not recognize you. Wait a little and try again.",
+    ),
+    (
+        "Windows Hello есть только в Windows",
+        "Windows Hello is only available on Windows",
+    ),
+    (
+        "Программа не смогла начать смену пароля. Перезапустите её и попробуйте ещё раз.",
+        "The app could not start the password change. Restart it and try again.",
+    ),
     // Обновления
     (
         "Не удалось проверить обновления: {}",

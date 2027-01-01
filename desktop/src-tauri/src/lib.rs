@@ -47,7 +47,7 @@
 //! Где что лежит: здесь — запуск программы и обработчики событий; settings — настройки, state — общее состояние,
 //! workspace и engine — рабочее место и локальный движок, window, keys и tray — окна и значок, bridge и commands —
 //! команды страниц, updates и install — проверка, скачивание и установка обновлений, net — запросы в сеть,
-//! policy — политика администратора, applog и crashes — журнал и отчёты о сбоях, i18n — перевод.
+//! hello — подтверждение в Windows Hello, когда забыт пароль, policy — политика администратора, applog и crashes — журнал и отчёты о сбоях, i18n — перевод.
 
 use std::{
     path::PathBuf,
@@ -76,6 +76,7 @@ mod bridge;
 mod commands;
 mod crashes;
 mod engine;
+mod hello;
 mod i18n;
 mod install;
 mod keys;
