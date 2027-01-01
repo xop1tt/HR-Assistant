@@ -20,6 +20,7 @@ import { DEFAULT_FILTERS, type Filters } from './listing'
 import { Report } from './components/Report'
 import { Wizard } from './components/Wizard'
 import { Rail } from './components/Rail'
+import { ResetScreen } from './components/Recovery'
 import { Notifications, SearchBox, TopBar, type Crumb } from './components/TopBar'
 import { AppFrame, TitleBar } from './components/TitleBar'
 import { EvidencePane } from './components/EvidencePane'
@@ -52,6 +53,9 @@ export default function App() {
   if (user === 'loading') return <AppFrame><div className="empty">{tr('Загрузка…')}</div></AppFrame>
   const inviteToken = /^#\/invite\/([\w-]+)/.exec(location.hash)?.[1]
   if (user === null && inviteToken) return <AppFrame><InviteScreen token={inviteToken} onSignedIn={setUser} /></AppFrame>
+  const resetToken = /^#\/reset\/([\w-]+)/.exec(location.hash)?.[1]
+  // Ссылку для нового пароля открыли, не выходя из программы: она важнее открытого входа, иначе её не заметить.
+  if (resetToken) return <AppFrame><ResetScreen token={resetToken} onSignedIn={setUser} /></AppFrame>
   if (user === null) return <AppFrame><AuthScreen notice={notice} onSignedIn={(u) => { setNotice(''); setUser(u) }} /></AppFrame>
   // Первый запуск программы на этом компьютере (или обновление со старой версии без входа).
   if (user.setup_required) {

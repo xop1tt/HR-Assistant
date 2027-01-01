@@ -1,5 +1,5 @@
 import { tr } from './i18n'
-import type { AuthConfig, SecurityPolicy, AIBudget, AICatalog, AIModels, AIQuickConnectIn, AIQuickConnectOut, Analytics, AIProvider, AIProviderIn, AISettings, AIUsage, AIPricing, AnalysisVersion, AuditEvent, Candidate, CandidateDetail, ChatMessage, CandidateListItem, Decision, HistoryEvent, Invite, InviteInfo, Matrix, Metrics, Prefs, QueueItem, RecoveryResult, RejectReason, RequirementIn, Today, TransferProgress, VacancyPoolSummary, UploadResult, User, Vacancy, VacancySummary, ResumeSource, ResumeSourceIn, SourceBrief, SourceCatalog, SourceContact, SourceSearchIn, SourceSearchPage, TwoFactorSetup, TwoFactorStatus } from './types'
+import type { AuthConfig, SecurityPolicy, AIBudget, AICatalog, AIModels, AIQuickConnectIn, AIQuickConnectOut, Analytics, AIProvider, AIProviderIn, AISettings, AIUsage, AIPricing, AnalysisVersion, AuditEvent, Candidate, CandidateDetail, ChatMessage, CandidateListItem, Decision, HistoryEvent, Invite, InviteInfo, Matrix, Metrics, Prefs, QueueItem, RecoveryResult, RejectReason, RequirementIn, ResetInfo, Today, TransferProgress, VacancyPoolSummary, UploadResult, User, Vacancy, VacancySummary, ResumeSource, ResumeSourceIn, SourceBrief, SourceCatalog, SourceContact, SourceSearchIn, SourceSearchPage, TwoFactorSetup, TwoFactorStatus } from './types'
 import { addCrash } from './crash'
 import { noop } from './noop'
 
@@ -54,6 +54,13 @@ export const api = {
   enableTwoFactor: (code: string) => req<{ backup_codes: string[] }>('/auth/2fa/enable', json('POST', { code })),
   disableTwoFactor: (password: string, code: string) => req<TwoFactorStatus>('/auth/2fa/disable', json('POST', { password, code })),
   newBackupCodes: (password: string, code: string) => req<{ backup_codes: string[] }>('/auth/2fa/backup-codes', json('POST', { password, code })),
+  // «Не могу войти» на сервере: письмо или заявка владельцу, новый пароль по одноразовой ссылке.
+  forgot: (body: { email: string; way: 'email' | 'owner'; lost_second_step: boolean }) => req<{ ok: boolean }>('/auth/forgot', json('POST', body)),
+  resetInfo: (token: string) => req<ResetInfo>('/auth/reset-info', json('POST', { token })),
+  resetPassword: (body: { token: string; new_password: string; code?: string }) => req<User>('/auth/reset', json('POST', body)),
+  localReset: (body: { token: string; new_password: string; code?: string; drop_second_step: boolean }) => req<RecoveryResult>('/auth/local/reset', json('POST', body)),
+  issueResetLink: (id: string, reset_second_step: boolean) => req<{ token: string; expires_at: string }>(`/users/${id}/reset-link`, json('POST', { reset_second_step })),
+  declineAccess: (id: string) => req<undefined>(`/users/${id}/access-request`, { method: 'DELETE' }),
   resetTwoFactor: (id: string) => req<User>(`/users/${id}/2fa/reset`, { method: 'POST' }),
   // Режим «на этом компьютере»: мастер первого запуска, код восстановления, забытый пароль.
   localSetup: (body: { login: string; name: string; password: string }) => req<RecoveryResult>('/auth/local/setup', json('POST', body)),

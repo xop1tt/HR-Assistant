@@ -8,6 +8,7 @@ import { api, ApiError } from '../api'
 import type { AICatalog, User } from '../types'
 import { ConnectFlow } from './AIConnect'
 import { SetGroup, SetRow } from './SettingsUI'
+import { HelloButton, HelloReset } from './HelloReset'
 import { Icon } from './Icon'
 import { KeepButtons } from './KeepSecret'
 import { useConfirm } from './Overlay'
@@ -45,7 +46,7 @@ export function RecoveryCode({ code, login, doneLabel, onDone, onSaved }: {
     + tr('После использования код меняется на новый.\r\n')
   return (
     <div className="stack">
-      <p style={{ margin: 0 }}>{tr('Если вы забудете пароль, войти можно будет только с этим кодом. Сохраните его')} <b>{tr('не на этом компьютере')}</b>{tr(': запишите на бумаге или сохраните файл в надёжное место.')}</p>
+      <p style={{ margin: 0 }}>{tr('Если вы забудете пароль, этот код вернёт доступ. Сохраните его')} <b>{tr('не на этом компьютере')}</b>{tr(': запишите на бумаге или сохраните файл в надёжное место.')}</p>
       <div className="recovery-code" aria-label={tr('Код восстановления')}>{code}</div>
       <KeepButtons value={code} file={file} fileName={tr('Код восстановления HR Assistant.txt')} />
       <p className="muted small" style={{ margin: 0 }}>{tr('Код показывается один раз.')}<Info about={tr('Код восстановления')} text={HELP.recovery} /></p>
@@ -69,6 +70,8 @@ export function LocalAuth({ notice, onSignedIn }: { notice?: string; onSignedIn:
   const [done, setDone] = useState<{ code: string; user: User } | null>(null)
   // Пароль или код восстановления принят, программа ждёт код из приложения.
   const [codeStep, setCodeStep] = useState(false)
+  // Разрешение задать новый пароль после Windows Hello.
+  const [hello, setHello] = useState('')
 
   const switchTo = (m: LocalMode) => { setMode(m); setError(''); change({ password: '', repeat: '' }) }
   const signIn = async (second = '') => {
@@ -94,6 +97,9 @@ export function LocalAuth({ notice, onSignedIn }: { notice?: string; onSignedIn:
   }
 
   if (done) return <PasswordChanged code={done.code} user={done.user} onDone={() => onSignedIn(done.user)} />
+  if (hello) {
+    return <HelloReset token={hello} onDone={(r) => setDone({ code: r.recovery_code, user: r.user })} onBack={() => { setHello(''); switchTo('login') }} />
+  }
   if (codeStep) return <CodeStep busy={busy} error={error} onCode={signIn} onBack={() => { setCodeStep(false); switchTo(mode) }} />
 
   return (
@@ -108,6 +114,7 @@ export function LocalAuth({ notice, onSignedIn }: { notice?: string; onSignedIn:
         <LocalFields mode={mode} form={form} onChange={change} />
         {error && <p className="error-box" role="alert">{error}</p>}
         <button type="submit" className="btn primary" disabled={busy}>{busy ? tr('Подождите…') : mode === 'login' ? tr('Войти') : tr('Сменить пароль и войти')}</button>
+        {mode === 'recover' && <HelloButton onPassed={setHello} />}
         <div className="auth-links">
           {mode === 'login'
             ? <button type="button" className="btn-link" onClick={() => switchTo('recover')}>{tr('Забыли пароль?')}</button>

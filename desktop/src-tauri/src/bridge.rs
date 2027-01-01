@@ -6,7 +6,7 @@ use tauri::{AppHandle, Manager, Url};
 
 use crate::{
     commands::{apply_settings, open_logs},
-    crashes,
+    crashes, hello,
     install::install,
     keys::{key_site, open_key_window, KEYS},
     settings::Channel,
@@ -43,6 +43,8 @@ pub fn bridge(app: &AppHandle, u: &Url) {
             Ok(())
         }
         "logs" => open_logs(app),
+        // Забыт пароль: окно Windows Hello. Ответ придёт отдельно, когда человек в нём ответит.
+        "hello" => hello::start(app),
         // Отчёты о прошлых сбоях: прочитать и, когда человек на них ответил, удалить.
         "crashes" => {
             *st.crashes.lock().unwrap() = crashes::list(&crashes::dir(&st.log_dir));

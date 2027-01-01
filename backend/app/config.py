@@ -92,6 +92,19 @@ class Settings(BaseSettings):
     # Документация API (/api/docs, /api/openapi.json). На сервере в интернете её лучше выключить:
     # она перечисляет все адреса API для любого посетителя.
     api_docs: bool = True
+    # Адрес, по которому сотрудники открывают программу: https://hr.company.ru. Из него строятся ссылки в письмах.
+    # Взять его из запроса нельзя: заголовок Host подделывается, и ссылка увела бы на чужой сайт.
+    public_url: str = ""
+    # Почта сервера для писем о восстановлении доступа. Без адреса сервера почты писем нет, остаётся заявка владельцу.
+    smtp_host: str = ""
+    smtp_port: int = 465
+    # ssl — сразу шифрованное соединение (обычно порт 465), starttls — порт 587, none — без шифрования,
+    # только для почтового сервера внутри своей сети.
+    smtp_security: Literal["ssl", "starttls", "none"] = "ssl"
+    smtp_user: str = ""
+    smtp_password: str = ""
+    # Адрес отправителя; пусто — smtp_user.
+    smtp_from: str = ""
     session_ttl_hours: int = 12
     cookie_secure: bool = True  # в разработке по http выставьте HRA_COOKIE_SECURE=false
     login_max_attempts: int = 5

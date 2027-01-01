@@ -16,7 +16,7 @@ APP = Path(__file__).parents[1] / "app"
 CYRILLIC = re.compile("[а-яёА-ЯЁ]")
 # Промпты, распознавание русских резюме, демо-модель, журналы и метрики: человеку в интерфейсе не показываются.
 SKIP = ("ai/prompts", "ai/mock", "quality", "services/anonymize", "services/quotes", "services/retention", "desktop",
-        "api/monitoring", "netconfig", "storage", "i18n")
+        "api/monitoring", "netconfig", "storage", "i18n", "reset_access")
 # Текст резюме, собранный из полей площадки (это данные для модели), проверка связи и части составных сообщений.
 NOT_MESSAGES = {
     'Ответь JSON-объектом {"ok": true}.', "Проверка связи.", "ё", "е", "К", "{}{}", " или 0", " из {}",
@@ -27,6 +27,9 @@ NOT_MESSAGES = {
     "Общий опыт: {}", "\nОпыт работы:", "Профессиональные роли: ", "Занятость и график: ", "\nНавыки: ",
     "\nО себе и навыки:\n", "\nЯзыки: ", "\nСертификаты: ", "Отрасль: {}", "\nОбразование", "Достижения", "О себе",
     "Отрасли: ", "Резюме с SuperJob\n\n{}",
+    # Консоль сервера (python -m app.mail).
+    "python -m app.mail адрес@company.ru", "Почта не настроена: нужны HRA_SMTP_HOST, HRA_SMTP_FROM и HRA_PUBLIC_URL",
+    "Письмо отправлено", "письмо не отправлено: %s",
 }
 
 
