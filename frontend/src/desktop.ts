@@ -18,6 +18,8 @@ declare global {
     __hraDesktopOpen?: (section: string) => void
     // Окно ключа провайдера ИИ: программа передаёт то, что человек там скопировал.
     __hraDesktopKey?: (text: string) => void
+    // Ответ на команду hello: человек подтвердил себя в Windows Hello (token), отказался (пусто) или не смог (error).
+    __hraDesktopHello?: (answer: { token: string; error: string }) => void
   }
 }
 
@@ -43,6 +45,8 @@ export interface DesktopState {
   mode: 'local' | 'server'
   maximized?: boolean
   local_available: boolean
+  // Программа умеет подтверждать хозяина компьютера через Windows Hello (у старых версий поля нет).
+  hello?: boolean
   // Поля появились в версии с политикой администратора; у старых версий программы их нет.
   // auto — обновляется сама; notify — только сообщает (программу поставил администратор); off — выключены.
   update_mode?: 'auto' | 'notify' | 'off'
@@ -91,7 +95,7 @@ if (isDesktop()) {
 }
 
 /** Команда программе. Возвращает текст ошибки (пусто — выполнено). */
-export function desktopCommand(cmd: 'state' | 'save' | 'check' | 'install' | 'retry' | 'logs' | 'browse' | 'browse-close' | 'crashes' | 'crashes-clear' | 'win' | 'look',
+export function desktopCommand(cmd: 'state' | 'save' | 'check' | 'install' | 'retry' | 'logs' | 'browse' | 'browse-close' | 'crashes' | 'crashes-clear' | 'win' | 'look' | 'hello',
   params: Record<string, string | boolean> = {}): Promise<string> {
   if (!isDesktop()) return Promise.resolve(tr('Доступно только в настольной программе'))
   const run = () => new Promise<string>((resolve) => {

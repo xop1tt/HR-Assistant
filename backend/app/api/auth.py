@@ -14,6 +14,7 @@ from ..audit import audit
 from ..config import get_settings
 from ..db import set_org
 from ..i18n import tr
+from ..mail import available as mail_available
 from ..models import AuthSession, Invite, Organization, User
 from ..security import (
     hash_password,
@@ -27,6 +28,7 @@ from ..security import (
     token_hash,
     verify_password,
 )
+from ..services.recovery import cancel as cancel_recovery
 from .deps import COOKIE, Ctx, admin_ctx, ctx, current_session, get_db
 from .second_factor import enabled as two_factor_on
 from .second_factor import ensure_checked, require_code, turn_off
@@ -59,6 +61,9 @@ class UserOut(BaseModel):
     avatar_version: int = 0
     # Включён ли двухфакторный вход: после пароля нужен код из приложения.
     two_factor: bool = False
+    # Только в списке сотрудников: человек не может войти и просит владельца вернуть доступ.
+    access_requested_at: datetime | None = None
+    access_lost_second_step: bool = False
 
 
 class LoginIn(BaseModel):
@@ -159,7 +164,8 @@ def user_out(db: Session, u: User, sessions: int | None = None) -> UserOut:
                    signup_pending=u.signup_pending,
                    setup_required=get_settings().local_mode and u.recovery_hash is None,
                    avatar_version=int((u.prefs or {}).get("avatar_version", 0) or 0),
-                   two_factor=two_factor_on(u))
+                   two_factor=two_factor_on(u), access_requested_at=u.access_requested_at,
+                   access_lost_second_step=u.access_lost_second_step)
 
 
 def _cookie_secure(request: Request | None) -> bool:
@@ -325,6 +331,7 @@ def auth_config(db: Annotated[Session, Depends(get_db)]):
     has_orgs = not _first_run(db)
     return {"signup_allowed": not s.local_mode and (s.allow_signup or not has_orgs), "first_run": not has_orgs,
             "local_mode": s.local_mode, "join_allowed": not s.local_mode and has_orgs and bool(_join_targets(db)),
+            "mail_reset": not s.local_mode and mail_available(),
             "setup_token_required": not s.local_mode and not has_orgs and bool(s.setup_token)}
 
 
@@ -538,6 +545,7 @@ def recover(body: RecoverIn, request: Request, response: Response, db: Annotated
     user.password_changed_at = datetime.now(UTC)
     user.must_change_password = False
     code = _new_recovery_code(user)  # старый код использован: выдаём новый
+    cancel_recovery(db, user)  # и разрешение Windows Hello, если его брали, больше не нужно
     db.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
     set_org(db, user.organization_id)
     audit(db, user.organization_id, user.id, "auth.password_recover", "user", user.id)
@@ -570,6 +578,7 @@ def change_password(body: PasswordIn, response: Response, c: Annotated[Ctx, Depe
     user.password_hash = hash_password(body.new_password)
     user.password_changed_at = datetime.now(UTC)
     user.must_change_password = False
+    cancel_recovery(c.db, user)
     # Завершить все остальные сессии пользователя.
     c.db.execute(delete(AuthSession).where(AuthSession.user_id == user.id, AuthSession.id != sess.id))
     audit(c.db, user.organization_id, user.id, "auth.password_change", "user", user.id)

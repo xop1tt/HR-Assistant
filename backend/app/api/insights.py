@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from ..i18n import tr
 from ..models import AuditEvent, Candidate, Job, User, Vacancy
@@ -35,6 +35,8 @@ class TodayVacancy(BaseModel):
 class TodayOut(BaseModel):
     vacancies: list[TodayVacancy]
     decided_by_me_24h: int
+    # Только владельцу: сколько сотрудников просят вернуть доступ.
+    access_requests: int = 0
 
 
 @router.get("/today", response_model=TodayOut)
@@ -53,7 +55,10 @@ def today(c: Annotated[Ctx, Depends(ctx)]):
             stale=sum(1 for x in cands if x.latest_analysis and x.latest_analysis.requirements_hash != req_hash),
         ))
     mine = c.db.scalars(select(Candidate).where(Candidate.organization_id == c.org, Candidate.decided_by == c.user.id)).all()
-    return TodayOut(vacancies=out, decided_by_me_24h=sum(1 for x in mine if x.decided_at and _aware(x.decided_at) >= since))
+    asking = c.db.scalar(select(func.count()).select_from(User).where(
+        User.organization_id == c.org, User.access_requested_at.is_not(None))) if c.user.role == "admin" else 0
+    return TodayOut(vacancies=out, access_requests=asking or 0,
+                    decided_by_me_24h=sum(1 for x in mine if x.decided_at and _aware(x.decided_at) >= since))
 
 
 # ---------- Очередь обработки ----------

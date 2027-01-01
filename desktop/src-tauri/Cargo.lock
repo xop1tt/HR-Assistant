@@ -1410,6 +1410,8 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tokio",
  "url",
+ "windows",
+ "windows-future",
  "windows-registry 0.101.0",
 ]
 

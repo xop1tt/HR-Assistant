@@ -44,7 +44,7 @@
     "unicorn/consistent-function-scoping": "off",
     "import/no-unassigned-import": ["error", { "allow": ["**/*.css"] }],
     // Имена моста с программой (desktop/src-tauri).
-    "no-underscore-dangle": ["error", { "allow": ["__HRA_DESKTOP__", "__HRA_TITLEBAR__", "__HRA_LOOK__", "__hraTitlebar", "__hraDesktopState", "__hraDesktopOpen", "__hraDesktopKey"] }]
+    "no-underscore-dangle": ["error", { "allow": ["__HRA_DESKTOP__", "__HRA_TITLEBAR__", "__HRA_LOOK__", "__hraTitlebar", "__hraDesktopState", "__hraDesktopOpen", "__hraDesktopKey", "__hraDesktopHello"] }]
   },
   "overrides": [
     { "files": ["frontend/scripts/**"], "env": { "node": true, "browser": false }, "rules": { "no-console": "off" } },
