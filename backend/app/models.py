@@ -154,6 +154,10 @@ class User(Base):
     totp_last_step: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     # Неиспользованные резервные коды: «соль:хэш,хэш,…».
     backup_codes: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # «Не могу войти»: заявка владельцу с экрана входа. Пусто — заявки нет.
+    access_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # В заявке сказано, что телефон с кодами и резервные коды тоже потеряны.
+    access_lost_second_step: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -172,6 +176,22 @@ class Invite(Base):
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     used_by: Mapped[str] = mapped_column(String(32), default="")
     revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class ResetLink(Base):
+    """Одноразовая ссылка для нового пароля. Таблица без RLS: по токену ищут до входа.
+    Хранится только SHA-256 токена. У человека действует одна ссылка: новая отменяет прежнюю."""
+    __tablename__ = "reset_links"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)  # sha256(token)
+    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # Откуда ссылка: email — письмо самому человеку, owner — выдал владелец, console — команда на сервере.
+    kind: Mapped[str] = mapped_column(String(16))
+    # Вместе с паролем снять второй шаг входа. Письмо этого не умеет: взломанный ящик не должен отключать защиту.
+    reset_second_step: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class AuthSession(Base):

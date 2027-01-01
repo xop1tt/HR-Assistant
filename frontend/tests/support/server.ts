@@ -71,6 +71,16 @@ const ROUTES: Record<string, Handler> = {
   },
   'POST /auth/2fa/disable': () => { db.twoFactor = { ...db.twoFactor, enabled: false, enabled_at: null, backup_codes_left: 0 }; return db.twoFactor },
   'POST /auth/2fa/backup-codes': () => { db.twoFactor = { ...db.twoFactor, backup_codes_left: 10 }; return { backup_codes: ['NEWNE-WNEWN'] } },
+  'POST /auth/forgot': () => reply(202, { ok: true }),
+  'POST /auth/reset-info': () => ({ email: 'anna@romashka.test', organization_name: 'Ромашка', password_rules: 'не короче 12 символов', second_step: Boolean(db.owner.two_factor) }),
+  'POST /auth/reset': (c) => {
+    const refused = db.owner.two_factor && secondStep((c.body as { code?: string }).code)
+    if (refused) return refused
+    db.user = db.owner
+    return db.user
+  },
+  'POST /users/:id/reset-link': (_, p) => { Object.assign(find(db.users, p.id), { access_requested_at: null }); return { token: 'tok-456', expires_at: NOW } },
+  'DELETE /users/:id/access-request': (_, p) => { Object.assign(find(db.users, p.id), { access_requested_at: null }); return reply(204) },
   'POST /users/:id/2fa/reset': (_, p) => Object.assign(find(db.users, p.id), { two_factor: false, active_sessions: 0 }),
   'POST /auth/recover': (c) => {
     const refused = db.owner.two_factor && secondStep((c.body as { code?: string }).code)

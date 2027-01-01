@@ -18,6 +18,7 @@ from .api import (
     insights,
     monitoring,
     prefs,
+    recovery,
     routes,
     sources,
     transfer,
@@ -112,6 +113,7 @@ def server_error(request: Request, exc: Exception) -> JSONResponse:
 app.include_router(health.router)
 app.include_router(auth.router)
 app.include_router(two_factor.router)
+app.include_router(recovery.router)
 app.include_router(routes.router)
 app.include_router(admin.router)
 app.include_router(insights.router)

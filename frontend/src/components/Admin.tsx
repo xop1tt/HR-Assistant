@@ -35,6 +35,9 @@ const ACTIONS: Record<string, string> = {
   'auth.recovery_code': tr('Выпущен новый код восстановления'),
   'auth.2fa_enable': tr('Включён двухфакторный вход'), 'auth.2fa_disable': tr('Выключен двухфакторный вход'),
   'auth.2fa_backup_codes': tr('Выпущены новые резервные коды'), 'auth.2fa_backup_used': tr('Вход с резервным кодом'),
+  'auth.reset_mail': tr('Письмо со ссылкой для нового пароля'), 'auth.password_reset': tr('Новый пароль по ссылке'),
+  'auth.access_request': tr('Заявка «Не могу войти»'), 'user.reset_link': tr('Выдана ссылка для нового пароля'),
+  'user.access_decline': tr('Отклонена заявка «Не могу войти»'),
   'auth.2fa_failed': tr('Неверный код двухфакторного входа'), 'user.2fa_reset': tr('Сброшен двухфакторный вход сотрудника'),
 }
 

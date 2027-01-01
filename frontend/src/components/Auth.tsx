@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { api, ApiError } from '../api'
 import type { AuthConfig, User } from '../types'
 import { LocalAuth } from './Account'
+import { Forgot } from './Recovery'
 import { CodeStep, needsCode } from './TwoFactor'
 
 type AuthMode = 'login' | 'register' | 'join'
@@ -45,6 +46,7 @@ export function AuthScreen({ onSignedIn, notice }: { onSignedIn: (u: User) => vo
   const [pending, setPending] = useState('')
   // Пароль принят, сервер ждёт код из приложения.
   const [codeStep, setCodeStep] = useState(false)
+  const [forgot, setForgot] = useState(false)
 
   const switchTo = (m: AuthMode) => { setMode(m); setError('') }
 
@@ -83,6 +85,7 @@ export function AuthScreen({ onSignedIn, notice }: { onSignedIn: (u: User) => vo
   // Программа на этом компьютере: вход по логину и паролю, забытый пароль — по коду восстановления.
   if (cfg?.local_mode) return <LocalAuth notice={notice} onSignedIn={onSignedIn} />
 
+  if (forgot) return <Forgot mail={Boolean(cfg?.mail_reset)} email={email} onBack={() => { setForgot(false); setPassword(''); setError('') }} />
   if (codeStep) return <CodeStep busy={busy} error={error} onCode={signIn} onBack={() => { setCodeStep(false); setPassword(''); setError('') }} />
 
   if (pending) {
@@ -131,7 +134,7 @@ export function AuthScreen({ onSignedIn, notice }: { onSignedIn: (u: User) => vo
         {mode === 'join' && <p className="muted small">{tr('Требования к паролю задаёт администратор компании. Если пароль не подойдёт, мы подскажем, что изменить.')}</p>}
         {error && <p className="error-box" role="alert">{error}</p>}
         <button type="submit" className="btn primary" disabled={busy || (!cfg && !cfgError)}>{busy ? tr('Подождите…') : ACTION[mode]}</button>
-        <OtherWays mode={mode} cfg={cfg} onSwitch={switchTo} />
+        <OtherWays mode={mode} cfg={cfg} onSwitch={switchTo} onForgot={() => setForgot(true)} />
         <LangSwitch />
       </form>
     </div>
@@ -139,10 +142,11 @@ export function AuthScreen({ onSignedIn, notice }: { onSignedIn: (u: User) => vo
 }
 
 // Ссылки под формой: другие способы войти или зарегистрироваться, если сервер их разрешает.
-function OtherWays({ mode, cfg, onSwitch }: { mode: AuthMode; cfg: AuthConfig | null; onSwitch: (m: AuthMode) => void }) {
+function OtherWays({ mode, cfg, onSwitch, onForgot }: { mode: AuthMode; cfg: AuthConfig | null; onSwitch: (m: AuthMode) => void; onForgot: () => void }) {
   return (
     <>
       <div className="auth-links">
+        {mode === 'login' && cfg && !cfg.first_run && <button type="button" className="btn-link" onClick={onForgot}>{tr('Не могу войти')}</button>}
         {mode !== 'login' && !cfg?.first_run && <button type="button" className="btn-link" onClick={() => onSwitch('login')}>{tr('У меня уже есть аккаунт')}</button>}
         {mode !== 'join' && cfg?.join_allowed && <button type="button" className="btn-link" onClick={() => onSwitch('join')}>{tr('Зарегистрироваться сотрудником компании')}</button>}
         {mode !== 'register' && cfg?.signup_allowed && !cfg.first_run && <button type="button" className="btn-link" onClick={() => onSwitch('register')}>{tr('Зарегистрировать новую организацию')}</button>}

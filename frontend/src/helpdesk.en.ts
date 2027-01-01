@@ -310,7 +310,10 @@ On a company server you sign in with your work email. It cannot be changed in th
     q: 'I forgot my password. How do I sign in',
     k: 'restore access cannot sign in reset recovery code lost',
     a: `**If you work on a single computer.** On the sign-in screen click “Forgot password?”, enter your login, the recovery code and a new password. The app gives you a new code right away: save it, the old one will not work again. If two-factor sign-in is on, you will also need a code from your authenticator app.
-**If you work with a company server.** Contact the owner. Someone else’s password cannot be reset in the app, so the owner can only add you again with a different email. Your jobs stay where they are: they are shared.
+**If you work with a company server.** Your login is your work email. On the sign-in screen click “I can’t sign in”:
+- “Link by email”: you get a letter with a link to set a new password. The link is valid for 30 minutes. This option is there if email is set up on the server.
+- “Request to the owner”: they make sure it is you and give you a one-time link.
+**If you are the owner.** Requests are shown in the [[members|Users]] section, and you can issue a link without a request too: “Forgot password” in the employee’s row. If you are the only owner and can’t sign in yourself, whoever maintains the server can create a link.
 Also check the keyboard layout and Caps Lock. After five wrong attempts, sign-in is closed for 15 minutes.`,
   },
   'two-factor': {
@@ -322,7 +325,7 @@ Also check the keyboard layout and Caps Lock. After five wrong attempts, sign-in
 3. Save the backup codes and tick that you have done it.
 **New phone.** While you still have the old one, click “Change phone” in the same row and scan with the new one.
 **Lost phone.** At the second sign-in step click “No phone? Use a backup code” and enter one of the codes you saved. Then link a new phone.
-**No phone and no codes.** On a company server, ask the owner: there is a “Reset” button in the [[members|Users]] list.
+**No phone and no codes.** On a company server, ask the owner: in the [[members|Users]] list they can remove the protection with “Reset” or together with a new password.
 The code doesn’t work? Check that your phone sets the time automatically. After five wrong codes, sign-in is closed for 15 minutes.`,
   },
   recovery: {

@@ -77,7 +77,11 @@ export interface User {
   avatar_version?: number
   // Включён двухфакторный вход: после пароля нужен код из приложения.
   two_factor?: boolean
+  // Только в списке сотрудников: не может войти и просит вернуть доступ.
+  access_requested_at?: string | null; access_lost_second_step?: boolean
 }
+
+export interface ResetInfo { email: string; organization_name: string; password_rules: string; second_step: boolean }
 
 export interface TwoFactorStatus { enabled: boolean; enabled_at: string | null; backup_codes_left: number; available: boolean }
 // Ключ приходит один раз; qr — готовая картинка data:.
@@ -90,6 +94,8 @@ export interface AuthConfig {
   signup_allowed: boolean; first_run: boolean; local_mode?: boolean
   // Первый запуск защищён кодом (HRA_SETUP_TOKEN): без него организацию не создать.
   setup_token_required?: boolean
+  // На сервере настроена почта: можно получить ссылку для нового пароля письмом.
+  mail_reset?: boolean
   // Сотрудники могут зарегистрироваться сами (владелец включил в «Безопасности»).
   join_allowed?: boolean
 }
@@ -120,7 +126,11 @@ export interface TodayVacancy {
   id: string; title: string; total: number; new_24h: number; awaiting_decision: number
   in_progress: number; errors: number; stale: number
 }
-export interface Today { vacancies: TodayVacancy[]; decided_by_me_24h: number }
+export interface Today {
+  vacancies: TodayVacancy[]; decided_by_me_24h: number
+  // Только владельцу: сколько сотрудников просят вернуть доступ.
+  access_requests?: number
+}
 export interface QueueItem {
   candidate_id: string; display_name: string; file_name: string
   stage: 'queued' | 'running' | 'retry' | 'failed'; position: number | null

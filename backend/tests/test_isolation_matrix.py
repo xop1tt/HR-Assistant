@@ -25,12 +25,14 @@ NO_ID = "0" * 32
 PUBLIC = {
     "GET /api/health", "GET /api/ready", "GET /api/auth/config", "POST /api/auth/join", "POST /api/auth/register",
     "POST /api/auth/login", "POST /api/auth/recover", "POST /api/auth/invite-info", "POST /api/auth/invite-accept",
-    "GET /api/auth/invite/{token}", "POST /api/auth/invite/{token}",
+    "GET /api/auth/invite/{token}", "POST /api/auth/invite/{token}", "POST /api/auth/forgot", "POST /api/auth/reset-info",
+    "POST /api/auth/reset",
 }
 # Только владелец (роль admin): сотрудник получает 403.
 OWNER_ONLY = {
     "GET /api/users", "POST /api/users", "PATCH /api/users/{user_id}", "POST /api/users/{user_id}/sessions/end",
-    "POST /api/users/{user_id}/2fa/reset",
+    "POST /api/users/{user_id}/2fa/reset", "POST /api/users/{user_id}/reset-link",
+    "DELETE /api/users/{user_id}/access-request",
     "POST /api/users/{user_id}/approve", "DELETE /api/users/{user_id}/signup", "GET /api/users/invites",
     "POST /api/users/invites", "DELETE /api/users/invites/{invite_id}", "DELETE /api/vacancies/{vacancy_id}",
     "GET /api/candidates/{candidate_id}/export", "PATCH /api/organization", "GET /api/organization/security",
@@ -47,6 +49,7 @@ OWNER_ONLY = {
 # Правильные тела запросов к чужим объектам: с неверным телом ответом был бы 422, и проверка доступа не выполнилась бы.
 BODIES = {
     "PATCH /api/users/{user_id}": {"name": "взлом"},
+    "POST /api/users/{user_id}/reset-link": {"reset_second_step": True},
     "PATCH /api/vacancies/{vacancy_id}": {"title": "взлом"},
     "POST /api/candidates/{candidate_id}/chat": {"message": "Где работал кандидат?"},
     "PUT /api/candidates/{candidate_id}/decision": {"decision": "reject"},
@@ -232,7 +235,7 @@ def test_logs_have_no_candidate_data(client, caplog, monkeypatch):
 
 # Таблицы без RLS: по ним выполняется вход (организация ещё не известна) и работает общая очередь воркера.
 # Их изоляцию держит код, её проверяют тесты выше. Новая таблица с данными организации сюда попадать не должна.
-NO_RLS = {"organizations", "users", "auth_sessions", "invites", "jobs"}
+NO_RLS = {"organizations", "users", "auth_sessions", "invites", "jobs", "reset_links"}
 
 
 @pytest.mark.skipif(engine.dialect.name != "postgresql", reason="нужен PostgreSQL")

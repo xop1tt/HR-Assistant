@@ -16,6 +16,8 @@ type Screen = {
   name: string; hash: string; ready: string
   /** Учётная запись с включённым двухфакторным входом: уже внутри или ещё на экране входа. */
   twoFactor?: 'in' | 'out'
+  /** Сотрудник просит вернуть доступ. */
+  access?: boolean
   /** Что нажать, чтобы попасть на экран. */
   act?: (page: Page) => Promise<void>
 }
@@ -54,6 +56,14 @@ const SCREENS: Screen[] = [
     await page.locator('[data-set="two-factor"]').getByRole('button', { name: 'Включить' }).click()
     await page.getByRole('list', { name: 'Резервные коды' }).scrollIntoViewIfNeeded()
   } },
+  { name: 'forgot', hash: '#/', ready: 'Вход', twoFactor: 'out', act: async (page) => {
+    await page.getByRole('button', { name: 'Не могу войти' }).click()
+    await page.getByLabel('Рабочий email').fill('petr@romashka.test')
+  } },
+  { name: 'reset-password', hash: '#/reset/tok-456', ready: 'Ваш логин', twoFactor: 'out' },
+  { name: 'access-request', hash: '#/settings/users', ready: 'Просят вернуть доступ', access: true, act: async (page) => {
+    await page.getByRole('button', { name: 'Выдать ссылку' }).click()
+  } },
   { name: 'two-factor-login', hash: '#/', ready: 'Вход', twoFactor: 'out', act: async (page) => {
     await page.getByLabel('Email').fill('anna@romashka.test')
     await page.getByLabel('Пароль').fill(await password(page))
@@ -86,6 +96,9 @@ const KNOWN: Record<string, string[]> = {
   'two-factor-qr-dark': [ME, 'color-contrast: .primary.btn[type="submit"]'],
   'two-factor-backup-dark': [ME],
   'two-factor-login-dark': ['color-contrast: .btn'],
+  'forgot-dark': ['color-contrast: .btn'],
+  'reset-password-dark': ['color-contrast: .btn'],
+  'access-request-dark': [ME],
   'settings-ai-dark': ['color-contrast: .row > .primary.btn'],
   'settings-users-dark': ['color-contrast: form[data-set="invite"] > .req-edit > .primary.btn[type="submit"]',
     'color-contrast: form[data-set="add-user"] > .req-edit > .primary.btn[type="submit"]'],
@@ -97,11 +110,11 @@ async function violations(page: Page, screen: string, theme: string): Promise<st
   return found.violations.flatMap((v) => v.nodes.map((n) => `${v.id}: ${n.target.join(' ')}`)).filter((x) => !known.has(x))
 }
 
-async function open(page: Page, { hash, twoFactor }: Screen, theme: 'dark' | 'light') {
+async function open(page: Page, { hash, twoFactor, access }: Screen, theme: 'dark' | 'light') {
   await page.context().addCookies([{ name: 'hra_theme', value: theme, url: 'http://localhost:4173' }])
   await page.clock.setFixedTime(NOW)
   // Сервер работает прямо на странице: Vite отдаёт его модуль, а запросы к /api до сети не доходят.
-  await page.addInitScript(({ t, second }) => {
+  await page.addInitScript(({ t, second, asked }) => {
     const real = window.fetch
     const module = '/tests/support/server.ts'
     window.hraServer = import(module).then((m: { server: typeof Server }) => {
@@ -111,11 +124,12 @@ async function open(page: Page, { hash, twoFactor }: Screen, theme: 'dark' | 'li
         db.owner.two_factor = true
         db.twoFactor = { enabled: true, enabled_at: '2026-06-01T09:00:00Z', backup_codes_left: 9, available: true }
       }
-      if (second === 'out') db.user = null
+      if (second === 'out') { db.user = null; db.authConfig.mail_reset = true }
+      if (asked) Object.assign(db.users[1] ?? {}, { two_factor: true, access_requested_at: '2026-06-15T08:40:00Z', access_lost_second_step: true })
       return m.server
     })
     window.fetch = async (input, init) => String(input).startsWith('/api/') ? (await window.hraServer).fetch(input, init) : real(input, init)
-  }, { t: theme, second: twoFactor })
+  }, { t: theme, second: twoFactor, asked: access })
   await page.goto(`/${hash}`)
 }
 
