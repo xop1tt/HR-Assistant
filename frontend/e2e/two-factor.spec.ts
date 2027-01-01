@@ -14,6 +14,7 @@ async function appCode(secret: string, shift = 0): Promise<string> {
 }
 
 async function signOut(page: Page, name: string) {
+  await page.goto('/#/') // меню учётной записи есть на рабочих экранах, а не в настройках
   await page.getByRole('button', { name }).click()
   await page.getByRole('menuitem', { name: 'Выйти' }).click()
   await expect(page.getByRole('heading', { name: 'Вход' })).toBeVisible()
