@@ -29,16 +29,16 @@ function useAuthConfig() {
   return { cfg, cfgError, loadConfig }
 }
 
+interface AuthForm { email: string; password: string; organization: string; name: string; setupToken: string }
+const EMPTY: AuthForm = { email: '', password: '', organization: '', name: '', setupToken: '' }
+
 export function AuthScreen({ onSignedIn, notice }: { onSignedIn: (u: User) => void; notice?: string }) {
   const { cfg, cfgError, loadConfig } = useAuthConfig()
   const [picked, setMode] = useState<AuthMode | null>(null)
   // Пока организации нет, начинаем с её создания.
   const mode = picked ?? (cfg?.first_run ? 'register' : 'login')
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [organization, setOrganization] = useState('')
-  const [name, setName] = useState('')
-  const [setupToken, setSetupToken] = useState('')
+  const [form, setForm] = useState(EMPTY)
+  const change = (patch: Partial<AuthForm>) => setForm((f) => ({ ...f, ...patch }))
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   // Заявка сотрудника отправлена и ждёт одобрения владельца.
@@ -50,13 +50,14 @@ export function AuthScreen({ onSignedIn, notice }: { onSignedIn: (u: User) => vo
 
   // Вход, регистрация организации или заявка сотрудника. null — заявка ждёт одобрения, входить пока некуда.
   const enter = async (code: string): Promise<User | null> => {
-    if (mode === 'login') return api.login(email.trim(), password, false, code)
+    const { organization, name, password } = form
+    const email = form.email.trim()
+    if (mode === 'login') return api.login(email, password, false, code)
     if (mode === 'register') {
-      return api.register({ organization, name, email: email.trim(), password,
-        ...(cfg?.setup_token_required ? { setup_token: setupToken.trim() } : {}) })
+      return api.register({ organization, name, email, password, ...(cfg?.setup_token_required ? { setup_token: form.setupToken.trim() } : {}) })
     }
-    const result = await api.join({ name: name.trim(), email: email.trim(), password })
-    if (result.pending || !result.user) { setPending(result.organization_name); setPassword(''); return null }
+    const result = await api.join({ name: name.trim(), email, password })
+    if (result.pending || !result.user) { setPending(result.organization_name); change({ password: '' }); return null }
     return result.user
   }
 
@@ -83,20 +84,9 @@ export function AuthScreen({ onSignedIn, notice }: { onSignedIn: (u: User) => vo
   // Программа на этом компьютере: вход по логину и паролю, забытый пароль — по коду восстановления.
   if (cfg?.local_mode) return <LocalAuth notice={notice} onSignedIn={onSignedIn} />
 
-  if (codeStep) return <CodeStep busy={busy} error={error} onCode={signIn} onBack={() => { setCodeStep(false); setPassword(''); setError('') }} />
+  if (codeStep) return <CodeStep busy={busy} error={error} onCode={signIn} onBack={() => { setCodeStep(false); change({ password: '' }); setError('') }} />
 
-  if (pending) {
-    return (
-      <div className="auth">
-        <div className="auth-card stack">
-          <div className="brand">{tr('AI-ассистент рекрутера')}</div>
-          <h1>{tr('Заявка отправлена')}</h1>
-          <p>{tr`Администратор ${pending} получит её в разделе «Пользователи». Как только он одобрит заявку, войдите с этим email и паролем.`}</p>
-          <button className="btn primary" onClick={() => { setPending(''); switchTo('login') }}>{tr('Ко входу')}</button>
-        </div>
-      </div>
-    )
-  }
+  if (pending) return <JoinSent organization={pending} onBack={() => { setPending(''); switchTo('login') }} />
 
   return (
     <div className="auth">
@@ -105,35 +95,65 @@ export function AuthScreen({ onSignedIn, notice }: { onSignedIn: (u: User) => vo
           <div className="brand">{tr('AI-ассистент рекрутера')}</div>
           <h1>{titleOf(mode, Boolean(cfg?.first_run))}</h1>
         </div>
-        {cfgError && <div className="error-box" role="alert">
-          {tr`Сервер не ответил: ${cfgError}. Проверьте подключение.`}
-          <div style={{ marginTop: 8 }}><button type="button" className="btn sm" onClick={loadConfig}>{tr('Повторить')}</button></div>
-        </div>}
+        {cfgError && <NoServer reason={cfgError} onRetry={loadConfig} />}
         {notice && mode === 'login' && <p className="notice n-warn" role="status">{notice}</p>}
-        {mode === 'register' && cfg?.setup_token_required && <label className="field">{tr('Код первого запуска')}
-          <input required value={setupToken} onChange={(e) => setSetupToken(e.target.value)} autoComplete="off" spellCheck={false} />
-          <span className="muted small">{tr('Его задал администратор сервера при установке (HRA_SETUP_TOKEN).')}</span>
-        </label>}
-        {mode === 'register' && <label className="field">{tr('Название компании')}
-          <input required value={organization} onChange={(e) => setOrganization(e.target.value)} autoComplete="organization" />
-        </label>}
-        {mode !== 'login' && <label className="field">{tr('Ваше имя')}
-          <input required={mode === 'join'} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
-        </label>}
-        <label className="field">{mode === 'join' ? tr('Рабочий email') : 'Email'}
-          <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" />
-        </label>
-        <label className="field">{tr('Пароль')}
-          <input type="password" required value={password} onChange={(e) => setPassword(e.target.value)}
-            autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={mode === 'register' ? 10 : undefined} />
-        </label>
-        {mode === 'register' && <p className="muted small">{tr('Не короче 10 символов, буквы и цифры. Вы станете администратором организации.')}</p>}
-        {mode === 'join' && <p className="muted small">{tr('Требования к паролю задаёт администратор компании. Если пароль не подойдёт, мы подскажем, что изменить.')}</p>}
+        <AuthFields mode={mode} form={form} onChange={change} withToken={Boolean(cfg?.setup_token_required)} />
         {error && <p className="error-box" role="alert">{error}</p>}
         <button type="submit" className="btn primary" disabled={busy || (!cfg && !cfgError)}>{busy ? tr('Подождите…') : ACTION[mode]}</button>
         <OtherWays mode={mode} cfg={cfg} onSwitch={switchTo} />
         <LangSwitch />
       </form>
+    </div>
+  )
+}
+
+// Поля формы: у входа, заявки сотрудника и регистрации организации они разные.
+function AuthFields({ mode, form, onChange, withToken }: { mode: AuthMode; form: AuthForm; onChange: (patch: Partial<AuthForm>) => void; withToken: boolean }) {
+  const register = mode === 'register'
+  return (
+    <>
+      {register && withToken && <label className="field">{tr('Код первого запуска')}
+        <input required value={form.setupToken} onChange={(e) => onChange({ setupToken: e.target.value })} autoComplete="off" spellCheck={false} />
+        <span className="muted small">{tr('Его задал администратор сервера при установке (HRA_SETUP_TOKEN).')}</span>
+      </label>}
+      {register && <label className="field">{tr('Название компании')}
+        <input required value={form.organization} onChange={(e) => onChange({ organization: e.target.value })} autoComplete="organization" />
+      </label>}
+      {mode !== 'login' && <label className="field">{tr('Ваше имя')}
+        <input required={mode === 'join'} value={form.name} onChange={(e) => onChange({ name: e.target.value })} autoComplete="name" />
+      </label>}
+      <label className="field">{mode === 'join' ? tr('Рабочий email') : 'Email'}
+        <input type="email" required value={form.email} onChange={(e) => onChange({ email: e.target.value })} autoComplete="username" />
+      </label>
+      <label className="field">{tr('Пароль')}
+        <input type="password" required value={form.password} onChange={(e) => onChange({ password: e.target.value })}
+          autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={register ? 10 : undefined} />
+      </label>
+      {register && <p className="muted small">{tr('Не короче 10 символов, буквы и цифры. Вы станете администратором организации.')}</p>}
+      {mode === 'join' && <p className="muted small">{tr('Требования к паролю задаёт администратор компании. Если пароль не подойдёт, мы подскажем, что изменить.')}</p>}
+    </>
+  )
+}
+
+// Заявка сотрудника ушла: войти он сможет, когда её одобрят.
+function JoinSent({ organization, onBack }: { organization: string; onBack: () => void }) {
+  return (
+    <div className="auth">
+      <div className="auth-card stack">
+        <div className="brand">{tr('AI-ассистент рекрутера')}</div>
+        <h1>{tr('Заявка отправлена')}</h1>
+        <p>{tr`Администратор ${organization} получит её в разделе «Пользователи». Как только он одобрит заявку, войдите с этим email и паролем.`}</p>
+        <button className="btn primary" onClick={onBack}>{tr('Ко входу')}</button>
+      </div>
+    </div>
+  )
+}
+
+function NoServer({ reason, onRetry }: { reason: string; onRetry: () => void }) {
+  return (
+    <div className="error-box" role="alert">
+      {tr`Сервер не ответил: ${reason}. Проверьте подключение.`}
+      <div style={{ marginTop: 8 }}><button type="button" className="btn sm" onClick={onRetry}>{tr('Повторить')}</button></div>
     </div>
   )
 }

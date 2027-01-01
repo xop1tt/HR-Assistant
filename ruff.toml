@@ -24,7 +24,8 @@ ignore = [
 
 # Пределы сложности функций. Старые функции, которые их превышают, помечены в коде (noqa).
 [lint.isort]
-known-first-party = ["app"]
+# alembic — папка миграций, а не пакет: без этого проверка, которая видит только изменённые файлы, считает её чужой.
+known-first-party = ["app", "alembic"]
 
 [lint.mccabe]
 max-complexity = 15

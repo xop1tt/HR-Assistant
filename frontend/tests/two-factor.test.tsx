@@ -43,6 +43,7 @@ describe('вход в два шага', () => {
     await press(user, 'Нет телефона? Резервный код')
     await user.type(await field('Резервный код'), 'AAAAA-22222{Enter}')
     await heading(/Анна/)
+    expect(server.sent('POST /auth/login')).toMatchObject({ code: 'AAAAA-22222' })
   })
   it('назад — снова логин и пароль, пароль стёрт', async () => {
     const { user } = await openApp()
