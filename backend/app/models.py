@@ -1,7 +1,7 @@
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, false, true
+from sqlalchemy import JSON, BigInteger, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, false, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -145,6 +145,15 @@ class User(Base):
     # Режим «на этом компьютере»: хэш кода восстановления пароля. Пусто — учётная запись ещё не настроена
     # (первый запуск или программа обновлена со старой версии без входа), и программа покажет мастер настройки.
     recovery_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Двухфакторный вход (app/totp.py). Ключи хранятся только зашифрованными (keystore). Включён, когда задано
+    # totp_enabled_at; totp_pending_enc — ключ, который человек ещё не подтвердил кодом из приложения.
+    totp_secret_enc: Mapped[str] = mapped_column(Text, default="", server_default="")
+    totp_pending_enc: Mapped[str] = mapped_column(Text, default="", server_default="")
+    totp_enabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Интервал последнего принятого кода: тот же код второй раз не подойдёт.
+    totp_last_step: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    # Неиспользованные резервные коды: «соль:хэш,хэш,…».
+    backup_codes: Mapped[str] = mapped_column(Text, default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { api, ApiError } from '../api'
 import type { AuthConfig, User } from '../types'
 import { LocalAuth } from './Account'
+import { CodeStep, needsCode } from './TwoFactor'
 
 type AuthMode = 'login' | 'register' | 'join'
 
@@ -42,12 +43,14 @@ export function AuthScreen({ onSignedIn, notice }: { onSignedIn: (u: User) => vo
   const [busy, setBusy] = useState(false)
   // Заявка сотрудника отправлена и ждёт одобрения владельца.
   const [pending, setPending] = useState('')
+  // Пароль принят, сервер ждёт код из приложения.
+  const [codeStep, setCodeStep] = useState(false)
 
   const switchTo = (m: AuthMode) => { setMode(m); setError('') }
 
   // Вход, регистрация организации или заявка сотрудника. null — заявка ждёт одобрения, входить пока некуда.
-  const enter = async (): Promise<User | null> => {
-    if (mode === 'login') return api.login(email.trim(), password)
+  const enter = async (code: string): Promise<User | null> => {
+    if (mode === 'login') return api.login(email.trim(), password, false, code)
     if (mode === 'register') {
       return api.register({ organization, name, email: email.trim(), password,
         ...(cfg?.setup_token_required ? { setup_token: setupToken.trim() } : {}) })
@@ -57,12 +60,11 @@ export function AuthScreen({ onSignedIn, notice }: { onSignedIn: (u: User) => vo
     return result.user
   }
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const signIn = async (code = '') => {
     setBusy(true)
     setError('')
     try {
-      const signedIn = await enter()
+      const signedIn = await enter(code)
       if (!signedIn) return
       // Сервер принял вход, но браузер мог не сохранить cookie (например, «только для HTTPS» на адресе http).
       // Тогда следующий же запрос вернётся без входа: говорим об этом прямо, а не показываем форму снова.
@@ -72,12 +74,16 @@ export function AuthScreen({ onSignedIn, notice }: { onSignedIn: (u: User) => vo
       }
       onSignedIn(signedIn)
     } catch (err) {
-      setError((err as Error).message)
+      if (needsCode(err)) setCodeStep(true)
+      else setError((err as Error).message)
     } finally { setBusy(false) }
   }
+  const submit = (e: React.FormEvent) => { e.preventDefault(); return signIn() }
 
   // Программа на этом компьютере: вход по логину и паролю, забытый пароль — по коду восстановления.
   if (cfg?.local_mode) return <LocalAuth notice={notice} onSignedIn={onSignedIn} />
+
+  if (codeStep) return <CodeStep busy={busy} error={error} onCode={signIn} onBack={() => { setCodeStep(false); setPassword(''); setError('') }} />
 
   if (pending) {
     return (

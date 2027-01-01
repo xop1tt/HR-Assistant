@@ -371,6 +371,7 @@ function TransferDialog({ onClose, onProgram }: { onClose: () => void; onProgram
   const [url, setUrl] = useState('https://')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [code, setCode] = useState('')
   const [p, setP] = useState<TransferProgress | null>(null)
   const [error, setError] = useState('')
   useEffect(() => { api.transferStatus().then(setP).catch(noop) }, [])
@@ -382,7 +383,7 @@ function TransferDialog({ onClose, onProgram }: { onClose: () => void; onProgram
   const start = async (e: React.FormEvent) => {
     e.preventDefault()
     setError('')
-    try { setP(await api.startTransfer({ server_url: url.trim(), email: email.trim(), password })); setPassword('') } catch (err) { setError((err as Error).message) }
+    try { setP(await api.startTransfer({ server_url: url.trim(), email: email.trim(), password, ...(code.trim() && { code: code.trim() }) })); setPassword(''); setCode('') } catch (err) { setError((err as Error).message) }
   }
   const running = p?.state === 'running'
   return (
@@ -397,6 +398,10 @@ function TransferDialog({ onClose, onProgram }: { onClose: () => void; onProgram
             </label>
             <label className="field">{tr('Пароль')}
               <input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" disabled={running} />
+            </label>
+            <label className="field">{tr('Код из приложения')}
+              <input className="code-input" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" maxLength={16} disabled={running} />
+              <span className="muted small">{tr('Только если на сервере у вас включён двухфакторный вход.')}</span>
             </label>
             <div><button type="submit" className="btn primary" disabled={running}>{running ? tr('Переношу…') : p?.state === 'done' ? tr('Перенести ещё раз') : tr('Перенести')}</button></div>
           </form>

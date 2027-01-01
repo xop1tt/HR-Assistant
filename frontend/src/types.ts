@@ -75,7 +75,13 @@ export interface User {
   setup_required?: boolean
   // Версия своего фото; 0 — фото нет.
   avatar_version?: number
+  // Включён двухфакторный вход: после пароля нужен код из приложения.
+  two_factor?: boolean
 }
+
+export interface TwoFactorStatus { enabled: boolean; enabled_at: string | null; backup_codes_left: number; available: boolean }
+// Ключ приходит один раз; qr — готовая картинка data:.
+export interface TwoFactorSetup { secret: string; uri: string; qr: string }
 
 // Код восстановления пароля показывается один раз, вместе с обновлённой учётной записью.
 export interface RecoveryResult { recovery_code: string; user: User }

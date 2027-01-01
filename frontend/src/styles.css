@@ -1270,3 +1270,14 @@ html.bg-blur .titlebar { -webkit-backdrop-filter: blur(14px) saturate(1.1); back
 .help-back .btn-link { max-width: 100%; text-align: left; }
 .settings-main:has(> .unsaved) > .help-back { display: none; }
 @media print { .help-back { display: none; } }
+
+/* Двухфакторный вход: шаг с кодом, QR-код и резервные коды */
+.code-input { font-variant-numeric: tabular-nums; letter-spacing: .12em; }
+.two-factor-form { max-width: 360px; }
+.two-factor-scan { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
+.two-factor-scan img { border-radius: var(--r-md); background: #fff; flex: none; }
+.two-factor-scan > .stack { flex: 1 1 280px; min-width: 0; }
+.two-factor-steps { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+.two-factor-key { display: block; margin-top: 6px; overflow-wrap: anywhere; user-select: all; }
+.backup-codes { list-style: none; margin: 0; padding: 14px; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 16px;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; letter-spacing: .06em; border: 1px dashed var(--line2); border-radius: var(--r-md); user-select: all; }

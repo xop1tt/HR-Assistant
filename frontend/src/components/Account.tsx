@@ -4,14 +4,15 @@ import { HELP } from '../help'
 import { Info } from './Info'
 import { LangSwitch } from './LangSwitch'
 import { useEffect, useRef, useState } from 'react'
-import { useLater } from '../later'
 import { api, ApiError } from '../api'
 import type { AICatalog, User } from '../types'
 import { ConnectFlow } from './AIConnect'
 import { SetGroup, SetRow } from './SettingsUI'
 import { Icon } from './Icon'
+import { KeepButtons } from './KeepSecret'
 import { useConfirm } from './Overlay'
 import { initials } from './TopBar'
+import { CodeStep, needsCode, TwoFactorRow } from './TwoFactor'
 import { useUnsaved } from './Unsaved'
 import { canLeave } from '../router'
 
@@ -39,30 +40,14 @@ export function RecoveryCode({ code, login, doneLabel, onDone, onSaved }: {
   code: string; login: string; doneLabel?: string; onDone?: () => void; onSaved?: (v: boolean) => void
 }) {
   const [saved, setSaved] = useState(false)
-  const [copied, setCopied] = useState(false)
-  const later = useLater()
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(code); setCopied(true); later(() => setCopied(false), 2000) } catch { /* буфер недоступен */ }
-  }
-  const file = () => {
-    const text = tr`AI-ассистент рекрутера — код восстановления пароля\r\n\r\nЛогин: ${login}\r\nКод: ${code}\r\n\r\n`
-      + tr('Код нужен, если вы забудете пароль: на экране входа нажмите «Забыли пароль?».\r\n')
-      + tr('После использования код меняется на новый.\r\n')
-    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = tr('Код восстановления HR Assistant.txt')
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
-  }
+  const file = tr`AI-ассистент рекрутера — код восстановления пароля\r\n\r\nЛогин: ${login}\r\nКод: ${code}\r\n\r\n`
+    + tr('Код нужен, если вы забудете пароль: на экране входа нажмите «Забыли пароль?».\r\n')
+    + tr('После использования код меняется на новый.\r\n')
   return (
     <div className="stack">
       <p style={{ margin: 0 }}>{tr('Если вы забудете пароль, войти можно будет только с этим кодом. Сохраните его')} <b>{tr('не на этом компьютере')}</b>{tr(': запишите на бумаге или сохраните файл в надёжное место.')}</p>
       <div className="recovery-code" aria-label={tr('Код восстановления')}>{code}</div>
-      <div className="row">
-        <button type="button" className="btn" onClick={copy}><Icon name={copied ? 'check' : 'copy'} />{copied ? tr('Скопировано') : tr('Копировать')}</button>
-        <button type="button" className="btn" onClick={file}><Icon name="download" />{tr('Сохранить в файл')}</button>
-      </div>
+      <KeepButtons value={code} file={file} fileName={tr('Код восстановления HR Assistant.txt')} />
       <p className="muted small" style={{ margin: 0 }}>{tr('Код показывается один раз.')}<Info about={tr('Код восстановления')} text={HELP.recovery} /></p>
       <label className="check"><input type="checkbox" checked={saved} onChange={(e) => { setSaved(e.target.checked); onSaved?.(e.target.checked) }} />{tr('Я сохранил(а) код в надёжном месте')}</label>
       {doneLabel && <button type="button" className="btn primary" disabled={!saved} onClick={onDone}>{doneLabel}</button>}
@@ -81,23 +66,29 @@ export function LocalAuth({ notice, onSignedIn }: { notice?: string; onSignedIn:
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState<{ code: string; user: User } | null>(null)
+  // Пароль или код восстановления принят, программа ждёт код из приложения.
+  const [codeStep, setCodeStep] = useState(false)
 
   const switchTo = (m: 'login' | 'recover') => { setMode(m); setError(''); setPassword(''); setRepeat('') }
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (mode === 'recover' && password !== repeat) { setError(tr('Пароли не совпадают')); return }
+  const signIn = async (second = '') => {
     setBusy(true); setError('')
     try {
-      if (mode === 'login') onSignedIn(await api.login(login.trim(), password, remember))
+      if (mode === 'login') onSignedIn(await api.login(login.trim(), password, remember, second))
       else {
-        const result = await api.recover({ login: login.trim(), recovery_code: code.trim(), new_password: password })
+        const result = await api.recover({ login: login.trim(), recovery_code: code.trim(), new_password: password, ...(second && { code: second }) })
         setDone({ code: result.recovery_code, user: result.user })
       }
     } catch (err) {
-      setError(err instanceof ApiError && err.status === 401 && mode === 'recover'
+      if (needsCode(err)) setCodeStep(true)
+      else setError(err instanceof ApiError && err.status === 401 && mode === 'recover' && !second
         ? tr('Логин или код не подходят. Проверьте раскладку и что код — последний выданный: после восстановления он меняется.')
         : (err as Error).message)
     } finally { setBusy(false) }
+  }
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (mode === 'recover' && password !== repeat) { setError(tr('Пароли не совпадают')); return }
+    await signIn()
   }
 
   if (done) {
@@ -111,6 +102,7 @@ export function LocalAuth({ notice, onSignedIn }: { notice?: string; onSignedIn:
       </div>
     )
   }
+  if (codeStep) return <CodeStep busy={busy} error={error} onCode={signIn} onBack={() => { setCodeStep(false); switchTo(mode) }} />
 
   return (
     <div className="auth">
@@ -390,6 +382,7 @@ export function AccountSettings({ user, onUser, onChangePassword, onSignedOut }:
       <SetRow anchor="password" title={tr('Пароль')}>
         <button className="btn" onClick={onChangePassword}><Icon name="lock" />{tr('Сменить пароль')}</button>
       </SetRow>
+      <TwoFactorRow user={user} onUser={onUser} />
       {!local && <SetRow anchor="logout-all" title={tr('Выйти на всех устройствах')} info={HELP.logoutAll}>
         <button className="btn danger" onClick={everywhere}><Icon name="logout" />{tr('Выйти везде')}</button>
       </SetRow>}
