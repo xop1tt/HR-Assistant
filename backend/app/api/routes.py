@@ -5,6 +5,7 @@ from functools import lru_cache
 from typing import Annotated, Any
 from urllib.parse import quote
 
+from anyio import CapacityLimiter, to_thread
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
 from fastapi.responses import Response
 from sqlalchemy import select
@@ -15,6 +16,7 @@ from .. import jobs
 from ..ai.base import ProviderError
 from ..audit import audit
 from ..config import get_settings
+from ..db import is_postgres
 from ..i18n import tr
 from ..models import Analysis, AuditEvent, Candidate, Requirement, Vacancy
 from ..services import ai_settings
@@ -46,13 +48,18 @@ def _candidate(db: Session, org: str, candidate_id: str) -> Candidate:
     return c
 
 
-async def _without_db[T](c: Ctx, work: Callable[..., T], *args: Any) -> T:
+# Поиск имён — чистая работа процессора на Python: больше двух сразу общей скорости не дают, а остальные запросы
+# ждут своей очереди к интерпретатору тем дольше, чем больше потоков считают одновременно.
+_NAMES_AT_ONCE = CapacityLimiter(2)
+
+
+async def _without_db[T](c: Ctx, work: Callable[..., T], *args: Any, limiter: CapacityLimiter | None = None) -> T:
     """Долгая работа в пуле потоков; соединение с базой на это время возвращается в пул (commit). Их всего 15,
     а поиск имён и OCR идут от секунд до минут: столько одновременных загрузок останавливали бы всех остальных.
     Обратно соединение берём тоже в пуле потоков: ожидание свободного в цикле событий остановило бы весь сервер."""
     c.db.commit()
     try:
-        return await run_in_threadpool(work, *args)
+        return await to_thread.run_sync(work, *args, limiter=limiter)
     finally:
         await run_in_threadpool(c.db.connection)
 
@@ -210,11 +217,12 @@ def delete_vacancy(vacancy_id: str, c: Annotated[Ctx, Depends(admin_ctx)]):
     return Response(status_code=204)
 
 
-def _drop_late(c: Ctx, vacancy_id: str, created: list[Candidate], errors: list[s.UploadError]) -> list[Candidate]:
+async def _drop_late(c: Ctx, vacancy_id: str, created: list[Candidate], errors: list[s.UploadError]) -> list[Candidate]:
     """Пока разбирались файлы, ту же пачку могла записать вторая загрузка (двойное нажатие): сверяемся ещё раз.
-    Две записи в одну вакансию ждут друг друга: в SQLite пишет кто-то один и до commit здесь нет await, а в PostgreSQL,
+    Две записи в одну вакансию ждут друг друга: в SQLite пишет кто-то один и после сверки до commit нет await, а в PostgreSQL,
     где процессов сервера может быть несколько, вакансия запирается до commit (вставке кандидатов из других мест это не мешает)."""
-    c.db.execute(select(Vacancy.id).where(Vacancy.id == vacancy_id).with_for_update(key_share=True))
+    if is_postgres(c.db):  # ждать чужую запись — в пуле потоков: в цикле событий ожидание остановило бы весь сервер
+        await run_in_threadpool(c.db.execute, select(Vacancy.id).where(Vacancy.id == vacancy_id).with_for_update(key_share=True))
     known = set(c.db.scalars(select(Candidate.text_hash).where(
         Candidate.organization_id == c.org, Candidate.vacancy_id == vacancy_id,
         Candidate.text_hash.in_([x.text_hash for x in created]))))
@@ -281,7 +289,7 @@ async def upload_candidates(vacancy_id: str, background: BackgroundTasks, files:
             who = dup.display_name or dup.file_name
             errors.append(s.UploadError(file_name=name, error=f"Это резюме уже загружено ({who})"))
             continue
-        anon = await _without_db(c, anonymize, text)
+        anon = await _without_db(c, anonymize, text, limiter=_NAMES_AT_ONCE)
         key = f"{c.org}/{v.id}/{uuid.uuid4().hex}"
         await _without_db(c, storage.put, key, data, content_type)
         # Длины по схеме таблицы: имя из метки «ФИО:» и content_type присылает загружающий,
@@ -294,7 +302,7 @@ async def upload_candidates(vacancy_id: str, background: BackgroundTasks, files:
     # Запись — одной короткой транзакцией после разбора всех файлов: в SQLite она запирает базу. Начатая раньше,
     # она на всё время разбора (сканы — минуты) не давала бы сохранить решение, а вторая загрузка, ожидая
     # замок в цикле событий, останавливала бы весь сервер: освободить замок первой было бы некому.
-    late = _drop_late(c, v.id, created, errors)
+    late = await _drop_late(c, v.id, created, errors)
     c.db.add_all(created)
     c.db.flush()
     queued = [jobs.enqueue(c.db, c.org, "analyze_candidate", {"candidate_id": x.id, "user_id": c.user.id}) for x in created]
@@ -303,7 +311,8 @@ async def upload_candidates(vacancy_id: str, background: BackgroundTasks, files:
     jobs.dispatch(background, queued)
     for x in late:
         await run_in_threadpool(delete_file, x.storage_key)
-    return s.UploadOut(candidates=[_cand_out(x) for x in created], errors=errors)
+    # _cand_out дочитывает анализы из базы, а соединение после commit уже отдано: брать его снова — тоже не в цикле событий.
+    return s.UploadOut(candidates=await run_in_threadpool(lambda: [_cand_out(x) for x in created]), errors=errors)
 
 
 @router.get("/vacancies/{vacancy_id}/candidates", response_model=list[s.CandidateOut])

@@ -30,6 +30,10 @@ def resume(n: int) -> bytes:
 class Recruiter(HttpUser):
     wait_time = between(0.5, 1.5)
 
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.vacancy, self.candidates = "", []
+
     def on_start(self) -> None:
         self.client.headers["X-Requested-With"] = "hra"
         email = f"load-{uuid.uuid4().hex}@example.com"
