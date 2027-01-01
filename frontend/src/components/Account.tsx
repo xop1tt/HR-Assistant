@@ -57,13 +57,14 @@ export function RecoveryCode({ code, login, doneLabel, onDone, onSaved }: {
 }
 
 // ---------- Вход на этом компьютере ----------
+type LocalMode = 'login' | 'recover'
+interface LocalForm { login: string; password: string; repeat: string; code: string; remember: boolean }
+const EMPTY: LocalForm = { login: '', password: '', repeat: '', code: '', remember: false }
+
 export function LocalAuth({ notice, onSignedIn }: { notice?: string; onSignedIn: (u: User) => void }) {
-  const [mode, setMode] = useState<'login' | 'recover'>('login')
-  const [login, setLogin] = useState('')
-  const [password, setPassword] = useState('')
-  const [remember, setRemember] = useState(false)
-  const [code, setCode] = useState('')
-  const [repeat, setRepeat] = useState('')
+  const [mode, setMode] = useState<LocalMode>('login')
+  const [form, setForm] = useState(EMPTY)
+  const change = (patch: Partial<LocalForm>) => setForm((f) => ({ ...f, ...patch }))
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState<{ code: string; user: User } | null>(null)
@@ -72,8 +73,9 @@ export function LocalAuth({ notice, onSignedIn }: { notice?: string; onSignedIn:
   // Разрешение задать новый пароль после Windows Hello.
   const [hello, setHello] = useState('')
 
-  const switchTo = (m: 'login' | 'recover') => { setMode(m); setError(''); setPassword(''); setRepeat('') }
+  const switchTo = (m: LocalMode) => { setMode(m); setError(''); change({ password: '', repeat: '' }) }
   const signIn = async (second = '') => {
+    const { login, password, remember, code } = form
     setBusy(true); setError('')
     try {
       if (mode === 'login') onSignedIn(await api.login(login.trim(), password, remember, second))
@@ -90,21 +92,11 @@ export function LocalAuth({ notice, onSignedIn }: { notice?: string; onSignedIn:
   }
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (mode === 'recover' && password !== repeat) { setError(tr('Пароли не совпадают')); return }
+    if (mode === 'recover' && form.password !== form.repeat) { setError(tr('Пароли не совпадают')); return }
     await signIn()
   }
 
-  if (done) {
-    return (
-      <div className="auth">
-        <div className="auth-card stack">
-          <div><div className="brand">{tr('AI-ассистент рекрутера')}</div><h1>{tr('Пароль изменён')}</h1></div>
-          <p className="muted" style={{ margin: 0 }}>{tr('Старый код восстановления больше не действует. Вот новый:')}</p>
-          <RecoveryCode code={done.code} login={done.user.email} doneLabel={tr('Продолжить работу')} onDone={() => onSignedIn(done.user)} />
-        </div>
-      </div>
-    )
-  }
+  if (done) return <PasswordChanged code={done.code} user={done.user} onDone={() => onSignedIn(done.user)} />
   if (hello) {
     return <HelloReset token={hello} onDone={(r) => setDone({ code: r.recovery_code, user: r.user })} onBack={() => { setHello(''); switchTo('login') }} />
   }
@@ -119,23 +111,7 @@ export function LocalAuth({ notice, onSignedIn }: { notice?: string; onSignedIn:
           {mode === 'recover' && <p className="muted" style={{ margin: '6px 0 0' }}>{tr('Нужен код восстановления, который программа показала при настройке учётной записи.')}</p>}
         </div>
         {notice && mode === 'login' && <p className="notice n-warn" role="status">{notice}</p>}
-        <label className="field">{tr('Логин')}
-          <input required value={login} onChange={(e) => setLogin(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} />
-        </label>
-        {mode === 'recover' && <label className="field">{tr('Код восстановления')}
-          <input required value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" spellCheck={false} placeholder="XXXXX-XXXXX-XXXXX-XXXXX" />
-        </label>}
-        <label className="field">{mode === 'login' ? tr('Пароль') : tr('Новый пароль')}
-          <input type="password" required value={password} onChange={(e) => setPassword(e.target.value)}
-            autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={mode === 'recover' ? 10 : undefined} />
-          {mode === 'recover' && <span className="muted small">{PW_HINT}</span>}
-        </label>
-        {mode === 'recover' && <label className="field">{tr('Повторите новый пароль')}
-          <input type="password" required value={repeat} onChange={(e) => setRepeat(e.target.value)} autoComplete="new-password" />
-        </label>}
-        {mode === 'login' && <label className="check" title={tr('Пароль не будет спрашиваться при запуске программы 30 дней')}>
-          <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />{tr('Запомнить меня на этом компьютере')}
-        </label>}
+        <LocalFields mode={mode} form={form} onChange={change} />
         {error && <p className="error-box" role="alert">{error}</p>}
         <button type="submit" className="btn primary" disabled={busy}>{busy ? tr('Подождите…') : mode === 'login' ? tr('Войти') : tr('Сменить пароль и войти')}</button>
         {mode === 'recover' && <HelloButton onPassed={setHello} />}
@@ -146,6 +122,45 @@ export function LocalAuth({ notice, onSignedIn }: { notice?: string; onSignedIn:
         </div>
         {mode === 'login' && <LangSwitch />}
       </form>
+    </div>
+  )
+}
+
+// Поля входа или восстановления: логин и пароль есть в обоих случаях.
+function LocalFields({ mode, form, onChange }: { mode: LocalMode; form: LocalForm; onChange: (patch: Partial<LocalForm>) => void }) {
+  const recover = mode === 'recover'
+  return (
+    <>
+      <label className="field">{tr('Логин')}
+        <input required value={form.login} onChange={(e) => onChange({ login: e.target.value })} autoComplete="username" autoCapitalize="none" spellCheck={false} />
+      </label>
+      {recover && <label className="field">{tr('Код восстановления')}
+        <input required value={form.code} onChange={(e) => onChange({ code: e.target.value })} autoComplete="off" spellCheck={false} placeholder="XXXXX-XXXXX-XXXXX-XXXXX" />
+      </label>}
+      <label className="field">{recover ? tr('Новый пароль') : tr('Пароль')}
+        <input type="password" required value={form.password} onChange={(e) => onChange({ password: e.target.value })}
+          autoComplete={recover ? 'new-password' : 'current-password'} minLength={recover ? 10 : undefined} />
+        {recover && <span className="muted small">{PW_HINT}</span>}
+      </label>
+      {recover && <label className="field">{tr('Повторите новый пароль')}
+        <input type="password" required value={form.repeat} onChange={(e) => onChange({ repeat: e.target.value })} autoComplete="new-password" />
+      </label>}
+      {!recover && <label className="check" title={tr('Пароль не будет спрашиваться при запуске программы 30 дней')}>
+        <input type="checkbox" checked={form.remember} onChange={(e) => onChange({ remember: e.target.checked })} />{tr('Запомнить меня на этом компьютере')}
+      </label>}
+    </>
+  )
+}
+
+// Пароль сменили: прежний код восстановления больше не действует, показываем новый.
+function PasswordChanged({ code, user, onDone }: { code: string; user: User; onDone: () => void }) {
+  return (
+    <div className="auth">
+      <div className="auth-card stack">
+        <div><div className="brand">{tr('AI-ассистент рекрутера')}</div><h1>{tr('Пароль изменён')}</h1></div>
+        <p className="muted" style={{ margin: 0 }}>{tr('Старый код восстановления больше не действует. Вот новый:')}</p>
+        <RecoveryCode code={code} login={user.email} doneLabel={tr('Продолжить работу')} onDone={onDone} />
+      </div>
     </div>
   )
 }
@@ -196,38 +211,31 @@ function AvatarPicker({ user, onUser, buttonsOnly }: { user: User; onUser: (u: U
 // ---------- Мастер первого запуска ----------
 const STEPS = [tr('Начало'), tr('Учётная запись'), tr('Код восстановления'), tr('Фото'), tr('ИИ')]
 
+const AI_STEP = STEPS.length - 1
+interface AccountForm { name: string; login: string; password: string; repeat: string }
+
 export function FirstRun({ user, onDone }: { user: User; onDone: (u: User, openAi: boolean) => void }) {
   const [step, setStep] = useState(0)
   const [me, setMe] = useState(user)
-  const [name, setName] = useState(['Владелец', 'Owner'].includes(user.name) ? '' : user.name)
-  const [login, setLogin] = useState('')
-  const [password, setPassword] = useState('')
-  const [repeat, setRepeat] = useState('')
+  const [form, setForm] = useState({ name: ['Владелец', 'Owner'].includes(user.name) ? '' : user.name, login: '', password: '', repeat: '' })
+  const change = (patch: Partial<AccountForm>) => setForm((f) => ({ ...f, ...patch }))
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [ai, setAi] = useState<boolean | null>(null)
+  const ai = useAiStep(step === AI_STEP)
   const [codeSaved, setCodeSaved] = useState(false)
-  const [catalog, setCatalog] = useState<AICatalog | null>(null)
-  // Только что подключили провайдера в мастере: показываем «Готово» и даём начать работу.
-  const [connected, setConnected] = useState('')
-  useEffect(() => {
-    if (step !== 4 || ai !== null) return
-    api.aiStatus().then((s) => setAi(Object.keys(s.roles).length > 0)).catch(() => setAi(false))
-    api.aiCatalog().then(setCatalog).catch(() => setCatalog(null))
-  }, [step, ai])
 
   const createAccount = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (password !== repeat) { setError(tr('Пароли не совпадают')); return }
+    if (form.password !== form.repeat) { setError(tr('Пароли не совпадают')); return }
     setBusy(true); setError('')
     try {
-      const result = await api.localSetup({ login: login.trim(), name: name.trim(), password })
-      setMe(result.user); setCode(result.recovery_code); setPassword(''); setRepeat(''); setStep(2)
+      const result = await api.localSetup({ login: form.login.trim(), name: form.name.trim(), password: form.password })
+      setMe(result.user); setCode(result.recovery_code); change({ password: '', repeat: '' }); setStep(2)
     } catch (err) { setError((err as Error).message) } finally { setBusy(false) }
   }
   // До создания учётной записи можно вернуться назад; после — нет: код уже выдан.
-  const canBack = step === 1 || step === 4
+  const canBack = step === 1 || step === AI_STEP
 
   return (
     <div className="auth">
@@ -236,45 +244,10 @@ export function FirstRun({ user, onDone }: { user: User; onDone: (u: User, openA
           <h1>{tr('Настройка программы')}</h1>
           <span className="muted small">{tr`Шаг ${step + 1} из ${STEPS.length}`}</span>
         </header>
-        <ol className="steps" aria-label={tr('Шаги')}>
-          {STEPS.map((s, i) => (
-            <li key={s} className={i === step ? 'on' : i < step ? 'done' : ''} aria-current={i === step ? 'step' : undefined}>
-              <span className="num">{i < step ? <Icon name="check" /> : i + 1}</span>{s}
-            </li>
-          ))}
-        </ol>
+        <StepList step={step} />
         <div className="wizard-body">
-          {step === 0 && <div className="stack">
-            <div className="row between"><h2 style={{ margin: 0 }}>{tr('Добро пожаловать')}</h2><LangSwitch /></div>
-            <p style={{ margin: 0 }}>{tr('Программа помогает разбирать отклики: сравнивает резюме с требованиями вакансии, показывает, на чём основана оценка, и оставляет решение за вами.')}</p>
-            <ul className="first-run-list">
-              <li><b>{tr('Данные остаются на этом компьютере.')}</b> {tr('Резюме, вакансии и решения хранятся здесь; в модель ИИ уходит только обезличенный текст.')}</li>
-              <li><b>{tr('Вход по логину и паролю.')}</b> {tr('Сейчас создадим учётную запись, чтобы никто другой за этим компьютером не открыл ваши данные.')}</li>
-              <li><b>{tr('Модель ИИ подключается отдельно.')}</b> {tr('Без неё резюме загружаются, но не оцениваются — программа скажет об этом прямо.')}</li>
-            </ul>
-            <p className="muted small" style={{ margin: 0 }}>{tr('Настройка займёт пару минут. Всё, кроме учётной записи, можно изменить позже в «Настройках».')}</p>
-          </div>}
-
-          {step === 1 && <form id="account-form" className="stack" onSubmit={createAccount}>
-            <h2 style={{ margin: 0 }}>{tr('Учётная запись')}</h2>
-            <label className="field">{tr('Ваше имя')}
-              <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" placeholder={tr('Например, Анна Смирнова')} />
-              <span className="muted small">{tr('Видно в меню слева и в журнале действий.')}</span>
-            </label>
-            <label className="field">{tr('Логин')}
-              <input required value={login} onChange={(e) => setLogin(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} minLength={3} maxLength={64} />
-              <span className="muted small">{tr`${LOGIN_HINT} Регистр не важен.`}</span>
-            </label>
-            <label className="field">{tr('Пароль')}
-              <input type="password" required minLength={10} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
-              <span className="muted small">{rulesText(user.password_rules)}</span>
-            </label>
-            <label className="field">{tr('Повторите пароль')}
-              <input type="password" required value={repeat} onChange={(e) => setRepeat(e.target.value)} autoComplete="new-password" />
-            </label>
-            {error && <p className="error-box" role="alert">{error}</p>}
-          </form>}
-
+          {step === 0 && <Welcome />}
+          {step === 1 && <AccountStep form={form} onChange={change} rules={user.password_rules} error={error} onSubmit={createAccount} />}
           {step === 2 && <div className="stack">
             <h2 style={{ margin: 0 }}>{tr('Код восстановления')}</h2>
             <RecoveryCode code={code} login={me.email} onSaved={setCodeSaved} />
@@ -286,36 +259,117 @@ export function FirstRun({ user, onDone }: { user: User; onDone: (u: User, openA
             <AvatarPicker user={me} onUser={setMe} />
           </div>}
 
-          {step === 4 && <div className="stack">
-            <h2 style={{ margin: 0 }}>{tr('Подключите ИИ')}</h2>
-            {ai === null ? <p className="muted" style={{ margin: 0 }}>{tr('Проверяю…')}</p>
-              : ai ? <p className={connected ? 'ok-box' : 'notice n-info'} style={{ margin: 0 }}>{connected
-                ? connected
-                : tr('ИИ уже подключён: резюме будут оцениваться сразу после загрузки.')}</p>
-                : <>
-                  <p style={{ margin: 0 }}>{tr('ИИ читает резюме и сравнивает их с вакансией. Выберите провайдера и вставьте ключ с его сайта — программа проверит ключ и всё настроит сама. Ключ хранится на этом компьютере в зашифрованном виде.')}</p>
-                  {catalog
-                    ? <ConnectFlow catalog={catalog} onConnected={(r) => { setConnected(r.message); setAi(true) }} />
-                    : <p className="muted" style={{ margin: 0 }}>{tr('Загружаю список провайдеров…')}</p>}
-                  <p className="muted small" style={{ margin: 0 }}>{tr('Можно и позже, в «Настройки → ИИ». Пока ИИ не подключён, резюме загружаются, но не оцениваются.')}</p>
-                </>}
-          </div>}
+          {step === AI_STEP && <ConnectStep ai={ai} />}
         </div>
         <footer className="wizard-foot">
           {canBack && <button type="button" className="btn" disabled={busy} onClick={() => { setError(''); setStep(step - 1) }}>{tr('Назад')}</button>}
           <span style={{ flex: 1 }} />
-          {step === 0 && <button className="btn primary" onClick={() => setStep(1)}>{tr('Начать')}</button>}
-          {step === 1 && <button type="submit" className="btn primary" form="account-form" disabled={busy}>{busy ? tr('Создаю…') : tr('Создать учётную запись')}</button>}
-          {step === 2 && <button className="btn primary" disabled={!codeSaved} title={codeSaved ? undefined : tr('Сначала сохраните код и отметьте это')}
-            onClick={() => setStep(3)}>{tr('Дальше')}</button>}
-          {step === 3 && <button className="btn primary" onClick={() => setStep(4)}>{me.avatar_version ? tr('Дальше') : tr('Пропустить')}</button>}
-          {step === 4 && (ai
-            ? <button className="btn primary" onClick={() => onDone(me, false)}>{tr('Начать работу')}</button>
-            : <button className="btn" disabled={ai === null} onClick={() => onDone(me, false)}>{tr('Пропустить, подключу позже')}</button>)}
+          <NextButton step={step} busy={busy} codeSaved={codeSaved} hasPhoto={Boolean(me.avatar_version)} ai={ai.ready} onNext={() => setStep(step + 1)} onDone={() => onDone(me, false)} />
         </footer>
       </div>
     </div>
   )
+}
+
+// Часть мастера про ИИ: подключён ли он уже, список провайдеров и ответ только что подключённого.
+// Живёт в самом мастере: шаг можно закрыть кнопкой «Назад» и открыть снова.
+function useAiStep(open: boolean) {
+  const [ready, setReady] = useState<boolean | null>(null)
+  const [catalog, setCatalog] = useState<AICatalog | null>(null)
+  const [connected, setConnected] = useState('')
+  useEffect(() => {
+    if (!open || ready !== null) return
+    api.aiStatus().then((s) => setReady(Object.keys(s.roles).length > 0)).catch(() => setReady(false))
+    api.aiCatalog().then(setCatalog).catch(() => setCatalog(null))
+  }, [open, ready])
+  return { ready, catalog, connected, onConnected: (r: { message: string }) => { setConnected(r.message); setReady(true) } }
+}
+
+function StepList({ step }: { step: number }) {
+  return (
+    <ol className="steps" aria-label={tr('Шаги')}>
+      {STEPS.map((s, i) => (
+        <li key={s} className={i === step ? 'on' : i < step ? 'done' : ''} aria-current={i === step ? 'step' : undefined}>
+          <span className="num">{i < step ? <Icon name="check" /> : i + 1}</span>{s}
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+function Welcome() {
+  return (
+    <div className="stack">
+      <div className="row between"><h2 style={{ margin: 0 }}>{tr('Добро пожаловать')}</h2><LangSwitch /></div>
+      <p style={{ margin: 0 }}>{tr('Программа помогает разбирать отклики: сравнивает резюме с требованиями вакансии, показывает, на чём основана оценка, и оставляет решение за вами.')}</p>
+      <ul className="first-run-list">
+        <li><b>{tr('Данные остаются на этом компьютере.')}</b> {tr('Резюме, вакансии и решения хранятся здесь; в модель ИИ уходит только обезличенный текст.')}</li>
+        <li><b>{tr('Вход по логину и паролю.')}</b> {tr('Сейчас создадим учётную запись, чтобы никто другой за этим компьютером не открыл ваши данные.')}</li>
+        <li><b>{tr('Модель ИИ подключается отдельно.')}</b> {tr('Без неё резюме загружаются, но не оцениваются — программа скажет об этом прямо.')}</li>
+      </ul>
+      <p className="muted small" style={{ margin: 0 }}>{tr('Настройка займёт пару минут. Всё, кроме учётной записи, можно изменить позже в «Настройках».')}</p>
+    </div>
+  )
+}
+
+function AccountStep({ form, onChange, rules, error, onSubmit }: {
+  form: AccountForm; onChange: (patch: Partial<AccountForm>) => void; rules?: string; error: string; onSubmit: (e: React.FormEvent) => void
+}) {
+  return (
+    <form id="account-form" className="stack" onSubmit={onSubmit}>
+      <h2 style={{ margin: 0 }}>{tr('Учётная запись')}</h2>
+      <label className="field">{tr('Ваше имя')}
+        <input value={form.name} onChange={(e) => onChange({ name: e.target.value })} autoComplete="name" placeholder={tr('Например, Анна Смирнова')} />
+        <span className="muted small">{tr('Видно в меню слева и в журнале действий.')}</span>
+      </label>
+      <label className="field">{tr('Логин')}
+        <input required value={form.login} onChange={(e) => onChange({ login: e.target.value })} autoComplete="username" autoCapitalize="none" spellCheck={false} minLength={3} maxLength={64} />
+        <span className="muted small">{tr`${LOGIN_HINT} Регистр не важен.`}</span>
+      </label>
+      <label className="field">{tr('Пароль')}
+        <input type="password" required minLength={10} value={form.password} onChange={(e) => onChange({ password: e.target.value })} autoComplete="new-password" />
+        <span className="muted small">{rulesText(rules)}</span>
+      </label>
+      <label className="field">{tr('Повторите пароль')}
+        <input type="password" required value={form.repeat} onChange={(e) => onChange({ repeat: e.target.value })} autoComplete="new-password" />
+      </label>
+      {error && <p className="error-box" role="alert">{error}</p>}
+    </form>
+  )
+}
+
+function ConnectStep({ ai: { ready, catalog, connected, onConnected } }: { ai: ReturnType<typeof useAiStep> }) {
+  return (
+    <div className="stack">
+      <h2 style={{ margin: 0 }}>{tr('Подключите ИИ')}</h2>
+      {ready === null ? <p className="muted" style={{ margin: 0 }}>{tr('Проверяю…')}</p>
+        : ready ? <p className={connected ? 'ok-box' : 'notice n-info'} style={{ margin: 0 }}>{connected
+          ? connected
+          : tr('ИИ уже подключён: резюме будут оцениваться сразу после загрузки.')}</p>
+          : <>
+            <p style={{ margin: 0 }}>{tr('ИИ читает резюме и сравнивает их с вакансией. Выберите провайдера и вставьте ключ с его сайта — программа проверит ключ и всё настроит сама. Ключ хранится на этом компьютере в зашифрованном виде.')}</p>
+            {catalog
+              ? <ConnectFlow catalog={catalog} onConnected={onConnected} />
+              : <p className="muted" style={{ margin: 0 }}>{tr('Загружаю список провайдеров…')}</p>}
+            <p className="muted small" style={{ margin: 0 }}>{tr('Можно и позже, в «Настройки → ИИ». Пока ИИ не подключён, резюме загружаются, но не оцениваются.')}</p>
+          </>}
+    </div>
+  )
+}
+
+// Главная кнопка внизу: у каждого шага своя.
+function NextButton({ step, busy, codeSaved, hasPhoto, ai, onNext, onDone }: {
+  step: number; busy: boolean; codeSaved: boolean; hasPhoto: boolean; ai: boolean | null; onNext: () => void; onDone: () => void
+}) {
+  switch (step) {
+    case 0: return <button className="btn primary" onClick={onNext}>{tr('Начать')}</button>
+    case 1: return <button type="submit" className="btn primary" form="account-form" disabled={busy}>{busy ? tr('Создаю…') : tr('Создать учётную запись')}</button>
+    case 2: return <button className="btn primary" disabled={!codeSaved} title={codeSaved ? undefined : tr('Сначала сохраните код и отметьте это')} onClick={onNext}>{tr('Дальше')}</button>
+    case 3: return <button className="btn primary" onClick={onNext}>{hasPhoto ? tr('Дальше') : tr('Пропустить')}</button>
+    default: return ai
+      ? <button className="btn primary" onClick={onDone}>{tr('Начать работу')}</button>
+      : <button className="btn" disabled={ai === null} onClick={onDone}>{tr('Пропустить, подключу позже')}</button>
+  }
 }
 
 // ---------- Настройки → Учётная запись ----------

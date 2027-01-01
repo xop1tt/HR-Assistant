@@ -94,6 +94,7 @@ describe('новый пароль по ссылке', () => {
     await heading('Новый пароль')
     await fill(user)
     await heading(/Анна/)
+    expect(server.sent('POST /auth/reset')).toEqual({ token: 'tok-456', new_password: PASSWORD })
   })
   it('старая ссылка ведёт ко входу, отказ в пароле виден', async () => {
     server.on('POST /auth/reset', () => reply(422, 'Пароль слишком простой'))

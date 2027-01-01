@@ -31,14 +31,22 @@ def available() -> bool:
     return bool(get_settings().smtp_host.strip() and "@" in sender() and public_url())
 
 
+def _tls() -> ssl.SSLContext:
+    """Сертификат почтового сервера и его имя проверяются всегда: настройки, чтобы это выключить, нет."""
+    context = ssl.create_default_context()
+    context.check_hostname = True
+    context.verify_mode = ssl.CERT_REQUIRED
+    return context
+
+
 def _connect(s: Settings) -> smtplib.SMTP:
     host = s.smtp_host.strip()
     if s.smtp_security == "ssl":
-        return smtplib.SMTP_SSL(host, s.smtp_port, timeout=TIMEOUT, context=ssl.create_default_context())
+        return smtplib.SMTP_SSL(host, s.smtp_port, timeout=TIMEOUT, context=_tls())
     server = smtplib.SMTP(host, s.smtp_port, timeout=TIMEOUT)
     if s.smtp_security == "starttls":
         # Сервер не предложил шифрование — исключение: пароль от почты открытым текстом не уйдёт.
-        server.starttls(context=ssl.create_default_context())
+        server.starttls(context=_tls())
     return server
 
 

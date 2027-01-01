@@ -1,6 +1,7 @@
 """«Не могу войти»: письмо, заявка владельцу, одноразовая ссылка, консоль, Windows Hello — и попытки этим злоупотребить."""
 import re
 import socketserver
+import ssl
 import threading
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -323,9 +324,13 @@ def test_letter_goes_through_a_real_connection(monkeypatch):
 def test_mail_password_goes_only_over_encryption(monkeypatch, security):
     steps = []
 
+    def seen(context):
+        checked = context.check_hostname and context.verify_mode == ssl.CERT_REQUIRED
+        return "encrypted" if checked else "unchecked"
+
     class Fake:
         def __init__(self, *_a, context=None, **_k):
-            steps.append("encrypted" if context else "plain")
+            steps.append(seen(context) if context else "plain")
 
         __enter__ = lambda self: self  # noqa: E731
 
@@ -334,7 +339,7 @@ def test_mail_password_goes_only_over_encryption(monkeypatch, security):
 
         @staticmethod
         def starttls(context):
-            steps.append("encrypted" if context.check_hostname else "unchecked")
+            steps.append(seen(context))
 
         @staticmethod
         def login(*_a):
