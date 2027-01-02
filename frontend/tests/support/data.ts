@@ -1,6 +1,6 @@
 import type { AIBudget, AICatalog, AIModels, AIProvider, AIQuickConnectOut, AISettings, AITemplate, AIUsage, AnalysisVersion, Analytics, AuditEvent, AuthConfig,
   CandidateDetail, ChatMessage, HistoryEvent, Invite, Matrix, PoolSummary, Prefs, QueueItem, Requirement, RequirementIn, ResumeSource, SecondOpinion,
-  SecurityPolicy, SourceCatalog, SourceContact, SourceSearchPage, Status, Today, TransferProgress, User, Vacancy, VacancyPoolSummary } from '../../src/types'
+  SecurityPolicy, SourceCatalog, SourceContact, SourceSearchPage, Status, Today, TransferProgress, TwoFactorStatus, User, Vacancy, VacancyPoolSummary } from '../../src/types'
 import { must } from './must'
 
 // Выдуманные данные для тестов: одна компания, две вакансии, шесть кандидатов.
@@ -8,6 +8,8 @@ export type Req = RequirementIn
 export const NOW = '2026-06-15T09:00:00Z'
 // Новый при каждом запуске: пароля, похожего на настоящий, в коде нет.
 export const PASSWORD = crypto.randomUUID()
+/** Код из приложения, который принимает поддельный сервер. */
+export const CODE = '246810'
 
 export const owner = (): User => ({
   id: 'me', email: 'anna@romashka.test', name: 'Анна Смирнова', role: 'admin', is_active: true, must_change_password: false,
@@ -196,6 +198,8 @@ export function database() {
         { id: 'h3', title: 'Старший менеджер', url: '', area: 'Москва', salary: '', experience_months: null, recent_jobs: [], updated_at: '', imported: true }],
       found: 45, page: 0, pages: 3,
     } as SourceSearchPage,
+    twoFactor: { enabled: false, enabled_at: null, backup_codes_left: 0, available: true } as TwoFactorStatus,
+    backupCodes: ['AAAAA-22222', 'BBBBB-33333'],
     transfer: { state: 'idle', server: '', error: '', vacancies: 0, vacancies_total: 0, candidates: 0, candidates_total: 0, skipped: 0 } as TransferProgress,
   }
 }

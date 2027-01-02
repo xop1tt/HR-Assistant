@@ -216,7 +216,6 @@ def test_upload_does_not_lock_the_database_while_files_are_parsed(client, fixtur
 def test_upload_returns_the_connection_while_files_are_parsed(client, fixture_text, fixture_bytes, monkeypatch):
     """Соединений с базой 15: если загрузка держит своё, пока ищет имена, полтора десятка загрузок останавливают всех."""
     from app.api import routes
-    from app.db import engine
 
     url = f"/api/vacancies/{_create_vacancy(client, fixture_text)['id']}/candidates"
     busy = []

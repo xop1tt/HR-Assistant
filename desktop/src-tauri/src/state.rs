@@ -14,7 +14,7 @@ use tauri::{menu::MenuItem, AppHandle, Emitter, Manager, Url, Wry};
 
 use crate::{
     bridge::push_to_page,
-    engine,
+    engine, hello,
     install::{mode_of, UpdateMode},
     policy,
     settings::Settings,
@@ -110,6 +110,8 @@ pub struct StateOut {
     mode: &'static str,
     /// Есть ли в установке локальный движок.
     local_available: bool,
+    /// Можно ли сменить забытый пароль через Windows Hello.
+    hello: bool,
     /// auto — обновляется сама, notify — только сообщает о новой версии, off — обновления выключены.
     update_mode: UpdateMode,
     /// Настройки, заданные политикой администратора.
@@ -153,6 +155,7 @@ pub fn snapshot(app: &AppHandle, st: &AppState) -> StateOut {
             "server"
         },
         local_available: engine::engine_dir(app).is_ok_and(|d| d.join("web").is_dir()),
+        hello: hello::SUPPORTED && st.engine.lock().unwrap().is_some(),
         update_mode: mode_of(st),
         locked: st.policy.locked(),
         managed: !st.policy.is_empty(),

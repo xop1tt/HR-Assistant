@@ -1,7 +1,7 @@
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, false, true
+from sqlalchemy import JSON, BigInteger, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, false, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -145,6 +145,19 @@ class User(Base):
     # Режим «на этом компьютере»: хэш кода восстановления пароля. Пусто — учётная запись ещё не настроена
     # (первый запуск или программа обновлена со старой версии без входа), и программа покажет мастер настройки.
     recovery_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Двухфакторный вход (app/totp.py). Ключи хранятся только зашифрованными (keystore). Включён, когда задано
+    # totp_enabled_at; totp_pending_enc — ключ, который человек ещё не подтвердил кодом из приложения.
+    totp_secret_enc: Mapped[str] = mapped_column(Text, default="", server_default="")
+    totp_pending_enc: Mapped[str] = mapped_column(Text, default="", server_default="")
+    totp_enabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Интервал последнего принятого кода: тот же код второй раз не подойдёт.
+    totp_last_step: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    # Неиспользованные резервные коды: «соль:хэш,хэш,…».
+    backup_codes: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # «Не могу войти»: заявка владельцу с экрана входа. Пусто — заявки нет.
+    access_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # В заявке сказано, что телефон с кодами и резервные коды тоже потеряны.
+    access_lost_second_step: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -163,6 +176,23 @@ class Invite(Base):
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     used_by: Mapped[str] = mapped_column(String(32), default="")
     revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class ResetLink(Base):
+    """Одноразовая ссылка для нового пароля. Таблица без RLS: по токену ищут до входа.
+    Хранится только SHA-256 токена. У человека действует одна ссылка: новая отменяет прежнюю."""
+    __tablename__ = "reset_links"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)  # sha256(token)
+    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # Откуда ссылка: email — письмо самому человеку, owner — выдал владелец, console — команда на сервере,
+    # hello — Windows Hello в программе на этом компьютере.
+    kind: Mapped[str] = mapped_column(String(16))
+    # Вместе с паролем снять второй шаг входа. Письмо этого не умеет: взломанный ящик не должен отключать защиту.
+    reset_second_step: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class AuthSession(Base):

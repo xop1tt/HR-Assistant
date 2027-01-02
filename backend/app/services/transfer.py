@@ -110,15 +110,19 @@ class Progress:
 progress = Progress()
 
 
-def push(db: Session, org: str, client: httpx.Client, email: str, password: str, p: Progress = progress) -> None:
+def push(db: Session, org: str, client: httpx.Client, email: str, password: str, p: Progress = progress,
+         code: str = "") -> None:
     """Войти на сервер и отправить все вакансии организации. client — с base_url сервера."""
     h = {"X-Requested-With": "hra"}
     try:
-        r = client.post("/api/auth/login", json={"email": email, "password": password}, headers=h)
+        r = client.post("/api/auth/login", json={"email": email, "password": password, "code": code}, headers=h)
     except httpx.HTTPError as exc:
         raise TransferError(f"Сервер не отвечает: {exc.__class__.__name__}") from exc
+    if r.status_code == 428:
+        raise TransferError("На сервере включён двухфакторный вход: впишите код из приложения-аутентификатора")
     if r.status_code == 401:
-        raise TransferError("Сервер не принял email или пароль")
+        raise TransferError("Сервер не принял код из приложения: впишите свежий" if code
+                            else "Сервер не принял email или пароль")
     if r.status_code != 200:
         raise TransferError(f"Сервер ответил ошибкой при входе ({r.status_code})")
     if r.json().get("role") != "admin":
@@ -150,7 +154,7 @@ def push(db: Session, org: str, client: httpx.Client, email: str, password: str,
             p.vacancies += 1
 
 
-def start(org: str, server_url: str, email: str, password: str) -> None:
+def start(org: str, server_url: str, email: str, password: str, code: str = "") -> None:
     """Перенос в фоне: интерфейс опрашивает progress."""
     from ..db import close_session, open_session
 
@@ -165,7 +169,7 @@ def start(org: str, server_url: str, email: str, password: str) -> None:
         db = open_session(org)
         try:
             with httpx.Client(base_url=url, timeout=60, follow_redirects=False) as client:
-                push(db, org, client, email, password)
+                push(db, org, client, email, password, progress, code)
             with progress.lock:
                 progress.state = "done"
         except TransferError as exc:

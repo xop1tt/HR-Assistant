@@ -4,6 +4,7 @@
 не нужны и наружу ничего не уходит. Настройки из backend/.env не подхватываются: рабочая папка — временная.
 """
 import os
+import secrets
 import sys
 import tempfile
 from pathlib import Path
@@ -22,6 +23,7 @@ def main() -> None:
             "HRA_STATIC_DIR": str(DIST),
             "HRA_AI_DEMO": "true",
             "HRA_ALLOW_SIGNUP": "true",
+            "HRA_SECRET_KEY": secrets.token_hex(32),  # шифрует ключи двухфакторного входа
             "HRA_COOKIE_SECURE": "false",  # адрес http://127.0.0.1
         })
         os.chdir(data)

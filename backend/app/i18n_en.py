@@ -501,4 +501,50 @@ EN: dict[str, str] = {
     "строчные, прописные буквы, цифры, прочие символы":
         "at least {} characters, letters and numbers or symbols; at least {} groups out of four: "
         "lowercase letters, uppercase letters, numbers, other symbols",
+    # ---------- Двухфакторный вход ----------
+    "Введите код из приложения-аутентификатора": "Enter the code from your authenticator app",
+    "Код не подошёл. Дождитесь в приложении следующего кода и проверьте, что время на телефоне и компьютере точное.":
+        "That code didn’t work. Wait for the next code in the app and check that the time on your phone "
+        "and computer is correct.",
+    "Слишком много неверных кодов. Подождите 15 минут.": "Too many wrong codes. Wait 15 minutes.",
+    "Слишком много неверных кодов за сутки. Попробуйте завтра.": "Too many wrong codes today. Try again tomorrow.",
+    "Код из приложения проверить нельзя: сменился ключ шифрования программы. Введите резервный код.":
+        "The app code can’t be checked: the encryption key has changed. Enter a backup code.",
+    "Двухфакторный вход не включить: на сервере не задан HRA_SECRET_KEY. Его задаёт тот, кто устанавливал сервер.":
+        "Two-factor sign-in can’t be turned on: HRA_SECRET_KEY is not set on the server. It is set by whoever "
+        "installed the server.",
+    "Сначала получите QR-код": "Get the QR code first",
+    "QR-код устарел. Начните настройку заново.": "The QR code is out of date. Start the setup again.",
+    "Двухфакторный вход не включён": "Two-factor sign-in is not turned on",
+    "Свой двухфакторный вход выключают в «Настройки → Учётная запись»":
+        "Turn off your own two-factor sign-in in Settings → Account",
+    "У этого пользователя двухфакторный вход не включён": "This user doesn’t have two-factor sign-in turned on",
+    "На сервере включён двухфакторный вход: впишите код из приложения-аутентификатора":
+        "Two-factor sign-in is on for this account: enter the code from your authenticator app",
+    "Сервер не принял код из приложения: впишите свежий": "The server didn’t accept the app code: enter a fresh one",
+    # ---------- Восстановление доступа ----------
+    "Почта на сервере не настроена. Отправьте заявку владельцу.": "Email is not set up on the server. Send a request to the owner.",
+    "Слишком много запросов с этого адреса. Подождите 15 минут.": "Too many requests from this address. Wait 15 minutes.",
+    "Время на смену пароля вышло. Подтвердите себя в Windows Hello ещё раз.":
+        "The time to change the password has run out. Confirm with Windows Hello again.",
+    "Учётная запись ещё не настроена": "The account is not set up yet",
+    "Ссылка не найдена, уже использована или истекла. Запросите новую.":
+        "This link wasn’t found, has been used or has expired. Request a new one.",
+    "Свой пароль меняют в «Настройки → Учётная запись»": "Change your own password in Settings → Account",
+    "Сначала включите этого пользователя": "Enable this user first",
+    "Новый пароль для HR Assistant": "New password for HR Assistant",
+    "Чтобы задать новый пароль, откройте ссылку. Она действует 30 минут и срабатывает один раз.":
+        "Open the link to set a new password. It is valid for 30 minutes and works once.",
+    "Если вы этого не просили, ничего не делайте: пароль останется прежним.":
+        "If you didn’t ask for this, do nothing: your password stays the same.",
+    "Сотрудник не может войти в HR Assistant": "An employee can’t sign in to HR Assistant",
+    "{} просит вернуть доступ. Убедитесь, что это действительно он, и выдайте ссылку в разделе «Пользователи».":
+        "{} is asking for access. Make sure it is really them, then issue a link in the Users section.",
+    "Пароль в HR Assistant изменён": "Your HR Assistant password was changed",
+    "Пароль вашей учётной записи сменили по ссылке для восстановления. Если это были не вы, сразу "
+    "сообщите владельцу организации.":
+        "Your account password was changed using a recovery link. If it wasn’t you, tell your organization’s "
+        "owner right away.",
+    "Проверка почты HR Assistant": "HR Assistant email check",
+    "Почта сервера HR Assistant работает.": "HR Assistant server email works.",
 }

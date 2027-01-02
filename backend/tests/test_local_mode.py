@@ -25,7 +25,8 @@ def local(app, monkeypatch):
     from app.models import User
 
     db = SessionLocal()
-    db.execute(update(User).where(User.recovery_hash.is_not(None)).values(email=LOCAL_EMAIL, recovery_hash=None))
+    db.execute(update(User).where(User.recovery_hash.is_not(None)).values(
+        email=LOCAL_EMAIL, recovery_hash=None, totp_enabled_at=None))
     db.commit()
     db.close()
 
@@ -74,7 +75,7 @@ def test_transfer_starts_in_local_mode(local, monkeypatch):
     started = []
     monkeypatch.setattr(transfer, "start", lambda *a: started.append(a))
     r = local.post("/api/transfer", json={"server_url": "https://hr.example.ru", "email": "o@x.ru", "password": "p"})
-    assert r.status_code == 200 and started[0][1:] == ("https://hr.example.ru", "o@x.ru", "p")
+    assert r.status_code == 200 and started[0][1:] == ("https://hr.example.ru", "o@x.ru", "p", "")
     assert local.get("/api/transfer").status_code == 200
     # Приглашать и принимать данные в локальном режиме нельзя.
     assert local.post("/api/admin/import", json={}).status_code == 403

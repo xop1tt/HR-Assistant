@@ -1,7 +1,8 @@
 import {
-  candidate as newCandidate, database as newDatabase, matrix as newMatrix, member as newMember, NOW, PASSWORD, poolSummary as newPoolSummary, provider as newProvider, type Req, secondOpinion as newSecondOpinion, source as newSource, vacancy as newVacancy,
+  CODE, candidate as newCandidate, database as newDatabase, matrix as newMatrix, member as newMember, NOW, PASSWORD, poolSummary as newPoolSummary, provider as newProvider, type Req, secondOpinion as newSecondOpinion, source as newSource, vacancy as newVacancy,
 } from './data'
 import { must } from './must'
+import { QR } from './qr'
 
 // Сервер программы в памяти: отвечает на те же адреса, что и настоящий, и помнит изменения.
 // Тест меняет db до запуска или переопределяет один ответ через server.on(...).
@@ -29,12 +30,20 @@ const drop = <T extends { id: string }>(list: T[], id: string | undefined) => {
 }
 const candidate = (id: string | undefined) => find(db.candidates, id)
 
+/** Второй шаг, как на сервере: без кода — 428, с неверным — 401. */
+const secondStep = (code?: string) => {
+  if (!code) return reply(428, 'Введите код из приложения-аутентификатора')
+  return code === CODE || db.backupCodes.includes(code) ? null : reply(401, 'Код не подошёл')
+}
+
 const ROUTES: Record<string, Handler> = {
   'GET /auth/config': () => db.authConfig,
   'GET /auth/me': () => db.user ?? reply(401, 'Войдите в программу'),
   'POST /auth/login': (c) => {
-    const { password } = c.body as { password: string }
+    const { password, code } = c.body as { password: string; code?: string }
     if (password !== PASSWORD) return reply(401, 'Неверный логин или пароль')
+    const refused = db.owner.two_factor && secondStep(code)
+    if (refused) return refused
     db.user = db.owner
     return db.user
   },
@@ -53,7 +62,38 @@ const ROUTES: Record<string, Handler> = {
     db.user = { ...must(db.user), email: body.login, name: body.name, setup_required: false }
     return { recovery_code: 'AAAAA-BBBBB-CCCCC-DDDDD', user: db.user }
   },
-  'POST /auth/recover': () => { db.user = db.owner; return { recovery_code: 'NEW11-NEW22-NEW33-NEW44', user: db.owner } },
+  'GET /auth/2fa': () => db.twoFactor,
+  'POST /auth/2fa/setup': () => ({ secret: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567', uri: 'otpauth://totp/x', qr: QR }),
+  'POST /auth/2fa/enable': (c) => {
+    if ((c.body as { code: string }).code !== CODE) return reply(400, 'Код не подошёл')
+    db.twoFactor = { ...db.twoFactor, enabled: true, enabled_at: NOW, backup_codes_left: 10 }
+    return { backup_codes: db.backupCodes }
+  },
+  'POST /auth/2fa/disable': () => { db.twoFactor = { ...db.twoFactor, enabled: false, enabled_at: null, backup_codes_left: 0 }; return db.twoFactor },
+  'POST /auth/2fa/backup-codes': () => { db.twoFactor = { ...db.twoFactor, backup_codes_left: 10 }; return { backup_codes: ['NEWNE-WNEWN'] } },
+  'POST /auth/forgot': () => reply(202, { ok: true }),
+  'POST /auth/reset-info': () => ({ email: 'anna@romashka.test', organization_name: 'Ромашка', password_rules: 'не короче 12 символов', second_step: Boolean(db.owner.two_factor) }),
+  'POST /auth/reset': (c) => {
+    const refused = db.owner.two_factor && secondStep((c.body as { code?: string }).code)
+    if (refused) return refused
+    db.user = db.owner
+    return db.user
+  },
+  'POST /users/:id/reset-link': (_, p) => { Object.assign(find(db.users, p.id), { access_requested_at: null }); return { token: 'tok-456', expires_at: NOW } },
+  'DELETE /users/:id/access-request': (_, p) => { Object.assign(find(db.users, p.id), { access_requested_at: null }); return reply(204) },
+  'POST /users/:id/2fa/reset': (_, p) => Object.assign(find(db.users, p.id), { two_factor: false, active_sessions: 0 }),
+  'POST /auth/recover': (c) => {
+    const refused = db.owner.two_factor && secondStep((c.body as { code?: string }).code)
+    if (refused) return refused
+    db.user = db.owner; return { recovery_code: 'NEW11-NEW22-NEW33-NEW44', user: db.owner }
+  },
+  'POST /auth/local/reset': (c) => {
+    const body = c.body as { code?: string; drop_second_step: boolean }
+    const refused = db.owner.two_factor && !body.drop_second_step && secondStep(body.code)
+    if (refused) return refused
+    db.user = { ...db.owner, two_factor: db.owner.two_factor && !body.drop_second_step }
+    return { recovery_code: 'NEW11-NEW22-NEW33-NEW44', user: db.user }
+  },
   'POST /auth/recovery-code': () => ({ recovery_code: 'EEEEE-FFFFF-GGGGG-HHHHH', user: db.user }),
   'POST /auth/invite-info': () => ({ organization_name: 'Ромашка', role: 'recruiter', email: '', expires_at: NOW }),
   'POST /auth/invite-accept': (c) => { const body = c.body as { email: string }; db.user = { ...db.owner, role: 'recruiter', email: body.email }; return db.user },

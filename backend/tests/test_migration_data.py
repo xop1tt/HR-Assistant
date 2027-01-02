@@ -7,11 +7,11 @@ import json
 import uuid
 from datetime import UTC, datetime
 
-import alembic.command
-import alembic.script
 import pytest
 from sqlalchemy import JSON, Boolean, DateTime, MetaData, create_engine, func, inspect, make_url, select, table, text
 
+import alembic.command
+import alembic.script
 from app.config import get_settings
 from app.db import engine
 from app.migrations import alembic_config, upgrade_db

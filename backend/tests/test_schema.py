@@ -1,8 +1,8 @@
 """Схема БД: изоляция организаций с первого дня и совпадение миграций с моделями."""
-from alembic.autogenerate import compare_metadata
-from alembic.migration import MigrationContext
 from sqlalchemy import inspect
 
+from alembic.autogenerate import compare_metadata
+from alembic.migration import MigrationContext
 from app.db import Base, engine
 
 # Единственная таблица без organization_id — сам справочник организаций.

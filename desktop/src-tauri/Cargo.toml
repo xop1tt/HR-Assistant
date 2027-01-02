@@ -32,6 +32,9 @@ getrandom = "0.4"
 # Политика администратора в реестре (HKLM/HKCU\SOFTWARE\Policies\HR Assistant). Уже есть в дереве зависимостей.
 [target.'cfg(windows)'.dependencies]
 windows-registry = "0.101"
+# Windows Hello: новый пароль вместо забытого (hello.rs). Версии — те же, что у tauri.
+windows = { version = "0.62", features = ["Security_Credentials_UI", "Win32_Foundation", "Win32_System_WinRT"] }
+windows-future = "0.3"
 
 # Проверки clippy и rustc в CI (job desktop и rust-lint) идут с -D warnings: любое замечание останавливает сборку.
 [lints.rust]

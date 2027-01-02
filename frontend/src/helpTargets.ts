@@ -30,6 +30,7 @@ export const TARGETS: Record<string, Target> = {
   name: { section: 'account' },
   login: { section: 'account', needs: ['local'] },
   password: { section: 'account' },
+  'two-factor': { section: 'account' },
   'logout-all': { section: 'account', needs: ['server'] },
   recovery: { section: 'account', needs: ['local'] },
 
